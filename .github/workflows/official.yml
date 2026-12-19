@@ -270,6 +270,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: candidate
@@ -293,6 +294,6 @@ jobs:
           git checkout -b "$branch"
           git add board/
           git commit -m "Record the official result of $SID" -m "From $RUN_URL, for pull request $PR."
-          git push origin "$branch"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
           gh pr create --base main --head "$branch" --title "Official result: $SID" \
             --body "The official run $RUN_URL evaluated pull request #$PR. This adds its result envelope under board/results/, and updates the attempt ledger and reigning records if the run changed them."

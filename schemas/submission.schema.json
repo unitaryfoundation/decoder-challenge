@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/open-quantum-autoresearch/schemas/submission.schema.json",
+  "title": "Common Challenge Submission Envelope",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema_version", "challenge_id", "challenge_version", "track_id", "task_ids", "submission_id", "authors", "artifact", "provenance"],
+  "properties": {
+    "schema_version": {"type": "string"},
+    "challenge_id": {"type": "string"},
+    "challenge_version": {"type": "string"},
+    "track_id": {"type": "string"},
+    "task_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": ".+@.+"}},
+    "submission_id": {"type": "string"},
+    "authors": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "artifact": {
+      "type": "object",
+      "required": ["kind", "path", "sha256"],
+      "properties": {
+        "kind": {"type": "string"},
+        "path": {"type": "string"},
+        "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
+        "oci_image": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["source_repository", "source_revision"],
+      "properties": {
+        "source_repository": {"type": "string"},
+        "source_revision": {"type": "string"},
+        "dependencies": {
+          "type": "object",
+          "properties": {
+            "lockfile_path": {"type": "string"},
+            "lockfile_sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
+            "runtime_notes": {"type": "string"}
+          },
+          "additionalProperties": true
+        },
+        "agent_model": {"type": "string"},
+        "agent_harness": {"type": "string"},
+        "training_data": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": true
+    },
+    "training_regime": {"enum": ["general", "instance_specific"]},
+    "resources": {
+      "type": "object",
+      "properties": {
+        "cpu": {"type": "string"},
+        "ram_gb": {"type": "number"},
+        "gpu": {"type": "string"},
+        "wall_time_limit": {"type": "string"}
+      },
+      "additionalProperties": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {"challenge_id": {"const": "qec.decoder"}, "challenge_version": {"pattern": "^0\\.1\\."}},
+        "required": ["challenge_id", "challenge_version"]
+      },
+      "then": {
+        "required": ["training_regime"],
+        "properties": {"artifact": {"properties": {"oci_image": false}}}
+      }
+    }
+  ]
+}
