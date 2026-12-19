@@ -39,4 +39,7 @@ jobs:
         if: always()
         with:
           name: built-manifest
-          path: built-MANIFEST.json
+          path: |
+            built-MANIFEST.json
+            suite/tasks/surface-memory.25-1-5-z-p0.001.dem
+            suite/tasks/qldpc-memory.48-4-7-z-p0.0035.dem
