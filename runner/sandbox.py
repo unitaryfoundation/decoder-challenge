@@ -69,13 +69,32 @@ def _ts(text):
     return datetime.datetime.fromisoformat(text)
 
 
+UNSANDBOXED = "none"  # tests with trusted decoders only: no isolation at all
+
+
+def _run_unsandboxed(timeout_s, *, decoder, submission, inputs, out, **_):
+    import sys
+    cmd = [sys.executable, str(pathlib.Path(__file__).with_name("worker.py")), "--decoder", decoder,
+           "--submission", str(submission), "--inputs", str(inputs), "--out", str(out)]
+    t0 = time.monotonic()
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s)
+        status, code, err = "exited", p.returncode, p.stderr
+    except subprocess.TimeoutExpired:
+        status, code, err = "timeout", None, ""
+    return {"status": status, "exit": code, "stderr": err[-2000:], "wall_seconds": time.monotonic() - t0,
+            "peak_memory_bytes": None}
+
+
 def run(*, timeout_s, **kw):
     """Run the container under a hard wall-clock cap.
 
     Returns a dict: status ("exited" or "timeout"), exit code, stderr tail,
     wall_seconds (container start to finish), peak_memory_bytes.
+    With image="none" the worker runs as a plain subprocess, for tests only.
     """
-    name = kw["name"]
+    if kw.get("image") == UNSANDBOXED:
+        return _run_unsandboxed(timeout_s, **kw)
     started = _docker("run", "-d", *docker_args(**kw))
     if started.returncode != 0:
         return {"status": "error", "exit": started.returncode, "stderr": started.stderr[-2000:],

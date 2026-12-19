@@ -1,0 +1,55 @@
+name: site
+
+# Build the board from main and deploy it to GitHub Pages as an Actions
+# artifact. The built site is never committed. The Pages source must be set to
+# "GitHub Actions" in the repository settings before the first deploy.
+#
+# Permissions are scoped per job. The build runs this repository's code from
+# main with a read-only token. Only the deploy job holds the Pages permission
+# and its OIDC token, and it runs no repository code.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Serialize builds so two quick merges deploy in order; the later run deploys
+# the later state of main.
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: build the board
+        run: python3 site/build.py --out build/site
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: build/site
+
+  deploy:
+    needs: build
+    if: github.repository == 'unitaryfoundation/decoder-challenge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write      # the deployment
+      id-token: write   # the deploy job's OIDC token for Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: deploy the artifact to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

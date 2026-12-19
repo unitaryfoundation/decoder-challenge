@@ -18,6 +18,7 @@
  "known_answer_bar": 0.98,
  "smoke_task": "qldpc-memory.72-12-6-z-p0.004",
  "smoke_shots": 20,
+ "surface_smoke_task": "surface-memory.49-1-7-z-p0.002",
  "baselines": {
   "bplsd0": {
    "module": "baselines:bplsd",

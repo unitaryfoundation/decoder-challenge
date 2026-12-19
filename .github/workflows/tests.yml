@@ -1,0 +1,57 @@
+name: tests
+
+# Unit tests, then a draft evaluator run in the hardened container on the
+# pinned runner: the validity checks and one task at a few hundred shots.
+# Read-only token, no secrets, fixed public seeds.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: pinned environment
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python --require-hashes \
+            -r container/requirements.txt -r suite/requirements-build.txt -r tests/requirements.txt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: build the suite
+        run: |
+          git clone --quiet --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge "$RUNNER_TEMP/qldpc"
+          python suite/build.py --board "$RUNNER_TEMP/qldpc"
+      - run: python -m pytest -q tests
+      - name: build the worker image
+        run: docker build -t decoder-challenge-worker:local -f container/Dockerfile .
+      - name: evaluator smoke run (draft)
+        run: |
+          python evaluator/evaluate.py checks --submission baselines --decoder baselines:bplsd \
+            --regime general --out smoke
+          python evaluator/evaluate.py task --submission baselines --submission-id baseline-bposd0 \
+            --decoder baselines:bposd --regime general --task qldpc-memory.48-4-7 --stage A \
+            --shots 200 --cap-seconds 1800 --draft-seed 1 --out smoke
+          echo '{"submission_id": "baseline-bposd0", "tasks": ["qldpc-memory.48-4-7"]}' > smoke/claim.json
+          python evaluator/evaluate.py adjudicate --claim smoke/claim.json --results smoke --stage A --out smoke
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: evaluator-smoke
+          path: |
+            smoke/*.json
+            smoke/*/result.json

@@ -1,0 +1,9 @@
+{
+ "_comment": "The reigning record of each (task, training_regime). It starts as the task's best pinned baseline (the 'initial' entry) and changes only when a significant record is accepted. The initial entries are provisional until the freeze measurements name each task's best baseline.",
+ "leaders": {
+  "qldpc-memory.72-12-6|initial": {"id": "baseline-bplsd0", "submission": "baselines", "decoder": "baselines:bplsd"},
+  "qldpc-memory.56-6-7|initial": {"id": "baseline-bplsd0", "submission": "baselines", "decoder": "baselines:bplsd"},
+  "qldpc-memory.48-4-7|initial": {"id": "baseline-bplsd0", "submission": "baselines", "decoder": "baselines:bplsd"},
+  "surface-memory.49-1-7|initial": {"id": "baseline-beliefmatching", "submission": "baselines", "decoder": "baselines:beliefmatching"}
+ }
+}
