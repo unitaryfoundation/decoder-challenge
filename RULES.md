@@ -1,0 +1,122 @@
+# Decoder Challenge rules, v0.1
+
+**Status: draft.** The suite is not frozen. Every value marked *pinned at freeze* is measured first, then fixed for the task version. Until the freeze, every result is labelled `draft` and nothing on the board is authoritative.
+
+## Tasks
+
+Every circuit is a memory experiment from [`unitaryfoundation/qldpc-challenge`](https://github.com/unitaryfoundation/qldpc-challenge), read at the commit pinned in [`suite/suite.json`](suite/suite.json), with as many rounds as the code distance. Its noise is the board's uniform circuit-level recipe, rescaled to the task's physical error rate. Each built circuit must pass [`emlint`](https://pypi.org/project/emlint/) with no errors or warnings. [`suite/tasks/MANIFEST.json`](suite/tasks/MANIFEST.json) pins the SHA-256 of every upstream file, built circuit and detector error model.
+
+| Track | Role | Tasks |
+| --- | --- | --- |
+| `qldpc-memory` | ranked | `[[72,12,6]]` bivariate bicycle at p = 0.004; `[[56,6,7]]` two-block group-algebra code at p = 0.004; `[[48,4,7]]` generalized bicycle with one flag at p = 0.0035 |
+| `surface-memory` | ranked, reference | rotated surface code `[[49,1,7]]` at p = 0.002 |
+| correctness gate | not ranked | `[[25,1,5]]` single-fault check, and a 20-shot `[[72,12,6]]` smoke check |
+
+Surface-code models have their errors decomposed into edges, so matching decoders apply. qLDPC models are not decomposed.
+
+**Both memory bases.** Every task runs in the X and the Z memory basis, with the shots split equally between them. The ranked number pools the two bases, and the board also shows each basis's rate. Pooling protects pooled accuracy only. An entry can be a significant record while worse than the leader in one basis, and the per-basis rates make that visible.
+
+## What a submission is
+
+A directory `submissions/<id>/` with:
+
+- a pure-Python module exposing a [`sinter.Decoder`](https://github.com/quantumlib/Stim/tree/main/glue/sample), which implements `compile_decoder_for_dem`;
+- optional weights of at most 10 MB in total, as `.npz` or `.safetensors` (no pickles, no binaries);
+- `submission.json`, which names the decoder, its authors and its training regime (below).
+
+The decoder runs in one pinned image, built from [`container/`](container/). The image holds Python 3.12 and hash-locked `stim`, `sinter`, `pymatching`, `ldpc`, `beliefmatching`, `numpy`, `scipy`, `networkx` and `numba`. Custom images, native builds and GPUs are out of scope for v0.1.
+
+**Training regime.** Every submission declares `general` (it works from the detector error model alone) or `instance_specific` (it was tuned or trained on these tasks). The two are labelled and ranked separately. v0.1 checks the declaration with a code review and a small smoke check on an unseen model, and makes no other claim about generalization.
+
+## How it runs
+
+The evaluator is trusted and never imports a submission. For each task it samples fresh shots from the pinned circuit, keeps the logical observables to itself, and starts **one container per task**. The container gets both bases' models and detection events:
+
+```text
+/inputs/x.dem  /inputs/x_dets.npy  /inputs/z.dem  /inputs/z_dets.npy
+```
+
+It writes its predictions and its own timings:
+
+```text
+/out/x_pred.npy  /out/z_pred.npy  /out/meta.json
+```
+
+The arrays follow Sinter's compiled-decoder layout. They are `uint8`, bit-packed little-endian along the last axis, with every padding bit zero. Detection events have shape `(shots, ceil(detectors / 8))` and predictions `(shots, ceil(observables / 8))`. This holds for zero shots and for empty syndromes too. The harness ([`runner/worker.py`](runner/worker.py)) calls `compile_decoder_for_dem` once per basis, then `decode_shots_bit_packed` once. The evaluator loads `/out` with `allow_pickle=False` and refuses any other file, dtype, shape or set padding bit.
+
+**The container** ([`runner/sandbox.py`](runner/sandbox.py)):
+
+- **Isolation:** no network; a read-only root; `/out` is the only writable mount, plus a small `/tmp`.
+- **Privileges:** the unprivileged user 65534, no capabilities, no privilege escalation.
+- **Limits:** one CPU, a memory limit with no swap, a process limit and a file-size limit.
+- **Process namespace:** its own, so the evaluator's processes are invisible inside it.
+
+The go/no-go check ([`runner/gonogo.py`](runner/gonogo.py)) runs a suite of hostile decoders against it on every pull request.
+
+**Runner.** Official runs use GitHub Actions' `ubuntu-24.04` image, never `ubuntu-latest`, with one container at a time. The envelope records the CPU model, since one image label covers several.
+
+**Time cap.** Each task has a hard wall-clock cap covering compile and decode for both bases. It is 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, measured on the pinned runner (*pinned at freeze*). A run that does not decode every shot within the cap is **DNF**, and no partial run is ever scored. One image label covers several machines, so a DNF becomes final only after one rerun on the same inputs on a fresh runner.
+
+## What is ranked
+
+**Block logical failure rate (LFR):** the fraction of shots in which any logical observable is predicted wrongly, pooled over both bases, on the full declared shot set. The board shows raw failures and shots, a 95% Wilson interval, and a one-sided 95% Clopper–Pearson upper bound when there are no failures.
+
+**Reported, never ranked:**
+
+- **Measured by the evaluator:** total wall-clock (from the container's own start and finish times), peak memory (from the container's cgroup), and the timeout rate.
+- **Self-reported:** the split between compile and decode time. It comes from the submission's `meta.json`.
+- **Derived from the pooled LFR, for information:** the per-round failure rate ε_r = 1 − (1 − P_B)^(1/R) over R rounds, and the memory quop proxy Q = k / ε_r for k logical qubits. Neither is a headline number.
+
+## Valid entries
+
+On a task, an entry is **valid** when:
+
+1. **Single faults.** On the `[[25,1,5]]` model, in both bases, it decodes at least 98% of single faults correctly in each of two groups, scored separately: faults that flip no observable, and faults that flip one. Neither the all-zeros decoder nor a constant one can pass.
+2. **Output.** It returns correctly shaped output, including on an empty syndrome, and passes the `[[72,12,6]]` smoke check.
+3. **Generalization smoke check.** If it declares `general`, it passes the smoke check on an unseen model.
+4. **Determinism.** Identical inputs give identical outputs, and permuting the shots permutes the predictions.
+5. **Time.** It finishes within the cap.
+6. **Better than nothing.** Its LFR is strictly below the all-zeros decoder's on the same shots.
+
+Valid entries are listed on the board.
+
+## Significant records
+
+Within a `(task, training_regime)`, the **reigning record** is the latest accepted significant record. It starts as the best pinned baseline on that task. A valid entry that is not a significant record is listed, but never replaces the leader: point estimates on different fresh seeds do not define a ranking.
+
+A valid entry is a **significant record** on a task when all three hold:
+
+1. **Seed A.** On fresh shots pooled over both bases (seed A), a one-sided paired exact test (McNemar) against the reigning record, decoded on the *same* shots, rejects under Holm–Bonferroni at family-wise α = 0.01. The family is always the 4 ranked tasks. A task the claim does not name, or on which the entry is DNF, enters with p = 1. A single claimed task is therefore tested at 0.0025, and splitting a submission across pull requests does not loosen α.
+2. **Effect size.** The estimated relative LFR reduction is at least 5%, both on seed A and on seeds A and B pooled (*provisional until freeze*). Only entries that pass seed A reach seed B, so the seed-A estimate is biased upward. The pooled bar stops a small true effect that passed seed A by luck.
+3. **Replication.** On an independent rerun with a second fresh seed (seed B), the same paired test against the same reigning record rejects at one-sided α = 0.05.
+
+**Attempts.** Every official significant-record claim goes in a public attempt ledger with its outcome. Each author has at most three official attempts per task and task version, shared across both training regimes, failed attempts included. One official run counts as one attempt on every task it claims. So a decoder no better than the leader passes both stages with probability at most 0.01 × 0.05 = 5 × 10⁻⁴ per attempt, and at most 1.5 × 10⁻³ per author and task version. The board shows the attempt count next to every significant record.
+
+Claims on one `(task, training_regime)` are judged one at a time. No official run starts while another claim on it is pending, and each is judged against the leader when its run starts. The claimed tasks are declared before the run and cannot change afterwards. Reruns the protocol requires (to confirm a DNF, or a fresh seed pair after the leader is DNF) belong to the same attempt.
+
+## Shot budgets
+
+The evaluator re-runs the reigning record on every fresh seed of a claim, so no shot set is ever reused as a tuning target. Budgets come from the paired test's power. To detect a 5% relative reduction at one-sided 0.0025 with 80% power, a task needs about F ≈ 5,300 · r failures of the leader. Here r is the discordance ratio: the number of shots on which exactly one of two decoders fails, divided by F.
+
+At freeze, r is measured on each task between its two strongest pinned baselines (`freeze/d1.py`), and F, r and the minimum detectable effect are published. The minimum detectable effect is the smallest true reduction that becomes a significant record with 80% probability under all three conditions, roughly 6.3% at F = 5,300 · r. It is for information and never changes a verdict. Where the time cap cannot fit F, the board states the reduction the frozen budget can detect.
+
+## Seeds
+
+Seeds are drawn inside the trusted evaluator job. They never reach a pull request's workflow, the container's arguments or environment, logs or the host's process table. They are published once the result is final. Stim's samples can differ between Stim versions and between CPUs, so the envelope records the Stim version, the sampling call, the runner image and the CPU model. The official detection-event and observable arrays are archived with their SHA-256 hashes, so any result can be re-scored without resampling.
+
+## Baselines
+
+All four are in [`baselines/baselines.py`](baselines/baselines.py):
+
+- **Serial BP+LSD-0 and serial BP+OSD-0** on every task: min-sum BP with scaling 0.625, priors from the detector error model, and an iteration count *pinned at freeze*.
+- **PyMatching and BeliefMatching** on the surface task.
+
+Before freeze, the freeze measurements check that no retuned baseline clears the 5% bar within the cap. That covers higher OSD or LSD order, more iterations and another scaling factor. Any that does becomes a pinned baseline, or the bar is revised.
+
+## Out of scope for v0.1
+
+- Custom images, native code and GPUs.
+- Latency ranking, streaming and real-time decoding, and lattice surgery.
+- Biased, SI1000 and erasure noise.
+- Held-out codes, which are a v0.2 commitment.
+- Larger codes: `[[90,4,9]]`, `[[96,4,10]]`, `[[130,14,6]]` and `[[144,12,12]]` are v0.2 candidates.

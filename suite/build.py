@@ -107,10 +107,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--board", required=True, help="a clone of unitaryfoundation/qldpc-challenge")
     ap.add_argument("--update", action="store_true", help="rewrite MANIFEST.json instead of checking it")
+    ap.add_argument("--write-built", metavar="PATH", help="also write the built manifest here")
     ap.add_argument("--no-lint", action="store_true", help="skip emlint (local use only; CI always lints)")
     args = ap.parse_args(argv)
     built = build(args.board, check_lint=not args.no_lint)
     path = TASKS / "MANIFEST.json"
+    if args.write_built:
+        pathlib.Path(args.write_built).write_text(json.dumps(built, indent=1) + "\n")
     if args.update:
         path.write_text(json.dumps(built, indent=1) + "\n")
         return 0
@@ -119,8 +122,10 @@ def main(argv=None):
         built["emlint"] = pinned.get("emlint")
     if built != pinned:
         for tid in sorted(set(built["tasks"]) | set(pinned["tasks"])):
-            if built["tasks"].get(tid) != pinned["tasks"].get(tid):
-                print(f"drift: {tid}", file=sys.stderr)
+            b, q = built["tasks"].get(tid) or {}, pinned["tasks"].get(tid) or {}
+            for k in sorted(set(b) | set(q)):
+                if b.get(k) != q.get(k):
+                    print(f"drift: {tid} {k}: built {b.get(k)!r}, pinned {q.get(k)!r}", file=sys.stderr)
         for key in ("source", "stim_version", "emlint"):
             if built[key] != pinned[key]:
                 print(f"drift: {key}: built {built[key]!r}, pinned {pinned[key]!r}", file=sys.stderr)
