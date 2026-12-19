@@ -1,0 +1,127 @@
+"""Runner timing: how long each pinned baseline takes on one task, in the hardened container.
+
+    python freeze/timing.py --task qldpc-memory.72-12-6 --decoders bplsd bposd_iter100 --out OUT
+
+Run on the pinned runner image only (ubuntu-24.04 on GitHub Actions), one
+container at a time, with the worker image built from container/Dockerfile.
+For each decoder (an attribute of baselines/baselines.py) it runs the
+container the way an official run does, on both bases of the task:
+
+1. with zero shots, which measures the fixed cost: container start, imports
+   and compiling both models;
+2. with a short probe, to estimate the time per shot;
+3. with enough shots for about --target-seconds of decoding.
+
+Wall-clock comes from the container's own start and finish times, and peak
+memory from its cgroup; the worker's self-reported compile and decode times
+are recorded beside them. The time per shot is (wall(N) - wall(0)) / (2N),
+since each run decodes N shots in each basis. The per-task cap is set at
+freeze as 10x serial BP+LSD's wall-clock for that task's frozen shot budget,
+from these two numbers.
+"""
+
+import argparse
+import json
+import os
+import pathlib
+import tempfile
+
+import numpy as np
+import stim
+
+import common
+
+ROOT = common.ROOT
+import sys  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "runner"))
+import contract  # noqa: E402
+import sandbox  # noqa: E402
+
+
+def sample(task, shots, chunk=0):
+    circuit = stim.Circuit.from_file(str(common.TASKS / f"{task['id']}.stim"))
+    seed = common.seed_for("timing", task["id"], chunk)
+    dets, obs = circuit.compile_detector_sampler(seed=seed).sample(shots, separate_observables=True, bit_packed=True)
+    return seed, dets, obs, circuit.num_observables
+
+
+def run_once(tasks, decoder, shots, image, workdir, label, timeout_s):
+    inp = pathlib.Path(workdir) / f"{label}-in"
+    out = pathlib.Path(workdir) / f"{label}-out"
+    inp.mkdir()
+    out.mkdir()
+    for p in (workdir, inp):
+        os.chmod(p, 0o755)
+    os.chmod(out, 0o777)  # the container runs as uid 65534
+    expected, truth, seeds = {}, {}, {}
+    for t in tasks:
+        b = t["basis"].lower()
+        (inp / f"{b}.dem").write_bytes((common.TASKS / f"{t['id']}.dem").read_bytes())
+        seed, dets, obs, no = sample(t, shots)
+        np.save(inp / f"{b}_dets.npy", dets, allow_pickle=False)
+        expected[b], truth[b], seeds[b] = (shots, no), np.unpackbits(obs, axis=1, bitorder="little")[:, :no], seed
+    w = common.suite()["worker"]
+    r = sandbox.run(timeout_s=timeout_s, decoder=f"baselines:{decoder}", submission=ROOT / "baselines",
+                    inputs=inp, out=out, name=f"timing-{label}-{os.getpid()}", image=image,
+                    memory_mb=w["memory_mb"], cpus=w["cpus"], pids=w["pids"])
+    rec = {"shots_per_basis": shots, "seeds": seeds, "status": r["status"], "exit": r["exit"],
+           "wall_seconds": r["wall_seconds"], "peak_memory_bytes": r["peak_memory_bytes"]}
+    if r["status"] != "exited" or r["exit"] != 0:
+        rec["stderr_tail"] = r["stderr"][-600:]
+        return rec
+    preds, reason = contract.check_outputs(out, expected)
+    if preds is None:
+        rec["contract"] = reason
+        return rec
+    rec["self_reported"] = contract.read_meta(out)
+    rec["failures"] = {b: int(np.any(preds[b] != truth[b], axis=1).sum()) for b in preds}
+    return rec
+
+
+def time_decoder(tasks, decoder, image, target_s, max_shots, timeout_s):
+    with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as wd:
+        zero = run_once(tasks, decoder, 0, image, wd, "zero", timeout_s)
+        probe = run_once(tasks, decoder, 50, image, wd, "probe", timeout_s)
+        res = {"decoder": decoder, "zero": zero, "probe": probe}
+        if zero.get("failures") is None or probe.get("failures") is None:
+            res["error"] = "the zero-shot or probe run failed"
+            return res
+        per = max((probe["wall_seconds"] - zero["wall_seconds"]) / 100, 1e-6)
+        n = int(min(max_shots, max(100, target_s / (2 * per))))
+        main = run_once(tasks, decoder, n, image, wd, "main", timeout_s)
+        res["main"] = main
+        if main.get("failures") is not None:
+            res["fixed_seconds"] = zero["wall_seconds"]
+            res["seconds_per_shot"] = (main["wall_seconds"] - zero["wall_seconds"]) / (2 * n)
+            res["lfr_pooled"] = sum(main["failures"].values()) / (2 * n)
+        return res
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--task", required=True, help="<track>.<code>; both bases run")
+    ap.add_argument("--decoders", nargs="+", required=True, help="attributes of baselines/baselines.py")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--image", default=sandbox.IMAGE)
+    ap.add_argument("--target-seconds", type=float, default=240.0)
+    ap.add_argument("--max-shots", type=int, default=20_000)
+    ap.add_argument("--timeout-seconds", type=float, default=3 * 3600)
+    ap.add_argument("--tag", default="", help="a label for this repeat, e.g. the matrix index")
+    args = ap.parse_args(argv)
+    tasks = common.task_pair(args.task)
+    image_id = sandbox._docker("image", "inspect", "-f", "{{.Id}}", args.image).stdout.strip()
+    rec = {"phase": "timing", "task": args.task, "tag": args.tag, "environment": common.environment(),
+           "image": args.image, "image_id": image_id, "worker": common.suite()["worker"], "decoders": []}
+    for d in args.decoders:
+        r = time_decoder(tasks, d, args.image, args.target_seconds, args.max_shots, args.timeout_seconds)
+        rec["decoders"].append(r)
+        print(json.dumps({k: r.get(k) for k in ("decoder", "fixed_seconds", "seconds_per_shot", "lfr_pooled", "error")}),
+              flush=True)
+    out = pathlib.Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"timing-{args.task}{'-' + args.tag if args.tag else ''}.json").write_text(json.dumps(rec, indent=1) + "\n")
+
+
+if __name__ == "__main__":
+    main()

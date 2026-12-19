@@ -1,0 +1,144 @@
+{
+ "challenge_id": "qec.decoder",
+ "version": "0.1.0-draft",
+ "label": "draft",
+ "source": {
+  "repository": "https://github.com/unitaryfoundation/qldpc-challenge",
+  "commit": "37ec41ae428ec91c8540c14d4b4b8aaad6dbb69b"
+ },
+ "rounds": "d: every circuit is the board's memory circuit, whose round count equals the code distance",
+ "bases": [
+  "X",
+  "Z"
+ ],
+ "known_answer_tasks": [
+  "surface-memory.25-1-5-x-p0.001",
+  "surface-memory.25-1-5-z-p0.001"
+ ],
+ "known_answer_bar": 0.98,
+ "smoke_task": "qldpc-memory.72-12-6-z-p0.004",
+ "smoke_shots": 20,
+ "baselines": {
+  "bplsd0": {
+   "module": "baselines:bplsd",
+   "tracks": [
+    "qldpc-memory",
+    "surface-memory"
+   ],
+   "settings": "serial min-sum BP, scaling 0.625, LSD order 0"
+  },
+  "bposd0": {
+   "module": "baselines:bposd",
+   "tracks": [
+    "qldpc-memory",
+    "surface-memory"
+   ],
+   "settings": "serial min-sum BP, scaling 0.625, OSD order 0"
+  },
+  "pymatching": {
+   "module": "baselines:pymatching",
+   "tracks": [
+    "surface-memory"
+   ],
+   "settings": "PyMatching 2, decomposed model"
+  },
+  "beliefmatching": {
+   "module": "baselines:beliefmatching",
+   "tracks": [
+    "surface-memory"
+   ],
+   "settings": "BeliefMatching, 20 BP iterations"
+  }
+ },
+ "max_iter": null,
+ "shots_per_basis": null,
+ "cap_seconds": null,
+ "worker": {
+  "cpus": 1,
+  "memory_mb": 4096,
+  "pids": 64
+ },
+ "frozen": false,
+ "tasks": [
+  {
+   "id": "surface-memory.25-1-5-x-p0.001",
+   "track": "surface-memory",
+   "code": "25-1-5",
+   "basis": "X",
+   "p": 0.001,
+   "role": "known_answer"
+  },
+  {
+   "id": "surface-memory.25-1-5-z-p0.001",
+   "track": "surface-memory",
+   "code": "25-1-5",
+   "basis": "Z",
+   "p": 0.001,
+   "role": "known_answer"
+  },
+  {
+   "id": "qldpc-memory.72-12-6-x-p0.004",
+   "track": "qldpc-memory",
+   "code": "72-12-6",
+   "basis": "X",
+   "p": 0.004,
+   "role": "scored"
+  },
+  {
+   "id": "qldpc-memory.72-12-6-z-p0.004",
+   "track": "qldpc-memory",
+   "code": "72-12-6",
+   "basis": "Z",
+   "p": 0.004,
+   "role": "scored"
+  },
+  {
+   "id": "qldpc-memory.56-6-7-x-p0.004",
+   "track": "qldpc-memory",
+   "code": "56-6-7",
+   "basis": "X",
+   "p": 0.004,
+   "role": "scored"
+  },
+  {
+   "id": "qldpc-memory.56-6-7-z-p0.004",
+   "track": "qldpc-memory",
+   "code": "56-6-7",
+   "basis": "Z",
+   "p": 0.004,
+   "role": "scored"
+  },
+  {
+   "id": "qldpc-memory.48-4-7-x-p0.0035",
+   "track": "qldpc-memory",
+   "code": "48-4-7",
+   "basis": "X",
+   "p": 0.0035,
+   "role": "scored"
+  },
+  {
+   "id": "qldpc-memory.48-4-7-z-p0.0035",
+   "track": "qldpc-memory",
+   "code": "48-4-7",
+   "basis": "Z",
+   "p": 0.0035,
+   "role": "scored"
+  },
+  {
+   "id": "surface-memory.49-1-7-x-p0.002",
+   "track": "surface-memory",
+   "code": "49-1-7",
+   "basis": "X",
+   "p": 0.002,
+   "role": "reference"
+  },
+  {
+   "id": "surface-memory.49-1-7-z-p0.002",
+   "track": "surface-memory",
+   "code": "49-1-7",
+   "basis": "Z",
+   "p": 0.002,
+   "role": "reference"
+  }
+ ]
+}

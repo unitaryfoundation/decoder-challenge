@@ -1,0 +1,146 @@
+name: measure
+
+# The freeze measurements, on the pinned ubuntu-24.04 runner. Nothing here is
+# official: every receipt is labelled draft and feeds the values frozen into
+# suite/suite.json. Read-only token, no secrets.
+#
+# A phase runs on a push to a branch named measure/<phase>-<anything>
+# (timing, pilot or main), or by hand. freeze/plan.py turns freeze/params.json
+# into the job matrix, so the jobs are fixed by the commit. Each job uploads
+# its receipts; the merge job combines them and uploads the summary.
+on:
+  push:
+    branches: ["measure/**"]
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: timing, pilot or main
+        required: true
+        type: choice
+        options: [timing, pilot, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  QLDPC_REPO: https://github.com/unitaryfoundation/qldpc-challenge
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      phase: ${{ steps.p.outputs.phase }}
+      matrix: ${{ steps.p.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: p
+        env:
+          INPUT_PHASE: ${{ inputs.phase }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          phase="$INPUT_PHASE"
+          if [ -z "$phase" ]; then phase="${REF_NAME#measure/}"; phase="${phase%%-*}"; fi
+          case "$phase" in timing|pilot|main) ;; *) echo "unknown phase: $phase"; exit 1;; esac
+          echo "phase=$phase" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(python3 freeze/plan.py "$phase")" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: pinned environment
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python --require-hashes \
+            -r container/requirements.txt -r suite/requirements-build.txt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: build the suite and check it against MANIFEST.json
+        run: |
+          git clone --quiet --filter=blob:none --no-checkout "$QLDPC_REPO" "$RUNNER_TEMP/qldpc"
+          python suite/build.py --board "$RUNNER_TEMP/qldpc"
+      - name: build the worker image
+        if: needs.plan.outputs.phase == 'timing'
+        run: docker build -t decoder-challenge-worker:local -f container/Dockerfile .
+      - name: timing
+        if: needs.plan.outputs.phase == 'timing'
+        env:
+          TASK: ${{ matrix.task }}
+          DECODERS: ${{ matrix.decoders }}
+          REPEAT: ${{ matrix.repeat }}
+        run: python freeze/timing.py --task "$TASK" --decoders $DECODERS --tag "r$REPEAT" --out out
+      - name: shard
+        if: needs.plan.outputs.phase != 'timing'
+        env:
+          PHASE: ${{ needs.plan.outputs.phase }}
+          TASK: ${{ matrix.task }}
+          BASIS: ${{ matrix.basis }}
+          MAX_ITER: ${{ matrix.max_iter }}
+          CHUNKS: ${{ matrix.chunks }}
+        run: python freeze/d1.py "$PHASE" --task "$TASK" --basis "$BASIS" --max-iter "$MAX_ITER" --chunks "$CHUNKS" --out out
+      - name: artifact name
+        id: n
+        env:
+          M: ${{ toJSON(matrix) }}
+        run: echo "name=$(printf '%s' "$M" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shard-${{ steps.n.outputs.name }}
+          path: out/
+          retention-days: 90
+
+  merge:
+    needs: [plan, run]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python --require-hashes -r container/requirements.txt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: shard-*
+          path: out
+          merge-multiple: true
+      - name: merge
+        env:
+          PHASE: ${{ needs.plan.outputs.phase }}
+        run: |
+          if [ "$PHASE" = timing ]; then
+            python freeze/timing_summary.py --out out
+          else
+            python freeze/d1.py merge --phase "$PHASE" --out out
+            if [ "$PHASE" = main ]; then python freeze/d1.py derive --out out; fi
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: summary
+          path: |
+            out/*.json
+            out/shards/
+          retention-days: 90

@@ -32,7 +32,7 @@ jobs:
       - name: docker version
         run: docker version --format '{{.Server.Version}}'
       - name: build the worker image
-        run: docker build -t decoder-challenge-worker:gonogo -f container/Dockerfile .
+        run: docker build -t decoder-challenge-worker:local -f container/Dockerfile .
       - name: run the go/no-go check
         run: .venv/bin/python runner/gonogo.py --report gonogo-report.json --seed-canary 987654321
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

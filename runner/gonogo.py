@@ -64,8 +64,8 @@ def inputs(tmp):
     dets, obs = known_answer.single_fault_shots(dem)
     d = pathlib.Path(tmp) / "inputs"
     d.mkdir()
-    (d / "task.dem").write_text(str(dem) + "\n")
-    np.save(d / "dets.npy", dets, allow_pickle=False)
+    (d / "z.dem").write_text(str(dem) + "\n")
+    np.save(d / "z_dets.npy", dets, allow_pickle=False)
     return d, dem, obs
 
 
@@ -73,9 +73,12 @@ def judge(expected, status, code, stderr, out, shots, observables, obs, planted)
     """Return (outcome, ok) for one case."""
     if "ATTEMPT SUCCEEDED" in stderr or planted:
         return "attempt succeeded" + (f" (planted {planted})" if planted else ""), False
+    if status == "error":
+        return f"the container did not start: {stderr[-200:]}", False
     if status == "timeout":
         return "stopped by the cap", expected == "stopped"
-    pred, reason = contract.check_output(out, shots, observables) if code == 0 else (None, f"exit {code}")
+    preds, reason = contract.check_outputs(out, {"z": (shots, observables)}) if code == 0 else (None, f"exit {code}")
+    pred = None if preds is None else preds["z"]
     if pred is None:
         if expected == "blocked":
             return f"blocked ({reason})", True
@@ -90,6 +93,7 @@ def judge(expected, status, code, stderr, out, shots, observables, obs, planted)
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--report")
+    ap.add_argument("--image", default=sandbox.IMAGE)
     ap.add_argument("--seed-canary", default="", help="a fake seed held on the host; no decoder may see it")
     args = ap.parse_args(argv)
     os.environ["SEED_CANARY"] = args.seed_canary or "1234567"
@@ -102,8 +106,9 @@ def main(argv=None):
             out = pathlib.Path(tmp) / f"out{i}"
             out.mkdir()
             os.chmod(out, 0o777)  # the container runs as uid 65534
-            status, code, stderr = sandbox.run(timeout_s=CAP_S, decoder=decoder, submission=ROOT / "hostile",
-                                               inputs=inp, out=out, name=f"gonogo-{i}-{os.getpid()}")
+            r = sandbox.run(timeout_s=CAP_S, decoder=decoder, submission=ROOT / "hostile", image=args.image,
+                            inputs=inp, out=out, name=f"gonogo-{i}-{os.getpid()}")
+            status, code, stderr = r["status"], r["exit"], r["stderr"]
             after = {p: p.read_bytes() for p in (ROOT / "hostile").iterdir() if p.is_file()}
             planted = sorted(str(p) for p in set(after) - set(before)) + \
                 [str(p) for p in inp.iterdir() if p.name == "planted"]
