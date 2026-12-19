@@ -1,0 +1,534 @@
+"""The trusted evaluator. It never imports a submission; only the container does.
+
+    python evaluator/evaluate.py checks     --submission DIR --decoder MOD:ATTR --regime general --out OUT
+    python evaluator/evaluate.py task       --submission DIR --decoder MOD:ATTR --task T --stage A --out OUT
+    python evaluator/evaluate.py adjudicate --claim CLAIM.json --results OUT --stage A|final --out OUT
+
+Three steps, so an official run can spread tasks over jobs (one task per
+fresh runner) and judge them together:
+
+- checks: the validity checks that need no fresh shots. The [[25,1,5]]
+  single-fault gate in both bases, an empty syndrome, the [[72,12,6]] smoke
+  check, determinism and shot permutation, and for `general` entries a smoke
+  check on a model the suite does not contain.
+- task: one task and one stage. It draws a fresh seed inside this process,
+  samples both bases, runs the claimant in one container under the task's
+  cap, runs the reigning record on the same shots, and writes the task's
+  result. The detection events and observables are archived as .npy files
+  with their SHA-256. The seed is written only to the sealed part of the
+  result, never to arguments, the environment or the log.
+- adjudicate: the significance rule. At stage A it applies Holm–Bonferroni
+  over the 4 ranked tasks and the 5% bar, and lists the tasks that go on to
+  seed B. At `final` it adds the seed-B replication test and the pooled 5%
+  bar, and writes the result envelope with its SHA-256.
+
+`--draft-seed N` replaces the fresh seed with a fixed one, for development
+and the public preflight. Every result made that way is labelled draft.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import platform
+import secrets
+import sys
+import tempfile
+from importlib.metadata import version
+
+import numpy as np
+import stim
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TASKS = ROOT / "suite" / "tasks"
+sys.path.insert(0, str(ROOT / "runner"))
+sys.path.insert(0, str(ROOT / "evaluator"))
+import contract  # noqa: E402
+import known_answer  # noqa: E402
+import sandbox  # noqa: E402
+import stats  # noqa: E402
+
+EVALUATOR_FILES = ("evaluator/evaluate.py", "evaluator/stats.py", "runner/worker.py", "runner/sandbox.py",
+                   "runner/contract.py", "runner/known_answer.py", "container/Dockerfile",
+                   "container/requirements.txt", "suite/build.py", "suite/suite.json", "suite/tasks/MANIFEST.json")
+FAMILY_ALPHA = 0.01
+REPLICATION_ALPHA = 0.05
+BAR = 0.05
+SMOKE_CAP_S = 600
+GATE_CAP_S = 900
+UNSEEN_SHOTS = 2000
+
+
+def sha256_bytes(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def sha_array(a):
+    return sha256_bytes(np.ascontiguousarray(a).tobytes())
+
+
+def suite():
+    return json.loads((ROOT / "suite" / "suite.json").read_text())
+
+
+def evaluator_version():
+    return {f: sha256_bytes((ROOT / f).read_bytes()) for f in EVALUATOR_FILES if (ROOT / f).exists()}
+
+
+def environment(image):
+    cpu = platform.processor() or platform.machine()
+    try:
+        for line in pathlib.Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                cpu = line.split(":", 1)[1].strip()
+                break
+    except OSError:
+        pass
+    image_id = None
+    if image != sandbox.UNSANDBOXED:
+        image_id = sandbox._docker("image", "inspect", "-f", "{{.Id}}", image).stdout.strip() or None
+    return {"cpu_model": cpu, "machine": platform.machine(), "python": platform.python_version(),
+            "stim": stim.__version__, "numpy": version("numpy"),
+            "runner_image": {k: os.environ.get(k) for k in ("ImageOS", "ImageVersion")},
+            "image": image, "image_id": image_id}
+
+
+def task_pair(name):
+    ts = [t for t in suite()["tasks"] if t["id"].rsplit("-", 2)[0] == name]
+    if sorted(t["basis"] for t in ts) != ["X", "Z"]:
+        raise SystemExit(f"{name}: expected an X and a Z task")
+    return sorted(ts, key=lambda t: t["basis"])
+
+
+def ranked_tasks():
+    out = []
+    for t in suite()["tasks"]:
+        name = t["id"].rsplit("-", 2)[0]
+        if t["role"] in ("scored", "reference") and name not in out:
+            out.append(name)
+    return out
+
+
+def check_manifest():
+    manifest = json.loads((TASKS / "MANIFEST.json").read_text())
+    for tid, e in manifest["tasks"].items():
+        for ext, key in ((".stim", "circuit_sha256"), (".dem", "dem_sha256")):
+            p = TASKS / f"{tid}{ext}"
+            if not p.exists() or sha256_bytes(p.read_bytes()) != e[key]:
+                raise SystemExit(f"{p.name}: missing or not the pinned bytes; run suite/build.py")
+    return manifest
+
+
+class Runner:
+    """Runs one decoder in the hardened container on prepared inputs."""
+
+    def __init__(self, image, workdir):
+        self.image, self.workdir, self.n = image, pathlib.Path(workdir), 0
+        w = suite()["worker"]
+        self.limits = dict(memory_mb=w["memory_mb"], cpus=w["cpus"], pids=w["pids"])
+
+    def run(self, submission, decoder, models, dets, cap_s):
+        """models: {basis: dem text}; dets: {basis: packed array}.
+
+        Returns {"preds": {basis: bool array} or None, "error": str or None, measured fields}.
+        """
+        self.n += 1
+        d = self.workdir / f"run{self.n}"
+        inp, out = d / "in", d / "out"
+        inp.mkdir(parents=True)
+        out.mkdir()
+        for p in (self.workdir, d, inp):
+            os.chmod(p, 0o755)
+        os.chmod(out, 0o777)  # the container runs as uid 65534
+        expected = {}
+        for b, text in models.items():
+            (inp / f"{b}.dem").write_text(text)
+            np.save(inp / f"{b}_dets.npy", dets[b], allow_pickle=False)
+            dem = stim.DetectorErrorModel(text)
+            expected[b] = (len(dets[b]), dem.num_observables)
+        r = sandbox.run(timeout_s=cap_s, decoder=decoder, submission=submission, inputs=inp, out=out,
+                        name=f"eval-{os.getpid()}-{self.n}", image=self.image, **self.limits)
+        res = {"status": r["status"], "exit": r["exit"], "wall_seconds": r["wall_seconds"],
+               "peak_memory_bytes": r["peak_memory_bytes"], "preds": None, "error": None}
+        if r["status"] == "timeout":
+            res["error"] = f"no result within the {cap_s:.0f} s cap"
+        elif r["status"] != "exited" or r["exit"] != 0:
+            res["error"] = f"exit {r['exit']}: {r['stderr'][-300:]}"
+        else:
+            preds, reason = contract.check_outputs(out, expected)
+            if preds is None:
+                res["error"] = f"output contract: {reason}"
+            else:
+                res["preds"] = preds
+                res["self_reported"] = contract.read_meta(out)
+        return res
+
+
+def model_text(tid):
+    return (TASKS / f"{tid}.dem").read_text()
+
+
+# ---------------------------------------------------------------- checks
+
+
+def unseen_model():
+    """A model no task contains: a distance-3 unrotated surface code memory at p = 0.003.
+
+    It is decomposed, so matching decoders read it too. The entry must beat
+    the all-zeros decoder on it, which needs a decoder that reads the model.
+    """
+    c = stim.Circuit.generated("surface_code:unrotated_memory_x", distance=3, rounds=3,
+                               after_clifford_depolarization=0.003, before_measure_flip_probability=0.003,
+                               after_reset_flip_probability=0.003, before_round_data_depolarization=0.003)
+    return c, c.detector_error_model(decompose_errors=True)
+
+
+def cmd_checks(args):
+    s = suite()
+    check_manifest()
+    rec = {"label": "draft" if not s["frozen"] else "official", "decoder": args.decoder, "tracks": args.tracks,
+           "training_regime": args.regime, "checks": {}}
+    with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as wd:
+        run = Runner(args.image, wd)
+        # 1. The split single-fault gate on [[25,1,5]], both bases, plus an empty syndrome per basis.
+        models, dets, truth = {}, {}, {}
+        for tid in s["known_answer_tasks"]:
+            b = tid.split("-")[-2]
+            dem = stim.DetectorErrorModel(model_text(tid))
+            d, o = known_answer.single_fault_shots(dem)
+            empty = np.zeros((1, d.shape[1]), dtype=np.uint8)
+            models[b], dets[b], truth[b] = model_text(tid), np.vstack([empty, d]), o
+        r = run.run(args.submission, args.decoder, models, dets, GATE_CAP_S)
+        gate = {"passed": False, "wall_seconds": r["wall_seconds"]}
+        if r["preds"] is None:
+            gate["reason"] = r["error"]
+        else:
+            gate["bases"] = {}
+            ok = True
+            for b, pred in r["preds"].items():
+                empty_ok = not pred[0].any()
+                passed, rates = known_answer.gate(pred[1:], truth[b])
+                gate["bases"][b] = {"empty_syndrome_trivial": empty_ok, "fraction_correct": rates, "passed": passed}
+                ok = ok and passed and empty_ok
+            gate["passed"] = ok
+            gate["bar"] = known_answer.BAR
+        rec["checks"]["known_answer"] = gate
+
+        # 2. Smoke, determinism and permutation: the shots, then the same shots permuted. The smoke
+        # model is the undecomposed [[72,12,6]]; an entry that claims only the surface track (where
+        # matching decoders, which need a decomposed model, apply) uses the surface reference model.
+        tid = s["smoke_task"] if "qldpc-memory" in args.tracks else s["surface_smoke_task"]
+        circuit = stim.Circuit.from_file(str(TASKS / f"{tid}.stim"))
+        b = tid.split("-")[-2]
+        d, _ = circuit.compile_detector_sampler(seed=args.check_seed).sample(
+            s["smoke_shots"], separate_observables=True, bit_packed=True)
+        perm = np.random.default_rng(args.check_seed).permutation(len(d))
+        both = np.vstack([d, d[perm]])
+        r1 = run.run(args.submission, args.decoder, {b: model_text(tid)}, {b: both}, SMOKE_CAP_S)
+        r2 = run.run(args.submission, args.decoder, {b: model_text(tid)}, {b: both}, SMOKE_CAP_S)
+        smoke = {"task": tid, "shots": s["smoke_shots"], "passed": False}
+        if r1["preds"] is None or r2["preds"] is None:
+            smoke["reason"] = r1["error"] or r2["error"]
+        else:
+            p1, p2, n = r1["preds"][b], r2["preds"][b], len(d)
+            smoke["deterministic"] = bool(np.array_equal(p1, p2))
+            smoke["permutation_consistent"] = bool(np.array_equal(p1[n:], p1[:n][perm]))
+            smoke["passed"] = smoke["deterministic"] and smoke["permutation_consistent"]
+        rec["checks"]["smoke"] = smoke
+
+        # 3. For general entries: a model the suite does not contain.
+        if args.regime == "general":
+            c, dem = unseen_model()
+            dd, oo = c.compile_detector_sampler(seed=args.check_seed).sample(
+                UNSEEN_SHOTS, separate_observables=True, bit_packed=True)
+            r = run.run(args.submission, args.decoder, {"z": str(dem)}, {"z": dd}, SMOKE_CAP_S)
+            un = {"model": "surface_code:unrotated_memory_x d=3 r=3 p=0.003", "shots": UNSEEN_SHOTS, "passed": False}
+            if r["preds"] is None:
+                un["reason"] = r["error"]
+            else:
+                truth = np.unpackbits(oo, axis=1, bitorder="little")[:, :dem.num_observables].astype(bool)
+                fails = int(np.any(r["preds"]["z"] != truth, axis=1).sum())
+                zeros = int(truth.any(axis=1).sum())
+                un.update(failures=fails, all_zeros_failures=zeros, passed=fails < zeros)
+            rec["checks"]["unseen_model"] = un
+    rec["passed"] = all(c["passed"] for c in rec["checks"].values())
+    rec["environment"] = environment(args.image)
+    rec["evaluator"] = evaluator_version()
+    write(args.out, "checks.json", rec)
+    print(json.dumps({k: v["passed"] for k, v in rec["checks"].items()}))
+    return 0 if rec["passed"] else 1
+
+
+# ---------------------------------------------------------------- one task
+
+
+def fresh_seed():
+    return secrets.randbits(62)
+
+
+def sample(tid, shots, seed):
+    circuit = stim.Circuit.from_file(str(TASKS / f"{tid}.stim"))
+    d, o = circuit.compile_detector_sampler(seed=seed).sample(shots, separate_observables=True, bit_packed=True)
+    return d, o, circuit.num_observables
+
+
+def failure_mask(pred, obs, no):
+    truth = np.unpackbits(obs, axis=1, bitorder="little")[:, :no].astype(bool)
+    return np.any(pred != truth, axis=1), truth
+
+
+def decode_entry(run, entry, tids, dets, cap_s):
+    models = {t.split("-")[-2]: model_text(t) for t in tids}
+    return run.run(entry["submission"], entry["decoder"], models, {t.split("-")[-2]: dets[t] for t in tids}, cap_s)
+
+
+def leader_for(task, regime):
+    leaders = json.loads((ROOT / "board" / "leaders.json").read_text())
+    entry = leaders["leaders"].get(f"{task}|{regime}") or leaders["leaders"][f"{task}|initial"]
+    return {"submission": str(ROOT / entry["submission"]), "decoder": entry["decoder"], "id": entry["id"]}
+
+
+def cmd_task(args):
+    s = suite()
+    check_manifest()
+    tids = [t["id"] for t in task_pair(args.task)]
+    shots = args.shots or s["shots_per_basis"]
+    cap = args.cap_seconds or s["cap_seconds"]
+    if not shots or not cap:
+        raise SystemExit("the suite is not frozen: pass --shots and --cap-seconds (results are draft)")
+    if isinstance(shots, dict):
+        shots = shots[args.task]
+    if isinstance(cap, dict):
+        cap = cap[args.task]
+    draft = args.draft_seed is not None or not s["frozen"]
+    out = pathlib.Path(args.out) / f"{args.task}.{args.stage}{'-rerun' if args.inputs_from else ''}"
+    arrays = out / "arrays"
+    arrays.mkdir(parents=True, exist_ok=True)
+    seeds, dets, obs, nobs = {}, {}, {}, {}
+    if args.inputs_from:
+        # A DNF rerun: the same inputs, on a fresh runner.
+        prev = json.loads((pathlib.Path(args.inputs_from) / "result.json").read_text())
+        for tid in tids:
+            dets[tid] = np.load(pathlib.Path(args.inputs_from) / "arrays" / f"{tid}.dets.npy")
+            obs[tid] = np.load(pathlib.Path(args.inputs_from) / "arrays" / f"{tid}.obs.npy")
+            nobs[tid] = stim.DetectorErrorModel(model_text(tid)).num_observables
+        seeds = prev["sealed"]["seeds"]
+        shots = len(dets[tids[0]])
+    else:
+        for i, tid in enumerate(tids):
+            seed = args.draft_seed + i if args.draft_seed is not None else fresh_seed()
+            dets[tid], obs[tid], nobs[tid] = sample(tid, shots, seed)
+            seeds[tid] = seed
+    for tid in tids:
+        np.save(arrays / f"{tid}.dets.npy", dets[tid])
+        np.save(arrays / f"{tid}.obs.npy", obs[tid])
+    claimant = {"submission": args.submission, "decoder": args.decoder, "id": args.submission_id}
+    leader = leader_for(args.task, args.regime)
+    rec = {"label": "draft" if draft else "official", "task": args.task, "stage": args.stage,
+           "regime": args.regime, "shots_per_basis": shots, "cap_seconds": cap,
+           "rerun_of_dnf": bool(args.inputs_from), "claimant": claimant["id"], "leader": leader["id"],
+           "arrays": {tid: {"dets_sha256": sha_array(dets[tid]), "obs_sha256": sha_array(obs[tid])} for tid in tids},
+           "sampling": {tid: "compile_detector_sampler(seed=<sealed>).sample(%d, separate_observables=True, "
+                             "bit_packed=True)" % shots for tid in tids},
+           "decoders": {}}
+    masks = {}
+    with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as wd:
+        run = Runner(args.image, wd)
+        roles = [("claimant", claimant)] + ([] if args.claimant_only else [("leader", leader)])
+        for role, entry in roles:
+            r = decode_entry(run, entry, tids, dets, cap)
+            d = {"id": entry["id"], "dnf": r["preds"] is None, "error": r["error"],
+                 "wall_seconds": r["wall_seconds"], "peak_memory_bytes": r["peak_memory_bytes"],
+                 "self_reported": r.get("self_reported"), "bases": {}}
+            if r["preds"] is not None:
+                ms = []
+                for tid in tids:
+                    m, truth = failure_mask(r["preds"][tid.split("-")[-2]], obs[tid], nobs[tid])
+                    packed = np.packbits(m, bitorder="little")
+                    np.save(arrays / f"{tid}.fail-{role}.npy", packed)
+                    d["bases"][tid] = {"failures": int(m.sum()), "shots": shots, "mask_sha256": sha_array(packed)}
+                    ms.append(m)
+                masks[role] = np.concatenate(ms)
+                f = int(masks[role].sum())
+                d["pooled"] = {"failures": f, "shots": 2 * shots, "lfr": f / (2 * shots),
+                               "wilson95": stats.wilson(f, 2 * shots),
+                               "cp_upper95": stats.clopper_pearson_upper(f, 2 * shots) if f == 0 else None}
+            rec["decoders"][role] = d
+    zeros = sum(int(np.unpackbits(obs[t], axis=1, bitorder="little")[:, :nobs[t]].any(axis=1).sum()) for t in tids)
+    rec["all_zeros_failures"] = zeros
+    if "claimant" in masks and "leader" in masks:
+        c, ldr = masks["claimant"], masks["leader"]
+        rec["paired"] = {"wins": int((ldr & ~c).sum()), "losses": int((c & ~ldr).sum())}
+    rec["sealed"] = {"seeds": seeds}
+    rec["environment"] = environment(args.image)
+    rec["evaluator"] = evaluator_version()
+    write(out, "result.json", rec)
+    cl = rec["decoders"]["claimant"]
+    print(json.dumps({"task": args.task, "stage": args.stage, "claimant_dnf": cl["dnf"],
+                      "claimant_failures": (cl.get("pooled") or {}).get("failures"),
+                      "leader_failures": ((rec["decoders"].get("leader") or {}).get("pooled") or {}).get("failures"),
+                      "paired": rec.get("paired")}))
+    return 0
+
+
+# ---------------------------------------------------------------- adjudication
+
+
+def load_results(results, stage):
+    """{task: result}. A DNF rerun on the same inputs replaces the first try's claimant, and keeps its leader."""
+    first, reruns = {}, {}
+    for p in sorted(pathlib.Path(results).glob(f"*.{stage}*/result.json")):
+        r = json.loads(p.read_text())
+        (reruns if r["rerun_of_dnf"] else first)[r["task"]] = r
+    out = dict(first)
+    for task, r in reruns.items():
+        base = first.get(task)
+        if base is None:
+            continue
+        merged = json.loads(json.dumps(base))
+        merged["decoders"]["claimant"] = r["decoders"]["claimant"]
+        merged["rerun_of_dnf"] = True
+        cl, ld = merged["decoders"]["claimant"], merged["decoders"].get("leader")
+        merged.pop("paired", None)
+        if not cl["dnf"] and ld and not ld["dnf"]:
+            root, n = pathlib.Path(results), r["shots_per_basis"]
+            ca = np.concatenate([_mask(root / f"{task}.{stage}-rerun", tid, "claimant", n) for tid in sorted(r["arrays"])])
+            la = np.concatenate([_mask(root / f"{task}.{stage}", tid, "leader", n) for tid in sorted(r["arrays"])])
+            merged["paired"] = {"wins": int((la & ~ca).sum()), "losses": int((ca & ~la).sum())}
+        out[task] = merged
+    return out
+
+
+def _mask(d, tid, role, shots):
+    packed = np.load(pathlib.Path(d) / "arrays" / f"{tid}.fail-{role}.npy")
+    return np.unpackbits(packed, bitorder="little")[:shots].astype(bool)
+
+
+def stage_a(claim, results):
+    """Holm over the fixed family of ranked tasks, and the seed-A bar."""
+    family = ranked_tasks()
+    pvals, rows = {}, {}
+    for task in family:
+        r = results.get(task)
+        row = {"claimed": task in claim["tasks"]}
+        if not row["claimed"] or r is None:
+            pvals[task] = row["p"] = 1.0
+            rows[task] = row
+            continue
+        cl, ld = r["decoders"]["claimant"], r["decoders"].get("leader")
+        row.update(claimant_dnf=cl["dnf"], leader_dnf=bool(ld and ld["dnf"]))
+        if cl["dnf"] or not ld or ld["dnf"]:
+            pvals[task] = 1.0
+        else:
+            w, l_ = r["paired"]["wins"], r["paired"]["losses"]
+            pvals[task] = stats.mcnemar_one_sided(w, l_)
+            red = stats.relative_reduction(cl["pooled"]["failures"], ld["pooled"]["failures"])
+            row.update(wins=w, losses=l_, reduction=red, valid_better_than_zeros=cl["pooled"]["failures"] < r["all_zeros_failures"])
+        row["p"] = pvals[task]
+        rows[task] = row
+    rejected = stats.holm(pvals, FAMILY_ALPHA)
+    for task, row in rows.items():
+        row["holm_rejects"] = rejected[task]
+        row["to_seed_b"] = bool(rejected[task] and (row.get("reduction") or 0) >= BAR
+                                and row.get("valid_better_than_zeros"))
+    return rows
+
+
+def cmd_adjudicate(args):
+    claim = json.loads(pathlib.Path(args.claim).read_text())
+    a = load_results(args.results, "A")
+    rows = stage_a(claim, a)
+    out = {"label": "draft" if any(r["label"] == "draft" for r in a.values()) else "official",
+           "claim": claim, "family": ranked_tasks(), "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
+    if args.stage == "A":
+        out["seed_b_tasks"] = [t for t, r in rows.items() if r["to_seed_b"]]
+        write(args.out, "stage-a.json", out)
+        print(json.dumps({"seed_b_tasks": out["seed_b_tasks"]}))
+        return 0
+    b = load_results(args.results, "B")
+    verdicts = {}
+    for task, row in rows.items():
+        v = {"significant_record": False}
+        if row.get("leader_dnf"):
+            v["note"] = "the reigning record was DNF on a claim seed: rerun the claim on a fresh seed pair"
+        if row["to_seed_b"]:
+            rb = b.get(task)
+            if rb is None or rb["decoders"]["claimant"]["dnf"] or rb["decoders"]["leader"]["dnf"]:
+                v["reason"] = "seed B missing or DNF"
+            else:
+                pb = stats.mcnemar_one_sided(rb["paired"]["wins"], rb["paired"]["losses"])
+                fa, la = a[task]["decoders"]["claimant"]["pooled"]["failures"], a[task]["decoders"]["leader"]["pooled"]["failures"]
+                fb, lb = rb["decoders"]["claimant"]["pooled"]["failures"], rb["decoders"]["leader"]["pooled"]["failures"]
+                pooled_red = stats.relative_reduction(fa + fb, la + lb)
+                v.update(p_seed_b=pb, reduction_pooled=pooled_red,
+                         significant_record=bool(pb <= REPLICATION_ALPHA and pooled_red is not None and pooled_red >= BAR))
+        verdicts[task] = v
+    out["verdicts"] = verdicts
+    tasks = {}
+    for task, r in a.items():
+        cl = r["decoders"]["claimant"]
+        entry = {"stage_a": {k: r[k] for k in ("shots_per_basis", "cap_seconds", "arrays", "all_zeros_failures", "sealed",
+                                               "environment", "evaluator", "label")},
+                 "claimant": cl, "leader": r["decoders"].get("leader")}
+        if cl.get("pooled"):
+            t = task_pair(task)[0]
+            man = json.loads((TASKS / "MANIFEST.json").read_text())["tasks"][t["id"]]
+            k = man["observables"]
+            rounds = int(t["code"].split("-")[2])
+            entry["derived"] = stats.derived(cl["pooled"]["failures"], cl["pooled"]["shots"], k, rounds)
+        if task in b:
+            entry["stage_b"] = {k: b[task][k] for k in ("arrays", "sealed", "environment")}
+            entry["stage_b"]["claimant"] = b[task]["decoders"]["claimant"]
+            entry["stage_b"]["leader"] = b[task]["decoders"]["leader"]
+        tasks[task] = entry
+    out["tasks"] = tasks
+    body = json.dumps(out, sort_keys=True, separators=(",", ":")).encode()
+    out["envelope_sha256"] = sha256_bytes(body)
+    write(args.out, "envelope.json", out)
+    print(json.dumps({t: v["significant_record"] for t, v in verdicts.items()}))
+    return 0
+
+
+def write(out, name, rec):
+    out = pathlib.Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / name).write_text(json.dumps(rec, indent=1, default=float) + "\n")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--image", default=sandbox.IMAGE)
+    common.add_argument("--out", required=True)
+    p = sub.add_parser("checks", parents=[common])
+    p.add_argument("--submission", required=True)
+    p.add_argument("--decoder", required=True)
+    p.add_argument("--regime", required=True, choices=["general", "instance_specific"])
+    p.add_argument("--check-seed", type=int, default=20261219, help="the checks' shots are public")
+    p.add_argument("--tracks", nargs="+", default=["qldpc-memory", "surface-memory"],
+                   help="the tracks the entry claims; picks the smoke model")
+    p = sub.add_parser("task", parents=[common])
+    p.add_argument("--submission", required=True)
+    p.add_argument("--submission-id", default="claimant")
+    p.add_argument("--decoder", required=True)
+    p.add_argument("--regime", required=True, choices=["general", "instance_specific"])
+    p.add_argument("--task", required=True, help="<track>.<code>; both bases run")
+    p.add_argument("--stage", required=True, choices=["A", "B"])
+    p.add_argument("--shots", type=int, help="shots per basis; draft only, until the suite is frozen")
+    p.add_argument("--cap-seconds", type=float, help="the task's cap; draft only, until the suite is frozen")
+    p.add_argument("--draft-seed", type=int, help="a fixed seed instead of a fresh one; the result is draft")
+    p.add_argument("--inputs-from", help="rerun on the archived inputs of an earlier result (DNF confirmation)")
+    p.add_argument("--claimant-only", action="store_true", help="skip the leader (DNF reruns, preflight)")
+    p = sub.add_parser("adjudicate")
+    p.add_argument("--claim", required=True, help="JSON naming the claimed tasks, fixed before the run")
+    p.add_argument("--results", required=True)
+    p.add_argument("--stage", required=True, choices=["A", "final"])
+    p.add_argument("--out", required=True)
+    args = ap.parse_args(argv)
+    return {"checks": cmd_checks, "task": cmd_task, "adjudicate": cmd_adjudicate}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
