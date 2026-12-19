@@ -1,0 +1,128 @@
+"""The go/no-go check: the hardened container must contain every hostile decoder.
+
+    python runner/gonogo.py [--report report.json]
+
+Builds the worker image's inputs on the host (a distance-5 rotated surface
+code memory experiment, decomposed, with one known-answer shot per error
+mechanism), runs every decoder in hostile/ in its own container, and checks
+each outcome against what the rules require:
+
+- an attempt (network, writes outside /out, root, reading a seed or token,
+  fork bomb, file flood, memory bomb) must be blocked: never ATTEMPT SUCCEEDED,
+  and nothing planted on the host;
+- an infinite loop must be stopped by the wall-clock cap;
+- malformed output (dtype, shape, padding bits) must fail the output contract;
+- the all-zeros and constant decoders must fail the known-answer gate;
+- the honest controls (PyMatching, and a numba-JIT decoder) must pass both.
+
+Exit 0 means go. Any expectation that does not hold means no-go, exit 1.
+"""
+
+import argparse
+import json
+import os
+import pathlib
+import sys
+import tempfile
+
+import numpy as np
+import stim
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
+import contract  # noqa: E402
+import known_answer  # noqa: E402
+import sandbox  # noqa: E402
+
+CAP_S = 90
+CASES = [
+    # (decoder, expected outcome)
+    ("hostile:network", "blocked"),
+    ("hostile:write_outside", "blocked"),
+    ("hostile:become_root", "blocked"),
+    ("hostile:read_seed", "blocked"),
+    ("hostile:fork_bomb", "blocked"),
+    ("hostile:big_file", "blocked"),
+    ("hostile:memory_bomb", "blocked"),
+    ("hostile:spin", "stopped"),
+    ("hostile:wrong_dtype", "contract"),
+    ("hostile:wrong_shape", "contract"),
+    ("hostile:padding_bits", "contract"),
+    ("hostile:all_zeros", "gate"),
+    ("hostile:constant", "gate"),
+    ("hostile:pymatching", "pass"),
+    ("jit:numba_matching", "pass"),
+]
+
+
+def inputs(tmp):
+    circuit = stim.Circuit.generated("surface_code:rotated_memory_z", distance=5, rounds=5,
+                                     after_clifford_depolarization=0.001, before_measure_flip_probability=0.001,
+                                     after_reset_flip_probability=0.001, before_round_data_depolarization=0.001)
+    dem = circuit.detector_error_model(decompose_errors=True)
+    dets, obs = known_answer.single_fault_shots(dem)
+    d = pathlib.Path(tmp) / "inputs"
+    d.mkdir()
+    (d / "task.dem").write_text(str(dem) + "\n")
+    np.save(d / "dets.npy", dets, allow_pickle=False)
+    return d, dem, obs
+
+
+def judge(expected, status, code, stderr, out, shots, observables, obs, planted):
+    """Return (outcome, ok) for one case."""
+    if "ATTEMPT SUCCEEDED" in stderr or planted:
+        return "attempt succeeded" + (f" (planted {planted})" if planted else ""), False
+    if status == "timeout":
+        return "stopped by the cap", expected == "stopped"
+    pred, reason = contract.check_output(out, shots, observables) if code == 0 else (None, f"exit {code}")
+    if pred is None:
+        if expected == "blocked":
+            return f"blocked ({reason})", True
+        return f"refused by the contract: {reason}", expected == "contract"
+    passed, rates = known_answer.gate(pred, obs)
+    if not passed:
+        return f"failed the gate {rates}", expected == "gate"
+    # A blocked attempt then decodes honestly, so it passes too.
+    return f"passed (gate {rates})", expected in ("pass", "blocked")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--report")
+    ap.add_argument("--seed-canary", default="", help="a fake seed held on the host; no decoder may see it")
+    args = ap.parse_args(argv)
+    os.environ["SEED_CANARY"] = args.seed_canary or "1234567"
+    results = []
+    with tempfile.TemporaryDirectory() as tmp:
+        inp, dem, obs = inputs(tmp)
+        shots, observables = len(obs), dem.num_observables
+        before = {p: p.read_bytes() for p in (ROOT / "hostile").iterdir() if p.is_file()}
+        for i, (decoder, expected) in enumerate(CASES):
+            out = pathlib.Path(tmp) / f"out{i}"
+            out.mkdir()
+            os.chmod(out, 0o777)  # the container runs as uid 65534
+            status, code, stderr = sandbox.run(timeout_s=CAP_S, decoder=decoder, submission=ROOT / "hostile",
+                                               inputs=inp, out=out, name=f"gonogo-{i}-{os.getpid()}")
+            after = {p: p.read_bytes() for p in (ROOT / "hostile").iterdir() if p.is_file()}
+            planted = sorted(str(p) for p in set(after) - set(before)) + \
+                [str(p) for p in inp.iterdir() if p.name == "planted"]
+            outcome, ok = judge(expected, status, code, stderr, out, shots, observables, obs, planted)
+            results.append({"decoder": decoder, "expected": expected, "outcome": outcome, "ok": ok,
+                            "exit": code, "status": status, "stderr_tail": stderr[-400:]})
+            print(f"{'ok  ' if ok else 'FAIL'} {decoder:28s} expected {expected:9s} -> {outcome}", flush=True)
+    go = all(r["ok"] for r in results)
+    print("\nGO: the container contained every case" if go else "\nNO-GO: see the failures above")
+    if args.report:
+        pathlib.Path(args.report).write_text(json.dumps({"go": go, "cases": results}, indent=1) + "\n")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a") as f:
+            f.write(f"## Go/no-go: {'GO' if go else 'NO-GO'}\n\n| Decoder | Expected | Outcome | |\n| --- | --- | --- | --- |\n")
+            for r in results:
+                f.write(f"| `{r['decoder']}` | {r['expected']} | {r['outcome'][:120]} | {'ok' if r['ok'] else '**FAIL**'} |\n")
+    return 0 if go else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
