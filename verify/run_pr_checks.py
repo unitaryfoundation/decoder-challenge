@@ -49,6 +49,8 @@ def plan(args):
         ("size budget", "check_size_budget.py", ["--root", root]),
         ("added blobs", "check_added_blobs.py", ["--root", root, "--base", base]),
         ("submission format", "check_submissions_format.py", ["--root", root, "--base", base]),
+        ("prose", "check_prose.py", ["--root", root, "--base", base, "--body-file", args.body_file,
+                                     "--pr-author", args.author]),
         ("validator integrity", "check_validator_integrity.py", ["--root", root]),
     ]
 

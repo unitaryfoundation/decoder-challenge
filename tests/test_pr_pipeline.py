@@ -163,3 +163,7 @@ def test_the_checks_job_runs_only_trusted_code():
     assert "working-directory: submitted" in job.split("capture the PR body")[0]
     assert job.count("working-directory: trusted") == 1
 
+
+def test_the_drift_workflow_runs_only_in_this_repository():
+    text = (ROOT / ".github" / "workflows" / "drift.yml").read_text()
+    assert "if: github.repository == 'unitaryfoundation/decoder-challenge'" in text

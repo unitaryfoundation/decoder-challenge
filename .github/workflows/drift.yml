@@ -1,0 +1,55 @@
+# Provenance: copied from unitaryfoundation/synthesis-challenge
+#   path: .github/workflows/drift.yml
+#   commit: 07896f457333dfe81903334aed01090c5ecc182a
+#   adapted: guarded to decoder-challenge
+name: drift
+
+# Weekly: compare every file copied from a public repository with its source
+# upstream, at the commit in its provenance header and now. On any change it
+# opens or updates one issue; it never opens a pull request or changes a pin.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drift
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    if: github.repository == 'unitaryfoundation/decoder-challenge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write   # the drift report
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: compare copied files with upstream
+        id: drift
+        run: |
+          set +e
+          python3 verify/check_upstream_drift.py --root . --out "$RUNNER_TEMP/drift.md"
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+      - name: open or update the drift issue
+        if: steps.drift.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          title="Upstream drift in copied files"
+          n=$(gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" --json number -q '.[0].number')
+          if [ -n "$n" ]; then
+            gh issue edit "$n" --repo "$REPO" --body-file "$RUNNER_TEMP/drift.md"
+          else
+            gh issue create --repo "$REPO" --title "$title" --body-file "$RUNNER_TEMP/drift.md"
+          fi
+      - name: fail when upstream could not be read
+        if: steps.drift.outputs.code == '2'
+        run: exit 1
