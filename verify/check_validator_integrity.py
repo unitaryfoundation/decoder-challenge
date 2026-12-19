@@ -1,0 +1,195 @@
+# Provenance: copied from unitaryfoundation/synthesis-challenge
+#   path: verify/check_validator_integrity.py
+#   commit: 07896f457333dfe81903334aed01090c5ecc182a
+#   adapted: decoder-challenge's trusted closure: evaluator, runner, container, suite build and pins, baselines and the board
+"""Integrity check for the repo-local production verdict/policy closure (CI).
+
+Validation is only as trustworthy as the entrypoints, local dependencies, schema,
+build inputs, and workflow definitions that produce its verdicts. If one of those
+could change without appearing in the manifest, a later submission would inherit a
+different trusted gate with no re-pin to call attention to the change. This pins the
+SHA-256 of the current repo-local production closure and fails if any of it drifts.
+
+Effect: a change to the trusted stack cannot be silent. It must re-pin the manifest
+(`--update`), and that manifest diff is a small, reviewable, CODEOWNERS-gatable line
+in the PR. Code submissions are still judged by the base branch's trusted checkout;
+the manifest is the durable review signal for deliberate changes to that checkout.
+
+  python verify/check_validator_integrity.py             # verify; exit 1 on drift
+  python verify/check_validator_integrity.py --update     # re-pin a reviewed change
+  python verify/check_validator_integrity.py --root PATH  # check another tree
+"""
+
+import argparse
+import glob
+import hashlib
+import json
+import os
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.dirname(_HERE)
+
+# Explicit repo-relative production closure: every local source or setting
+# that can change a verdict or a check's outcome. The globs below add every
+# file of the trusted directories, so a new trusted file must be pinned before
+# it can run. Tests, submissions and generated output are not verdict
+# dependencies. validator_manifest.json cannot hash itself without recursion.
+TRUSTED = (
+    # Who must review a change to the trusted paths.
+    ".github/CODEOWNERS",
+    # The suite: what is built, from which upstream commit, and the SHA-256 of
+    # every built circuit and model.
+    "suite/suite.json",
+    "suite/tasks/MANIFEST.json",
+    "suite/build.py",
+    # What every claim is tested against.
+    "baselines/baselines.py",
+    "board/leaders.json",
+)
+
+# Everything under .github/ (workflows in either extension, local actions,
+# CODEOWNERS, templates), verify/ (every repository check and any data they
+# read), schemas/ (the vendored envelope schema and its pin) and .githooks/
+# (the hooks contributors install), recursively; the evaluator and the runner
+# (sandbox, harness, output contract); and the worker image's definition and
+# hash-locked requirements.
+TRUSTED_GLOBS = (".github/**", ".githooks/**", "schemas/**", "verify/**", "evaluator/*.py", "runner/*.py",
+                 "container/*")
+# Never pinned: the manifest itself, and caches.
+UNTRACKED = ("verify/validator_manifest.json",)
+UNTRACKED_PARTS = ("__pycache__",)
+
+
+def trusted_files(root=_ROOT):
+    files = list(TRUSTED)
+    for pattern in TRUSTED_GLOBS:
+        for path in sorted(glob.glob(os.path.join(root, pattern), recursive=True, include_hidden=True)):
+            if not os.path.isfile(path):
+                continue
+            relative = os.path.relpath(path, root).replace(os.sep, "/")
+            if relative in UNTRACKED or any(part in UNTRACKED_PARTS for part in relative.split("/")):
+                continue
+            if relative not in files:
+                files.append(relative)
+    return tuple(files)
+
+
+def _manifest_path(root):
+    return os.path.join(root, "verify", "validator_manifest.json")
+
+
+def _sha256(root, filename):
+    with open(os.path.join(root, filename), "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def current_hashes(root=_ROOT):
+    return {fn: _sha256(root, fn) for fn in trusted_files(root) if os.path.isfile(os.path.join(root, fn))}
+
+
+def update(root=_ROOT):
+    expected = trusted_files(root)
+    hashes = current_hashes(root)
+    missing = [fn for fn in expected if fn not in hashes]
+    if missing:
+        print("FAIL: cannot re-pin an incomplete trusted validation closure:")
+        for fn in missing:
+            print(f"  - {fn}: missing from tree")
+        return 1
+    manifest = {
+        "_comment": (
+            "Pinned SHA-256 of every trusted file: the evaluator, the runner, "
+            "the worker image, the repository checks, the workflows, the suite pins, the "
+            "baselines and the board. "
+            "CI (check_validator_integrity.py) fails if any of these files "
+            "drifts from this pin. Re-pin deliberately with "
+            "`python verify/check_validator_integrity.py --update` and get "
+            "the diff reviewed."
+        ),
+        "files": hashes,
+    }
+    manifest_path = _manifest_path(root)
+    with open(manifest_path, "w") as f:
+        json.dump(manifest, f, indent=2)
+        f.write("\n")
+    print(f"re-pinned {len(expected)} files -> {os.path.relpath(manifest_path, root)}")
+    return 0
+
+
+def check(root=_ROOT):
+    manifest_path = _manifest_path(root)
+    if not os.path.exists(manifest_path):
+        print(f"FAIL: no manifest at {manifest_path}; run --update to create it")
+        return 1
+    try:
+        with open(manifest_path) as f:
+            pinned = json.load(f).get("files", {})
+    except (OSError, ValueError) as e:
+        print(f"FAIL: could not read integrity manifest: {e}")
+        return 1
+    if not isinstance(pinned, dict):
+        print("FAIL: integrity manifest 'files' must be an object")
+        return 1
+    cur = current_hashes(root)
+    expected = trusted_files(root)
+    # Checking another tree (--root) means this checker's trusted list is the
+    # base branch's and the manifest is the other tree's. A change that grows
+    # or shrinks the list re-pins in its own tree, which this list cannot see
+    # yet, so the two may differ by exactly that change: a file the other tree
+    # pins at its present hash, or a file it neither carries nor pins. Every
+    # other mismatch still fails, and the manifest diff is what review reads.
+    foreign = os.path.abspath(root) != os.path.abspath(_ROOT)
+    drift, notes = [], []
+    if foreign:
+        # The trusted checkout's own trusted files are expected too, so a change
+        # cannot delete one and unpin it in the same diff. A file the change adds
+        # to the trusted set is reported, so a grown closure is never silent.
+        base_files = trusted_files(_ROOT)
+        for fn in expected:
+            if fn not in base_files:
+                notes.append(f"{fn}: added to the trusted files by this change; it must be pinned and reviewed")
+        expected = tuple(dict.fromkeys(expected + base_files))
+    for fn in expected:
+        if fn not in cur:
+            # Removing a trusted file is never silent: it fails here, and a
+            # maintainer who wants it merges past this check deliberately.
+            drift.append(f"{fn}: missing from tree (removing a trusted file needs a maintainer's override)")
+        elif fn not in pinned:
+            drift.append(f"{fn}: not pinned (new trusted file)")
+        elif pinned[fn] != cur[fn]:
+            drift.append(f"{fn}: changed (pinned {pinned[fn][:12]}..., now {cur[fn][:12]}...)")
+    stale = [fn for fn in pinned if fn not in expected]
+    for fn in stale:
+        path = os.path.join(root, fn)
+        if foreign and os.path.isfile(path) and _sha256(root, fn) == pinned[fn]:
+            notes.append(f"{fn}: added to the trusted list by this change")
+        else:
+            drift.append(f"{fn}: pinned but no longer in the trusted list")
+    for n in notes:
+        print(f"note: {n}")
+    if drift:
+        print("FAIL: the trusted validation stack drifted from its pin:")
+        for d in drift:
+            print(f"  - {d}")
+        print(
+            "\nIf this change is intended, re-pin with "
+            "`python verify/check_validator_integrity.py --update` and have the "
+            "manifest diff reviewed (these files gate what the board accepts)."
+        )
+        return 1
+    print(f"ok: trusted validation stack matches the pin ({len(expected)} files)")
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=_ROOT, help="repository tree to check (default: this checkout)")
+    ap.add_argument("--update", action="store_true", help="replace the manifest with hashes from the selected tree")
+    args = ap.parse_args(argv)
+    root = os.path.abspath(args.root)
+    return update(root) if args.update else check(root)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

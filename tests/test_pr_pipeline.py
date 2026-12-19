@@ -1,0 +1,165 @@
+# Provenance: copied from unitaryfoundation/synthesis-challenge
+#   path: tests/test_pr_pipeline.py
+#   commit: 07896f457333dfe81903334aed01090c5ecc182a
+#   adapted: decoder-challenge's trusted files and owners; the verify_changed cases dropped (the evaluator runs elsewhere)
+"""Tests for the trusted-checkout pipeline: validator integrity, the check runner and the workflows."""
+
+import json
+import pathlib
+import re
+import shutil
+
+import pytest
+
+import check_submission_scope as scope
+import check_validator_integrity as cvi
+import run_pr_checks
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+# --- validator integrity ---
+
+def test_this_tree_matches_its_pin():
+    assert cvi.check(str(ROOT)) == 0
+
+
+def _copy_trusted(tmp_path):
+    for rel in cvi.trusted_files(str(ROOT)) + ("verify/validator_manifest.json",):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / rel, dst)
+    return tmp_path
+
+
+def test_a_changed_trusted_file_fails_until_re_pinned(tmp_path, capsys):
+    root = _copy_trusted(tmp_path)
+    (root / "runner" / "sandbox.py").write_text((root / "runner" / "sandbox.py").read_text() + "\n# edited\n")
+    assert cvi.check(str(root)) == 1
+    assert "runner/sandbox.py: changed" in capsys.readouterr().out
+    assert cvi.update(str(root)) == 0
+    assert cvi.check(str(root)) == 0
+
+
+@pytest.mark.parametrize("rel", [".github/workflows/evil.yaml", ".github/actions/a/action.yml", "verify/sub/mod.py",
+                                 "verify/extra.json", "evaluator/new.py", "runner/new.py", "container/extra.txt"])
+def test_any_new_trusted_file_must_be_pinned(tmp_path, capsys, rel):
+    root = _copy_trusted(tmp_path)
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / rel).write_text("x\n")
+    assert cvi.check(str(root)) == 1
+    assert f"{rel}: not pinned" in capsys.readouterr().out
+
+
+def test_the_trusted_files_are_pinned():
+    files = cvi.trusted_files(str(ROOT))
+    for rel in (".github/workflows/pr-checks.yml", ".github/workflows/tests.yml", ".github/CODEOWNERS",
+                "schemas/submission.schema.json", "schemas/PINS.json", "verify/run_pr_checks.py",
+                "evaluator/evaluate.py", "evaluator/stats.py", "runner/sandbox.py", "runner/worker.py",
+                "container/Dockerfile", "container/requirements.txt", "suite/suite.json",
+                "suite/tasks/MANIFEST.json", "suite/build.py", "baselines/baselines.py", "board/leaders.json"):
+        assert rel in files, rel
+        assert scope.is_critical(rel), rel
+
+
+def test_removing_a_trusted_file_fails_even_when_unpinned(tmp_path, capsys):
+    root = _copy_trusted(tmp_path)
+    (root / "verify" / "check_submission_scope.py").unlink()
+    assert cvi.check(str(root)) == 1
+    manifest = root / "verify" / "validator_manifest.json"
+    m = json.loads(manifest.read_text())
+    del m["files"]["verify/check_submission_scope.py"]
+    manifest.write_text(json.dumps(m))
+    capsys.readouterr()
+    assert cvi.check(str(root)) == 1
+    assert "verify/check_submission_scope.py: missing from tree" in capsys.readouterr().out
+
+
+def test_caches_and_the_manifest_itself_are_not_pinned(tmp_path):
+    root = _copy_trusted(tmp_path)
+    (root / "verify" / "__pycache__").mkdir()
+    (root / "verify" / "__pycache__" / "x.pyc").write_bytes(b"\0")
+    files = cvi.trusted_files(str(root))
+    assert "verify/validator_manifest.json" not in files and not any("__pycache__" in f for f in files)
+    assert cvi.check(str(root)) == 0
+
+
+def test_a_grown_trusted_set_is_reported(tmp_path, capsys):
+    root = _copy_trusted(tmp_path)
+    (root / "verify" / "check_new.py").write_text("print('hi')\n")
+    cvi.update(str(root))
+    capsys.readouterr()
+    assert cvi.check(str(root)) == 0
+    assert "verify/check_new.py: added to the trusted files by this change" in capsys.readouterr().out
+
+
+# --- check runner ---
+
+def test_maintainers_are_the_codeowners():
+    assert run_pr_checks.maintainers(ROOT / ".github" / "CODEOWNERS") == ["mathysrennela", "vprusso"]
+
+
+def test_codeowners_has_a_catch_all_and_leaves_only_submissions_unowned():
+    lines = [line.split() for line in (ROOT / ".github" / "CODEOWNERS").read_text().splitlines()
+             if line.strip() and not line.startswith("#")]
+    assert lines == [["*", "@mathysrennela", "@vprusso"], ["/submissions/"]]
+
+
+def test_every_planned_check_exists_and_is_trusted():
+    args = type("A", (), {"root": "x", "base": "origin/main", "author": "a", "body_file": "b"})()
+    trusted = cvi.trusted_files(str(ROOT))
+    planned = [script for _, script, _ in run_pr_checks.plan(args)]
+    assert "check_pr_duplicates.py" not in planned
+    for script in planned:
+        assert (ROOT / "verify" / script).is_file() and f"verify/{script}" in trusted
+
+
+def test_runner_fails_a_missing_check_and_reports_every_failure(tmp_path, monkeypatch, capsys):
+    args = type("A", (), {"root": "x", "base": "origin/main", "author": "a", "body_file": "b"})()
+    plan = run_pr_checks.plan(args)
+    # In this fake checkout the first check fails, the second passes and every later one is missing.
+    (tmp_path / plan[0][1]).write_text("import sys; sys.exit(1)\n")
+    (tmp_path / plan[1][1]).write_text("import sys; sys.exit(0)\n")
+    monkeypatch.setattr(run_pr_checks, "HERE", tmp_path)
+    monkeypatch.setattr(run_pr_checks, "maintainers", lambda path: ["someone"])
+    code = run_pr_checks.main(["--root", "r", "--author", "a", "--body-file", "b"])
+    out = capsys.readouterr().out
+    assert code == 1
+    assert plan[0][0] in out and "FAILED (exit 1)" in out
+    assert plan[1][0] in out and "  ok" in out
+    assert "is missing from the trusted checkout" in out
+
+
+# --- the workflows' trust boundary ---
+
+WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
+def test_workflow_trust_boundary(path):
+    text = path.read_text()
+    assert "pull_request_target" not in text
+    assert re.search(r"^permissions:\n  contents: read\n", text, re.M), "default permissions must be read-only"
+    for uses in re.findall(r"uses:\s*(\S+)", text):
+        assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", uses), f"action not pinned by commit: {uses}"
+    assert text.count("persist-credentials: false") == text.count("actions/checkout@")
+    assert "enable-cache: true" not in text
+    assert text.count("enable-cache: false") == text.count("astral-sh/setup-uv@")
+    assert "${{ secrets." not in text
+    # Untrusted event text reaches scripts only through the environment.
+    for field in ("github.event.pull_request.body", "github.event.pull_request.title", "github.head_ref"):
+        for line in text.splitlines():
+            if field in line:
+                assert re.match(r"\s+[A-Z_]+: \$\{\{ " + re.escape(field) + r" \}\}$", line), line
+
+
+def test_the_checks_job_runs_only_trusted_code():
+    text = (ROOT / ".github" / "workflows" / "pr-checks.yml").read_text()
+    job = text.split("\n  checks:\n", 1)[1].split("\n  sweep:\n", 1)[0]
+    assert "path: submitted" in job and "git worktree add --detach ../trusted" in job
+    for line in job.splitlines():
+        if line.strip().startswith(("run:", "python3 ")):
+            assert "../submitted/" not in line.split("--root")[0], line
+    assert "working-directory: submitted" in job.split("capture the PR body")[0]
+    assert job.count("working-directory: trusted") == 1
+

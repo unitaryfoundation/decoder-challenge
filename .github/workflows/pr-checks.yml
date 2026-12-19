@@ -1,0 +1,62 @@
+# Provenance: copied from unitaryfoundation/synthesis-challenge
+#   path: .github/workflows/pr-checks.yml
+#   commit: 07896f457333dfe81903334aed01090c5ecc182a
+#   adapted: no tests job (tests.yml runs them) and no verifier step (the evaluator runs elsewhere); no duplicate check, so no pull-requests scope
+name: pr-checks
+
+# Pull requests only, read-only, no secrets. The base branch is checked out as
+# trusted/ and the pull request as submitted/. Every repository check runs
+# from trusted/ against --root ../submitted, so a pull request cannot change a
+# check before it judges it. No step in this job runs code from the submitted
+# tree. The checks are standard-library Python, so nothing is installed.
+on:
+  pull_request:
+    # `edited` reruns the checks that read the PR body after a fix to it.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: check out the submitted tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: submitted
+          fetch-depth: 0
+          persist-credentials: false
+      - name: check out the trusted tree (base branch)
+        working-directory: submitted
+        env:
+          BASE: ${{ github.base_ref }}
+        run: git worktree add --detach ../trusted "origin/$BASE"
+      # The PR body is untrusted input: it reaches the checks as a file, never
+      # interpolated into a command.
+      - name: capture the PR body
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr_body.md"
+      - name: repository checks (from trusted/)
+        working-directory: trusted
+        env:
+          BASE: ${{ github.base_ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          if [ -f verify/run_pr_checks.py ]; then
+            python3 verify/run_pr_checks.py --root ../submitted --base "origin/$BASE" \
+              --author "$PR_AUTHOR" --body-file "$RUNNER_TEMP/pr_body.md"
+          elif [ -f verify/validator_manifest.json ]; then
+            echo "::error::verify/run_pr_checks.py is missing from the trusted checkout"
+            exit 1
+          else
+            # Only the pull request that adds the checks meets a base without them.
+            echo "the base branch has no checks yet (no verify/validator_manifest.json); skipping"
+          fi
