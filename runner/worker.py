@@ -1,9 +1,12 @@
-"""Decode one batch of shots. This is the only code that imports a submission.
+"""Decode one task's shots, in both memory bases. This is the only code that imports a submission.
 
-It runs inside the sandbox. It is given the detector error model and the
-bit-packed detection events, never the logical observables, and writes its
-predictions to /out. Nothing it reports is trusted: the evaluator checks the
-output's format itself and treats the timings in meta.json as self-reported.
+It runs inside the hardened container, once per task. For each basis b that
+has inputs, it reads /inputs/{b}.dem and /inputs/{b}_dets.npy, calls
+compile_decoder_for_dem once and decode_shots_bit_packed once, and writes
+/out/{b}_pred.npy. It never sees the logical observables. It also writes
+/out/meta.json with its own compile and decode timings; those are
+self-reported and never trusted: the evaluator checks every output itself
+and measures wall-clock from outside the container.
 """
 
 import argparse
@@ -16,6 +19,8 @@ import time
 import numpy as np
 import sinter
 import stim
+
+BASES = ("x", "z")
 
 
 def main():
@@ -31,17 +36,22 @@ def main():
     decoder = getattr(importlib.import_module(module), attr)
     if not isinstance(decoder, sinter.Decoder):
         raise TypeError(f"{args.decoder} is not a sinter.Decoder")
-    inputs = pathlib.Path(args.inputs)
-    dem = stim.DetectorErrorModel.from_file(str(inputs / "task.dem"))
-    dets = np.load(inputs / "dets.npy", allow_pickle=False)
-    t0 = time.perf_counter()
-    compiled = decoder.compile_decoder_for_dem(dem=dem)
-    t1 = time.perf_counter()
-    pred = compiled.decode_shots_bit_packed(bit_packed_detection_event_data=dets)
-    t2 = time.perf_counter()
-    out = pathlib.Path(args.out)
-    np.save(out / "pred.npy", pred, allow_pickle=False)
-    (out / "meta.json").write_text(json.dumps({"compile_seconds": t1 - t0, "decode_seconds": t2 - t1}))
+    inputs, out = pathlib.Path(args.inputs), pathlib.Path(args.out)
+    meta = {}
+    for b in BASES:
+        if not (inputs / f"{b}.dem").exists():
+            continue
+        dem = stim.DetectorErrorModel.from_file(str(inputs / f"{b}.dem"))
+        dets = np.load(inputs / f"{b}_dets.npy", allow_pickle=False)
+        t0 = time.perf_counter()
+        compiled = decoder.compile_decoder_for_dem(dem=dem)
+        t1 = time.perf_counter()
+        pred = compiled.decode_shots_bit_packed(bit_packed_detection_event_data=dets)
+        t2 = time.perf_counter()
+        np.save(out / f"{b}_pred.npy", pred, allow_pickle=False)
+        meta[f"{b}_compile_seconds"] = t1 - t0
+        meta[f"{b}_decode_seconds"] = t2 - t1
+    (out / "meta.json").write_text(json.dumps(meta))
 
 
 if __name__ == "__main__":

@@ -2,3 +2,5 @@ __pycache__/
 .venv/
 build/
 *.pyc
+suite/tasks/*.stim
+suite/tasks/*.dem

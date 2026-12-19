@@ -1,0 +1,45 @@
+name: suite
+
+# Rebuild the task suite from the pinned qLDPC Code Challenge commit on the
+# pinned runner, lint it with emlint, and fail if any hash differs from
+# suite/tasks/MANIFEST.json. The built manifest is uploaded either way, so a
+# deliberate re-pin can be taken from the official platform. Read-only token.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python --require-hashes \
+            -r container/requirements.txt -r suite/requirements-build.txt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: build and check
+        run: |
+          git clone --quiet --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge "$RUNNER_TEMP/qldpc"
+          python suite/build.py --board "$RUNNER_TEMP/qldpc" --write-built built-MANIFEST.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: built-manifest
+          path: |
+            built-MANIFEST.json
+            suite/tasks/surface-memory.25-1-5-z-p0.001.dem
+            suite/tasks/qldpc-memory.48-4-7-z-p0.0035.dem

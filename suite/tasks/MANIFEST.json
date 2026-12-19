@@ -1,0 +1,100 @@
+{
+ "source": {
+  "repository": "https://github.com/unitaryfoundation/qldpc-challenge",
+  "commit": "37ec41ae428ec91c8540c14d4b4b8aaad6dbb69b"
+ },
+ "stim_version": "1.16.0",
+ "emlint": "emlint 0.2.8",
+ "tasks": {
+  "surface-memory.25-1-5-x-p0.001": {
+   "source_path": "circuits/25-1-5/memory_x.stim",
+   "source_sha256": "3001b46244a102c283a9d9630b496ecb23c20499f919bbaea72d33cf962d83c9",
+   "circuit_sha256": "3001b46244a102c283a9d9630b496ecb23c20499f919bbaea72d33cf962d83c9",
+   "dem_sha256": "f3573d31b499b7835925f4979b38eba1c2a7e351049aee4eae8484db8b47e18d",
+   "detectors": 120,
+   "observables": 1,
+   "mechanisms": 1970
+  },
+  "surface-memory.25-1-5-z-p0.001": {
+   "source_path": "circuits/25-1-5/memory_z.stim",
+   "source_sha256": "e1a083694b27799e1b6ccfa80843de3ce47a44ac613acd42bf71a37b0891a453",
+   "circuit_sha256": "e1a083694b27799e1b6ccfa80843de3ce47a44ac613acd42bf71a37b0891a453",
+   "dem_sha256": "518b0cf37be2f6fe65de14b64562541c7a442e6e64d536899deeceabfbb6cc39",
+   "detectors": 120,
+   "observables": 1,
+   "mechanisms": 1967
+  },
+  "qldpc-memory.72-12-6-x-p0.004": {
+   "source_path": "circuits/72-12-6/memory_x.stim",
+   "source_sha256": "8f799ae5010ddc3377e7fa2425bd5833ed5ece638bb3e150442fad4369fd14f7",
+   "circuit_sha256": "f95a340542dfa434d7b53d13792adc029001f33f4cec0caf1c67b961e6113b8b",
+   "dem_sha256": "75f436a1db73de5a4d139f2fb0f2196343afb019ea99f17ddf2d53e2c674d550",
+   "detectors": 432,
+   "observables": 12,
+   "mechanisms": 16200
+  },
+  "qldpc-memory.72-12-6-z-p0.004": {
+   "source_path": "circuits/72-12-6/memory_z.stim",
+   "source_sha256": "41626943c5664c4ff021dca40807c51c085de236ecba7e054f7628de0d1d4137",
+   "circuit_sha256": "b9d5f5a4fe80434b82b2b281b514482040faa8d4fdc1e87d28052e454d8bdf15",
+   "dem_sha256": "583091bc5e03f3ad9764f023b24968195c99edd37551cdcc4563b0f5e429fec8",
+   "detectors": 432,
+   "observables": 12,
+   "mechanisms": 16164
+  },
+  "qldpc-memory.56-6-7-x-p0.004": {
+   "source_path": "circuits/56-6-7/memory_x.stim",
+   "source_sha256": "2cc4d260cfa786ce01c91c344bca701b2e408d729ecdbe4b7e3bcc2adc278442",
+   "circuit_sha256": "7e836e2bfb4eaf7484e10e589e9dc6dbbbaf92db2a5443fa15e896e2b9fff1d8",
+   "dem_sha256": "cf07b34e47839f81eaa58a4a4486c3e9254d18bb6d5ec117d64f89a74e41f8c2",
+   "detectors": 392,
+   "observables": 6,
+   "mechanisms": 14784
+  },
+  "qldpc-memory.56-6-7-z-p0.004": {
+   "source_path": "circuits/56-6-7/memory_z.stim",
+   "source_sha256": "9680dbddd294f3b407df8e06f84e57d910e0b68ccd0710fb62519a8314327115",
+   "circuit_sha256": "d4828e7fcf9417e99a0f65345f3dbbc99c8260b24bdad5cd74bbd8379f59c4b0",
+   "dem_sha256": "ed0a378af4d24913aa2e1355edc13a7b2b2a681001bbc40748dfdcb9680cd0d4",
+   "detectors": 392,
+   "observables": 6,
+   "mechanisms": 14784
+  },
+  "qldpc-memory.48-4-7-x-p0.0035": {
+   "source_path": "circuits/48-4-7/memory_x.stim",
+   "source_sha256": "0b9dece54cc9f0c0a7b720bef91c9c149ee5a5670c01df68672236ebdb71caca",
+   "circuit_sha256": "c78966ab657b764bd2f7c1da096c139697b04f280875c8fb0a2e766223fef36e",
+   "dem_sha256": "c3279c254664790b87e38cc286b81629ecf88fab1b232422dee1481ee90ba075",
+   "detectors": 672,
+   "observables": 4,
+   "mechanisms": 12000
+  },
+  "qldpc-memory.48-4-7-z-p0.0035": {
+   "source_path": "circuits/48-4-7/memory_z.stim",
+   "source_sha256": "b1999dc80cb544db267e6b033753d75907da4c9af90a277baaed7335b1ffe569",
+   "circuit_sha256": "8dbecafbcf9f06d7c4db2409d3ec1f90602f10eb28942e6d0065ebf34102a9b1",
+   "dem_sha256": "73bf29f964399e51c39fe60f147d3cfe20fc2f3a0ab410683f99bc7851398002",
+   "detectors": 672,
+   "observables": 4,
+   "mechanisms": 12000
+  },
+  "surface-memory.49-1-7-x-p0.002": {
+   "source_path": "circuits/49-1-7/memory_x.stim",
+   "source_sha256": "c0c626051653517fdf050967d8ad7b47b0d20c4168f0b4157990f9dc193dc742",
+   "circuit_sha256": "91cc73fd90ab189762bb498d772ed80dc7eb0e2342e9fd3ade0b29c36d6daa6d",
+   "dem_sha256": "a47b0555acc8073e2a28e5248816f568653f18eb3b127c4ea866af16bb9ee98f",
+   "detectors": 336,
+   "observables": 1,
+   "mechanisms": 6091
+  },
+  "surface-memory.49-1-7-z-p0.002": {
+   "source_path": "circuits/49-1-7/memory_z.stim",
+   "source_sha256": "3513a62f82f32f32776b515870b415422a4b8d26a6627c0317358c227abe6190",
+   "circuit_sha256": "e20be385baf9b487738dd59b602f1f03f0c48c7f7e9e2fc9283ddd9b997e96cc",
+   "dem_sha256": "baefafb96b9747126f3240dfb48fdd8ee504364a1e22f3384969e5d7ea3f7eec",
+   "detectors": 336,
+   "observables": 1,
+   "mechanisms": 6090
+  }
+ }
+}
