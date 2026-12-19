@@ -1,7 +1,7 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: .github/workflows/pr-checks.yml
 #   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: no tests job (tests.yml runs them) and no verifier step (the evaluator runs elsewhere); no duplicate check, so no pull-requests scope
+#   adapted: no tests job (tests.yml runs them) and no verifier step (the evaluator runs elsewhere); no duplicate check, so no pull-requests scope; the tree sweep runs on push to main
 name: pr-checks
 
 # Pull requests only, read-only, no secrets. The base branch is checked out as
@@ -9,10 +9,15 @@ name: pr-checks
 # from trusted/ against --root ../submitted, so a pull request cannot change a
 # check before it judges it. No step in this job runs code from the submitted
 # tree. The checks are standard-library Python, so nothing is installed.
+#
+# On a push to main, the sweep runs the tree-wide checks, so a direct push or
+# a bad merge is caught as well.
 on:
   pull_request:
     # `edited` reruns the checks that read the PR body after a fix to it.
     types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -60,3 +65,18 @@ jobs:
             # Only the pull request that adds the checks meets a base without them.
             echo "the base branch has no checks yet (no verify/validator_manifest.json); skipping"
           fi
+
+  sweep:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: submission tree
+        run: python3 verify/check_submission_tree.py --root .
+      - name: size budget
+        run: python3 verify/check_size_budget.py --root .
+      - name: validator integrity
+        run: python3 verify/check_validator_integrity.py --root .

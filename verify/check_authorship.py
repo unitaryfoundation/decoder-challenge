@@ -1,0 +1,287 @@
+# Provenance: copied from unitaryfoundation/synthesis-challenge
+#   path: verify/check_authorship.py
+#   commit: 07896f457333dfe81903334aed01090c5ecc182a
+#   adapted: header only; maintainers come from decoder-challenge's CODEOWNERS
+"""Bind a submission to the person opening the PR.
+
+Author handles in submission.json are self-reported, so without a check anyone
+could submit an entry under someone else's @handle. This asserts that the
+GitHub user opening the PR is listed among the @handle authors of every
+submission directory the PR adds under submissions/.
+
+The rules, for each added submissions/<id>/submission.json:
+
+- The top-level `authors` array lists people as GitHub @handles, and the PR
+  author is one of them (compared case-insensitively, as GitHub logins are).
+  A maintainer submitting on someone's behalf adds themselves as a co-author.
+- A malformed handle (no leading @, spaces, characters GitHub does not allow)
+  is refused, never read as "no handle" and never treated as a baseline.
+- Baselines say so explicitly with `"baseline": true` in their own
+  submission.json. Only maintainers add baselines, so a new submission may set
+  it only when the PR author is in the --maintainers allow-list.
+- A model or tool may not be listed as an author. AI assistance is declared in
+  `provenance.agent_model` (exact model and version, in its canonical
+  spelling) and the tool that ran it in `provenance.agent_harness`.
+
+Only directories ADDED relative to --base are checked: an entry that already
+exists on the base branch is left alone (changing or deleting existing entries
+is a separate check's business). There is no edit path, so every case either
+binds or fails.
+
+Fails CLOSED: a git failure, an unreadable or malformed submission.json, or an
+added directory without one is a failure, because a new entry that cannot be
+bound to its author must not merge.
+
+Usage:
+  python3 verify/check_authorship.py --author <github-login> [--root PATH] [--base origin/main]
+                                     [--maintainers a,b,c]
+  python3 verify/check_authorship.py --author <login> submissions/<id> [submissions/<id>/submission.json ...]
+
+Exit status: 0 when every added submission binds (or there is none), 1 on any
+violation or when the diff cannot be computed, 2 on a usage error (including a
+missing or malformed --author).
+"""
+
+import argparse
+import json
+import os
+import stat
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import attribution
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HANDLE = attribution.HANDLE
+SUBMISSIONS = "submissions"
+ENVELOPE_FILE = "submission.json"
+MAX_ENVELOPE_BYTES = 256 * 1024
+
+
+def _git(root, *args):
+    return subprocess.check_output(["git", *args], cwd=root, text=True, stderr=subprocess.PIPE)
+
+
+def added_submissions(base, root=ROOT):
+    """Sorted submissions/<id> paths touched by the PR that do not exist on base.
+
+    Returns (added, existing) lists, or None when git cannot compute the diff.
+    --no-renames keeps a moved directory visible as a new one.
+    """
+    try:
+        out = _git(root, "diff", "-z", "--name-only", "--no-renames", f"{base}...HEAD", "--", SUBMISSIONS)
+        on_base = _git(root, "ls-tree", "-z", "-d", "--name-only", f"{base}:{SUBMISSIONS}")
+    except subprocess.CalledProcessError as e:
+        # A base without submissions/ at all is a valid (empty) base.
+        if "ls-tree" in e.cmd and "Not a valid object name" in (e.stderr or ""):
+            on_base = ""
+        else:
+            print(f"(could not diff vs {base}: {(e.stderr or str(e)).strip()})")
+            return None
+    except Exception as e:
+        print(f"(could not diff vs {base}: {e})")
+        return None
+    base_ids = {n for n in on_base.split("\0") if n}
+    touched = set()
+    for line in (p for p in out.split("\0") if p):
+        parts = line.split("/")
+        if len(parts) >= 3 and parts[0] == SUBMISSIONS:
+            touched.add(parts[1])
+        elif line.strip():
+            print(f"note  {line}: not inside a submissions/<id>/ directory; not an authorship matter")
+    added = sorted(f"{SUBMISSIONS}/{i}" for i in touched if i not in base_ids)
+    existing = sorted(f"{SUBMISSIONS}/{i}" for i in touched if i in base_ids)
+    return added, existing
+
+
+def handles(doc):
+    """The lowercased logins of the well-formed @handle authors."""
+    auth = doc.get("authors") if isinstance(doc, dict) else None
+    out = []
+    for a in auth if isinstance(auth, list) else []:
+        m = HANDLE.fullmatch(a) if isinstance(a, str) else None
+        if m:
+            out.append(m.group(1).lower())
+    return out
+
+
+def _no_duplicate_keys(pairs):
+    seen = set()
+    for k, _ in pairs:
+        if k in seen:
+            raise ValueError(f"duplicate key {k!r}")
+        seen.add(k)
+    return dict(pairs)
+
+
+def load_envelope(path):
+    """Read submission.json strictly. Returns (doc, None) or (None, reason)."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None, f"no {ENVELOPE_FILE}; a new submission must carry one naming its authors"
+    except OSError as e:
+        return None, f"could not read {ENVELOPE_FILE}: {e}"
+    if not stat.S_ISREG(st.st_mode):
+        return None, f"{ENVELOPE_FILE} must be a regular file"
+    if st.st_size > MAX_ENVELOPE_BYTES:
+        return None, f"{ENVELOPE_FILE} is larger than {MAX_ENVELOPE_BYTES} bytes"
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f, object_pairs_hook=_no_duplicate_keys)
+    except Exception as e:
+        return None, f"could not parse {ENVELOPE_FILE}: {e}"
+    if not isinstance(doc, dict):
+        return None, f"{ENVELOPE_FILE} must be a JSON object"
+    return doc, None
+
+
+def attribution_violation(doc):
+    """Return an attribution metadata violation for a new submission, or None.
+
+    Checks the authors array (well-formed @handles, no model or tool names) and
+    the provenance.agent_model / agent_harness declarations.
+    """
+    prov = doc.get("provenance")
+    prov = prov if isinstance(prov, dict) else {}
+    for legacy, field in (("model", "agent_model"), ("harness", "agent_harness")):
+        if legacy in prov:
+            return f"provenance.{legacy} is not a field of this challenge; use provenance.{field}"
+    model = prov.get("agent_model")
+    if "agent_model" in prov:
+        if not isinstance(model, str) or not model.strip():
+            return "provenance.agent_model must be a non-empty string naming the exact model and version"
+        if len(model) > attribution.MODEL_MAX_LENGTH:
+            return f"provenance.agent_model is longer than {attribution.MODEL_MAX_LENGTH} characters"
+        suggestion = attribution.model_suggestion(model)
+        if suggestion is not None:
+            hint = attribution.model_harness_hint(model)
+            extra = f", and put {hint!r} in provenance.agent_harness" if hint else ""
+            return f"provenance.agent_model {model!r} is not canonical; use {suggestion!r}{extra}"
+        if not attribution.model_versioned(model):
+            return (
+                f"provenance.agent_model {model!r} names no version; give the exact model+version "
+                "(e.g. 'Claude Opus 4.8')"
+            )
+    if "agent_harness" in prov:
+        harness = prov.get("agent_harness")
+        if not isinstance(harness, str) or not harness.strip():
+            return "provenance.agent_harness must be a non-empty string naming the tool"
+        if len(harness) > attribution.HARNESS_MAX_LENGTH:
+            return f"provenance.agent_harness is longer than {attribution.HARNESS_MAX_LENGTH} characters"
+
+    authors = doc.get("authors")
+    if not isinstance(authors, list) or not authors:
+        return "authors must be a non-empty array of GitHub @handles"
+    for author in authors:
+        if not isinstance(author, str):
+            return f"authors: {author!r} is not a string; list GitHub @handles"
+        why = attribution.author_problem(author, model)
+        if why:
+            return f"authors: {why}"
+        if not HANDLE.fullmatch(author):
+            return (
+                f"authors: {author!r} is not a GitHub @handle (an @ followed by 1-39 letters, digits "
+                "or single hyphens, no spaces); malformed handles are refused, never read as a baseline"
+            )
+    return None
+
+
+def check_submission(sub_dir, author, maintainers, root=ROOT):
+    """Return (ok_message, None) or (None, violation) for one added submission directory."""
+    p = sub_dir if os.path.isabs(sub_dir) else os.path.join(root, sub_dir)
+    doc, why = load_envelope(os.path.join(p, ENVELOPE_FILE))
+    if why:
+        return None, why
+    problem = attribution_violation(doc)
+    if problem:
+        return None, problem
+    if "baseline" in doc:
+        flag = doc["baseline"]
+        if not isinstance(flag, bool):
+            return None, f"baseline must be true or false, not {flag!r}"
+        if flag and author not in maintainers:
+            return None, (
+                f'"baseline": true is reserved to maintainers, and @{author} is not one; '
+                "remove the flag (a submission is not a baseline)"
+            )
+    hs = handles(doc)
+    if author not in hs:
+        return None, f"authors {['@' + h for h in hs]} do not include @{author}"
+    kind = "baseline" if doc.get("baseline") is True else "submission"
+    return f"PR author @{author} is listed ({kind})", None
+
+
+def _login(value, flag):
+    login = value.strip().lstrip("@").lower()
+    if not HANDLE.fullmatch("@" + login):
+        raise argparse.ArgumentTypeError(f"{flag}: {value!r} is not a GitHub login")
+    return login
+
+
+def parse_args(argv):
+    ap = argparse.ArgumentParser(description="Bind added submissions to the PR author.")
+    ap.add_argument("--author", required=True, type=lambda v: _login(v, "--author"),
+                    help="GitHub login of the PR author (with or without @)")
+    ap.add_argument("--root", default=ROOT, type=os.path.abspath, help="repository root (default: this checkout)")
+    ap.add_argument("--base", default="origin/main", help="base revision to diff against (default: origin/main)")
+    ap.add_argument("--maintainers", default="",
+                    help="comma-separated logins allowed to add submissions marked \"baseline\": true")
+    ap.add_argument("paths", nargs="*",
+                    help="submission directories (or their submission.json) to check instead of the diff")
+    args = ap.parse_args(argv)
+    try:
+        args.maintainers = {_login(m, "--maintainers") for m in args.maintainers.split(",") if m.strip()}
+    except argparse.ArgumentTypeError as e:
+        ap.error(str(e))
+    return args
+
+
+def main(argv):
+    try:
+        args = parse_args(argv)
+    except SystemExit as e:
+        return e.code if isinstance(e.code, int) else 2
+    author, root = args.author, args.root
+
+    if args.paths:
+        dirs = [os.path.dirname(p) if os.path.basename(p) == ENVELOPE_FILE else p for p in args.paths]
+    else:
+        changes = added_submissions(args.base, root)
+        if changes is None:
+            # A git failure means the check did not run; exit nonzero so a
+            # broken diff cannot silently pass authorship.
+            print("failing closed: authorship cannot be checked without the diff")
+            return 1
+        dirs, existing = changes
+        for d in existing:
+            print(f"skip  {d}: already on {args.base}; existing entries are not re-bound")
+    if not dirs:
+        print("no added submissions to check")
+        return 0
+
+    violations = []
+    for d in dirs:
+        ok, why = check_submission(d, author, args.maintainers, root)
+        if ok:
+            print(f"ok    {d}: {ok}")
+        else:
+            violations.append((d, why))
+
+    if violations:
+        print(
+            "\nAuthorship mismatch: the PR author must be one of a new submission's "
+            "@handle authors, every author must be a person's GitHub @handle (models "
+            "and tools go in provenance.agent_model and provenance.agent_harness), and "
+            '"baseline": true is reserved to maintainers.'
+        )
+        for d, why in violations:
+            print(f"  {d}: {why}")
+        print("If you are submitting on someone's behalf, add yourself as a co-author, or have them open the PR.")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

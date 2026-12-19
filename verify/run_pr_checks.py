@@ -41,8 +41,13 @@ def maintainers(codeowners_path):
 
 def plan(args):
     root, base = args.root, args.base
+    owners = ",".join(maintainers(HERE.parent / ".github" / "CODEOWNERS"))
     return [
         ("submission scope", "check_submission_scope.py", ["--root", root, "--base", base]),
+        ("authorship", "check_authorship.py", ["--root", root, "--base", base, "--author", args.author,
+                                               "--maintainers", owners]),
+        ("size budget", "check_size_budget.py", ["--root", root]),
+        ("added blobs", "check_added_blobs.py", ["--root", root, "--base", base]),
         ("submission format", "check_submissions_format.py", ["--root", root, "--base", base]),
         ("validator integrity", "check_validator_integrity.py", ["--root", root]),
     ]
