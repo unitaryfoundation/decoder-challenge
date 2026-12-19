@@ -7,7 +7,8 @@ For each task it reads `circuits/<code>/memory_<basis>.stim` at the commit
 pinned in suite.json (with `git show`, so the clone's checkout does not
 matter), rescales the board's noise recipe from its reference rate to the
 task's rate, and writes the circuit and its detector error model under
-suite/tasks/. Surface-memory models have their errors decomposed into edges
+suite/tasks/. Probabilities in the model are rounded to 12 significant
+digits, since their last digits depend on the CPU. Surface-memory models have their errors decomposed into edges
 so matching decoders can read them; qLDPC models are not decomposed. Every
 built circuit must pass emlint with no errors or warnings.
 
@@ -49,6 +50,26 @@ def rescale(circuit, p):
     return out
 
 
+DIGITS = 12  # significant digits kept in each mechanism's probability
+
+
+def canonical(dem):
+    """The model with every probability rounded to DIGITS significant digits.
+
+    Stim computes a model's probabilities in floating point, and their last
+    digits depend on the CPU, so the same circuit gives different model text
+    on different runners. Rounding gives one text, and one hash, everywhere.
+    """
+    out = stim.DetectorErrorModel()
+    for inst in dem.flattened():
+        if inst.type == "error":
+            p = float(f"{inst.args_copy()[0]:.{DIGITS}g}")
+            out.append("error", p, inst.targets_copy())
+        else:
+            out.append(inst)
+    return out
+
+
 def lint(path):
     """emlint must report no errors or warnings on the circuit and its derived model (RULES.md)."""
     r = subprocess.run(["emlint", "check", "--circuit", "--severity", "warning", str(path)],
@@ -73,7 +94,7 @@ def build(board, check_lint=True):
         text = subprocess.run(["git", "-C", str(board), "show", f"{commit}:{path}"],
                               check=True, capture_output=True, text=True).stdout
         circuit = rescale(stim.Circuit(text), task["p"])
-        dem = circuit.detector_error_model(decompose_errors=task["track"] == "surface-memory")
+        dem = canonical(circuit.detector_error_model(decompose_errors=task["track"] == "surface-memory"))
         ctext, dtext = str(circuit) + "\n", str(dem) + "\n"
         (TASKS / f"{task['id']}.stim").write_text(ctext)
         (TASKS / f"{task['id']}.dem").write_text(dtext)
