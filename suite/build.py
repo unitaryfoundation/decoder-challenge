@@ -7,8 +7,8 @@ For each task it reads `circuits/<code>/memory_<basis>.stim` at the commit
 pinned in suite.json (with `git show`, so the clone's checkout does not
 matter), rescales the board's noise recipe from its reference rate to the
 task's rate, and writes the circuit and its detector error model under
-suite/tasks/. Probabilities in the model are rounded to 12 significant
-digits, since their last digits depend on the CPU. Surface-memory models have their errors decomposed into edges
+suite/tasks/. The model is written by dem_text, not stim, so its text and
+hash are the same on every platform. Surface-memory models have their errors decomposed into edges
 so matching decoders can read them; qLDPC models are not decomposed. Every
 built circuit must pass emlint with no errors or warnings.
 
@@ -53,21 +53,37 @@ def rescale(circuit, p):
 DIGITS = 12  # significant digits kept in each mechanism's probability
 
 
-def canonical(dem):
-    """The model with every probability rounded to DIGITS significant digits.
+def _target(t):
+    if t.is_separator():
+        return "^"
+    if t.is_relative_detector_id():
+        return f"D{t.val}"
+    if t.is_logical_observable_id():
+        return f"L{t.val}"
+    raise ValueError(f"unexpected target {t}")
 
-    Stim computes a model's probabilities in floating point, and their last
-    digits depend on the CPU, so the same circuit gives different model text
-    on different runners. Rounding gives one text, and one hash, everywhere.
+
+def _num(x):
+    return repr(float(f"{x:.{DIGITS}g}"))
+
+
+def dem_text(dem):
+    """The model's text, written the same way on every platform.
+
+    Stim prints the same probability with different digits on Linux and
+    macOS, and its last digits also depend on the CPU, so `str(dem)` gives a
+    different text, and hash, on each. This writes the flattened model with
+    every number rounded to DIGITS significant digits and printed by
+    Python's shortest round-trip repr, which is platform-independent.
     """
-    out = stim.DetectorErrorModel()
+    lines = []
     for inst in dem.flattened():
-        if inst.type == "error":
-            p = float(f"{inst.args_copy()[0]:.{DIGITS}g}")
-            out.append("error", p, inst.targets_copy())
-        else:
-            out.append(inst)
-    return out
+        args = inst.args_copy()
+        head = inst.type + (f"({', '.join(_num(a) for a in args)})" if args else "")
+        if inst.type not in ("error", "detector", "logical_observable"):
+            raise ValueError(f"unexpected instruction {inst.type}")
+        lines.append(" ".join([head, *(_target(t) for t in inst.targets_copy())]))
+    return "\n".join(lines) + "\n"
 
 
 def lint(path):
@@ -94,8 +110,10 @@ def build(board, check_lint=True):
         text = subprocess.run(["git", "-C", str(board), "show", f"{commit}:{path}"],
                               check=True, capture_output=True, text=True).stdout
         circuit = rescale(stim.Circuit(text), task["p"])
-        dem = canonical(circuit.detector_error_model(decompose_errors=task["track"] == "surface-memory"))
-        ctext, dtext = str(circuit) + "\n", str(dem) + "\n"
+        dem = circuit.detector_error_model(decompose_errors=task["track"] == "surface-memory")
+        ctext, dtext = str(circuit) + "\n", dem_text(dem)
+        if stim.DetectorErrorModel(dtext).approx_equals(dem, atol=1e-11) is False:
+            raise SystemExit(f"{task['id']}: the written model does not match stim's")
         (TASKS / f"{task['id']}.stim").write_text(ctext)
         (TASKS / f"{task['id']}.dem").write_text(dtext)
         if check_lint:

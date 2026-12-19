@@ -10,7 +10,7 @@
    "source_path": "circuits/25-1-5/memory_x.stim",
    "source_sha256": "3001b46244a102c283a9d9630b496ecb23c20499f919bbaea72d33cf962d83c9",
    "circuit_sha256": "3001b46244a102c283a9d9630b496ecb23c20499f919bbaea72d33cf962d83c9",
-   "dem_sha256": "c989b7e77211094dd4c239539ddf671cfba37cb442f903bfe0fd3bdeca56c323",
+   "dem_sha256": "f3573d31b499b7835925f4979b38eba1c2a7e351049aee4eae8484db8b47e18d",
    "detectors": 120,
    "observables": 1,
    "mechanisms": 1970
@@ -19,7 +19,7 @@
    "source_path": "circuits/25-1-5/memory_z.stim",
    "source_sha256": "e1a083694b27799e1b6ccfa80843de3ce47a44ac613acd42bf71a37b0891a453",
    "circuit_sha256": "e1a083694b27799e1b6ccfa80843de3ce47a44ac613acd42bf71a37b0891a453",
-   "dem_sha256": "ace1eec4275f5ae5558d41e66ac68319f0ecbc0e353198d3d99fa18e33d3545c",
+   "dem_sha256": "518b0cf37be2f6fe65de14b64562541c7a442e6e64d536899deeceabfbb6cc39",
    "detectors": 120,
    "observables": 1,
    "mechanisms": 1967
@@ -64,7 +64,7 @@
    "source_path": "circuits/48-4-7/memory_x.stim",
    "source_sha256": "0b9dece54cc9f0c0a7b720bef91c9c149ee5a5670c01df68672236ebdb71caca",
    "circuit_sha256": "c78966ab657b764bd2f7c1da096c139697b04f280875c8fb0a2e766223fef36e",
-   "dem_sha256": "c0a4ee553473422bb6b66a5b884a46061c34cea489ce8a86546dce231888490a",
+   "dem_sha256": "c3279c254664790b87e38cc286b81629ecf88fab1b232422dee1481ee90ba075",
    "detectors": 672,
    "observables": 4,
    "mechanisms": 12000
@@ -73,7 +73,7 @@
    "source_path": "circuits/48-4-7/memory_z.stim",
    "source_sha256": "b1999dc80cb544db267e6b033753d75907da4c9af90a277baaed7335b1ffe569",
    "circuit_sha256": "8dbecafbcf9f06d7c4db2409d3ec1f90602f10eb28942e6d0065ebf34102a9b1",
-   "dem_sha256": "ff23956e48719f428d4a88da5442b47671d368da59435e2b984df9080ab67851",
+   "dem_sha256": "73bf29f964399e51c39fe60f147d3cfe20fc2f3a0ab410683f99bc7851398002",
    "detectors": 672,
    "observables": 4,
    "mechanisms": 12000
@@ -82,7 +82,7 @@
    "source_path": "circuits/49-1-7/memory_x.stim",
    "source_sha256": "c0c626051653517fdf050967d8ad7b47b0d20c4168f0b4157990f9dc193dc742",
    "circuit_sha256": "91cc73fd90ab189762bb498d772ed80dc7eb0e2342e9fd3ade0b29c36d6daa6d",
-   "dem_sha256": "e4d0b59f8422fefca2664c29dbf1a03779f43c39ed029c4a4a02b62237c216db",
+   "dem_sha256": "a47b0555acc8073e2a28e5248816f568653f18eb3b127c4ea866af16bb9ee98f",
    "detectors": 336,
    "observables": 1,
    "mechanisms": 6091
@@ -91,7 +91,7 @@
    "source_path": "circuits/49-1-7/memory_z.stim",
    "source_sha256": "3513a62f82f32f32776b515870b415422a4b8d26a6627c0317358c227abe6190",
    "circuit_sha256": "e20be385baf9b487738dd59b602f1f03f0c48c7f7e9e2fc9283ddd9b997e96cc",
-   "dem_sha256": "79f634dce6138c4598307270b62592c78842828d7b789f709f22a73b802a57a0",
+   "dem_sha256": "baefafb96b9747126f3240dfb48fdd8ee504364a1e22f3384969e5d7ea3f7eec",
    "detectors": 336,
    "observables": 1,
    "mechanisms": 6090
