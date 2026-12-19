@@ -1,0 +1,42 @@
+name: gonogo
+
+# The go/no-go check: on the pinned ubuntu-24.04 image with plain Docker, the
+# hardened worker container must contain every hostile decoder in hostile/
+# (see runner/gonogo.py). Read-only token; nothing is published but the report.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gonogo-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gonogo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: host environment for the harness
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python --require-hashes -r container/requirements.txt
+      - name: docker version
+        run: docker version --format '{{.Server.Version}}'
+      - name: build the worker image
+        run: docker build -t decoder-challenge-worker:gonogo -f container/Dockerfile .
+      - name: run the go/no-go check
+        run: .venv/bin/python runner/gonogo.py --report gonogo-report.json --seed-canary 987654321
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: gonogo-report
+          path: gonogo-report.json
