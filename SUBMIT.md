@@ -1,0 +1,84 @@
+# How to submit a decoder
+
+**Submissions are not open yet.** They open once the suite is frozen and the board's draft label is removed. Until then you can build and test a decoder against the public development data, and nothing here is authoritative.
+
+The rules are in [RULES.md](RULES.md). This page is the practical part.
+
+## 1. Write the decoder
+
+A decoder is a [`sinter.Decoder`](https://github.com/quantumlib/Stim/tree/main/glue/sample) in pure Python. Only `compile_decoder_for_dem` is called:
+
+```python
+import numpy as np
+import sinter
+
+
+class MyCompiled(sinter.CompiledDecoder):
+    def __init__(self, dem):
+        self.num_obs = dem.num_observables
+        ...
+
+    def decode_shots_bit_packed(self, *, bit_packed_detection_event_data):
+        shots = len(bit_packed_detection_event_data)
+        predictions = np.zeros((shots, (self.num_obs + 7) // 8), dtype=np.uint8)
+        ...
+        return predictions  # uint8, bit-packed little-endian, padding bits zero
+
+
+class MyDecoder(sinter.Decoder):
+    def compile_decoder_for_dem(self, *, dem):
+        return MyCompiled(dem)
+
+
+decoder = MyDecoder()
+```
+
+It runs on one CPU, with no network and a read-only file system, inside the pinned image built from [`container/`](container/). Only the packages listed there are available. Weights may be shipped as `.npz` or `.safetensors`, at most 10 MB in total, and loaded from the decoder's own directory. Pickles and binaries are not allowed.
+
+A decoder must give the same predictions for the same shots, whatever their order, so seed any randomness from the shots themselves.
+
+## 2. Test it locally
+
+```sh
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python --require-hashes -r container/requirements.txt -r suite/requirements-build.txt
+git clone --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge ../qldpc-challenge
+.venv/bin/python suite/build.py --board ../qldpc-challenge
+docker build -t decoder-challenge-worker:local -f container/Dockerfile .
+
+# The validity checks: the single-fault gate, the smoke check, determinism.
+.venv/bin/python evaluator/evaluate.py checks --submission submissions/my-decoder \
+  --decoder decoder:decoder --regime general --out build/check
+
+# One task at a few thousand shots, against the current reigning record (draft).
+.venv/bin/python evaluator/evaluate.py task --submission submissions/my-decoder \
+  --decoder decoder:decoder --regime general --task qldpc-memory.72-12-6 --stage A \
+  --shots 2000 --cap-seconds 3600 --draft-seed 1 --out build/check
+```
+
+## 3. Open a pull request
+
+Add one directory, `submissions/<id>/`, and change nothing else. `<id>` is lowercase letters, digits and hyphens. The directory holds your `.py` files, any weights, and a `submission.json`:
+
+```json
+{
+  "schema_version": "0.1",
+  "challenge_id": "qec.decoder",
+  "challenge_version": "0.1.0",
+  "track_id": "qldpc-memory",
+  "task_ids": ["qldpc-memory.72-12-6@0.1.0", "qldpc-memory.56-6-7@0.1.0", "qldpc-memory.48-4-7@0.1.0"],
+  "claims": ["qldpc-memory.72-12-6@0.1.0"],
+  "submission_id": "my-decoder",
+  "authors": ["@your-github-handle"],
+  "decoder": "decoder:decoder",
+  "training_regime": "general",
+  "artifact": {"kind": "python-module", "path": "decoder.py", "sha256": "<sha256 of decoder.py>"},
+  "provenance": {"source_repository": "https://github.com/you/your-repo", "source_revision": "<commit>"}
+}
+```
+
+- **`training_regime`:** `general` if the decoder works from the detector error model alone, or `instance_specific` if it was tuned or trained on these tasks. The two are ranked separately.
+- **`claims`:** the tasks on which you claim a significant record, if any. A claim is fixed when the official run starts and counts as one of your three attempts per task. Leave it out to be listed as a valid entry without a claim.
+- **`authors`:** must include the GitHub account that opens the pull request. If an AI model helped, name it in `provenance.agent_model` and the tool in `provenance.agent_harness`, not as an author.
+
+The pull request checks run without secrets: the trust-boundary checks and a preflight on public development data. When they pass, a maintainer starts the official run on your pull request's commit. Its result arrives as a separate pull request that adds your entry to the board.

@@ -1,0 +1,81 @@
+name: preflight
+
+# For a pull request that adds a submission: run it the way an official run
+# would, but on public development data only. No secrets, a read-only token,
+# fixed public seeds, and results labelled draft; nothing here reaches the
+# board. The evaluator, the image and the suite all come from the base branch
+# (trusted/); only submissions/<id>/ is taken from the pull request, with git
+# archive, and the submission's code runs only inside the hardened container.
+on:
+  pull_request:
+    paths: ["submissions/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preflight-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: check out the base branch as the trusted tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.base_ref }}
+          path: trusted
+          persist-credentials: false
+      - name: extract the added submission from the pull request
+        working-directory: trusted
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch --quiet --no-tags origin "pull/$PR/head" "$BASE"
+          added=$(git diff --name-only --diff-filter=A "origin/$BASE...$HEAD_SHA" -- submissions/ | cut -d/ -f2 | sort -u)
+          n=$(printf '%s\n' "$added" | grep -c . || true)
+          [ "$n" = 1 ] || { echo "expected one added submission, found $n"; exit 1; }
+          printf '%s' "$added" | grep -Eq '^[a-z0-9][a-z0-9-]{0,127}$' || { echo "bad submission id"; exit 1; }
+          mkdir -p ../candidate
+          git archive "$HEAD_SHA" "submissions/$added/" | tar -x -C ../candidate
+          echo "SID=$added" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: pinned environment, suite and worker image
+        working-directory: trusted
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python --require-hashes \
+            -r container/requirements.txt -r suite/requirements-build.txt
+          git clone --quiet --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge "$RUNNER_TEMP/qldpc"
+          .venv/bin/python suite/build.py --board "$RUNNER_TEMP/qldpc"
+          docker build -t decoder-challenge-worker:local -f container/Dockerfile .
+      - name: validity checks and a short draft run on public data
+        working-directory: trusted
+        run: |
+          sub="../candidate/submissions/$SID"
+          # submission.json is untrusted: its values are only ever passed as quoted arguments.
+          .venv/bin/python -c 'import json, sys
+          s = json.load(open(sys.argv[1]))
+          tasks = [t.split("@", 1)[0] for t in s["task_ids"]]
+          print(s["decoder"]); print(s["training_regime"]); print(tasks[0])
+          print("\n".join(sorted({t.split(".", 1)[0] for t in tasks})))' "$sub/submission.json" > "$RUNNER_TEMP/plan.txt"
+          dec=$(sed -n 1p "$RUNNER_TEMP/plan.txt"); reg=$(sed -n 2p "$RUNNER_TEMP/plan.txt"); first=$(sed -n 3p "$RUNNER_TEMP/plan.txt")
+          mapfile -t tracks < <(tail -n +4 "$RUNNER_TEMP/plan.txt")
+          .venv/bin/python evaluator/evaluate.py checks --submission "$sub" --decoder "$dec" --regime "$reg" \
+            --tracks "${tracks[@]}" --out ../preflight
+          .venv/bin/python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
+            --regime "$reg" --task "$first" --stage A --shots 500 --cap-seconds 3600 --draft-seed 20261219 \
+            --out ../preflight
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: preflight
+          path: |
+            preflight/*.json
+            preflight/*/result.json
