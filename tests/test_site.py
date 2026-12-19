@@ -22,7 +22,11 @@ def test_empty_board(tmp_path):
     root = tree(tmp_path)
     build.build(tmp_path / "out", root=root)
     index = (tmp_path / "out" / "index.html").read_text()
-    assert "Draft." in index and "No valid entries yet." in index
+    assert "Draft." in index and "taskcard" in index and "Unitary Foundation" in index
+    task = (tmp_path / "out" / "tasks" / "qldpc-memory.72-12-6.html").read_text()
+    assert "No valid entries yet." in task and "best pinned baseline" in task
+    for page in ("rules.html", "references.html", "attempts.html", "significant-records.html", "leaderboard.json"):
+        assert (tmp_path / "out" / page).exists()
 
 
 def test_one_valid_entry(tmp_path):
@@ -41,6 +45,7 @@ def test_one_valid_entry(tmp_path):
         {"submission_id": "e1", "authors": ["@a"], "claims": [task], "training_regime": "general",
          "significant_records": [task], "run_url": "https://example.org/r"}]}))
     build.build(tmp_path / "out", root=root)
-    index = (tmp_path / "out" / "index.html").read_text()
-    assert "6.000e-03" in index and "X 5.000e-03" in index and "1 attempt(s)" in index
+    task = (tmp_path / "out" / "tasks" / f"{task}.html").read_text()
+    assert "6.00e-03" in task and "X 5.00e-03" in task and "1 attempt<" in task
+    assert (tmp_path / "out" / "entries" / "e1.html").exists()
     assert "e1" in (tmp_path / "out" / "significant-records.html").read_text()

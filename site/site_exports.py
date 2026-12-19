@@ -1,0 +1,98 @@
+"""Machine-readable exports: leaderboard JSON and CSV, stats, feed, sitemap, robots and llms.txt.
+
+The same set of exports as the synthesis board, with decoder fields.
+"""
+
+import csv
+import io
+import json
+from xml.sax.saxutils import escape
+
+from site_data import is_record, is_valid
+from site_render import REPO_ROOT, SITE_NAME, SITE_URL
+
+
+def leaderboard_rows(board):
+    rows = []
+    for sid in board["order"]:
+        e = board["entries"][sid]
+        for task, r in sorted((e["envelope"].get("tasks") or {}).items()):
+            po = r["claimant"].get("pooled") or {}
+            d = r.get("derived") or {}
+            rows.append({
+                "task": task, "submission_id": sid, "training_regime": e["training_regime"],
+                "baseline": bool(e.get("baseline")), "valid": is_valid(e, task),
+                "significant_record": is_record(e, task),
+                "failures": po.get("failures"), "shots": po.get("shots"), "lfr": po.get("lfr"),
+                "ci95_low": (po.get("wilson95") or [None, None])[0], "ci95_high": (po.get("wilson95") or [None, None])[1],
+                "per_round_failure_rate": d.get("per_round_failure_rate"), "memory_quop_proxy": d.get("memory_quop_proxy"),
+                "wall_seconds": r["claimant"].get("wall_seconds"), "peak_memory_bytes": r["claimant"].get("peak_memory_bytes"),
+                "authors": [str(a) for a in e.get("authors", [])], "run_url": e.get("run_url"),
+            })
+    return rows
+
+
+def leaderboard_json(board):
+    return json.dumps({"challenge": SITE_NAME, "suite_version": board["suite"]["version"], "status": board["status"],
+                       "draft": board["status"] != "frozen", "leaders": board["leaders"],
+                       "entries": leaderboard_rows(board)}, indent=1, sort_keys=True) + "\n"
+
+
+def leaderboard_csv(board):
+    rows = leaderboard_rows(board)
+    buf = io.StringIO()
+    cols = list(rows[0]) if rows else ["task", "submission_id"]
+    w = csv.DictWriter(buf, fieldnames=cols, lineterminator="\n")
+    w.writeheader()
+    for r in rows:
+        r = dict(r)
+        r["authors"] = " ".join(r.get("authors", []))
+        # A leading =, +, - or @ would be read as a formula by a spreadsheet.
+        for k, v in r.items():
+            if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+                r[k] = "'" + v
+        w.writerow(r)
+    return buf.getvalue()
+
+
+def stats_json(board):
+    subs = [e for e in board["entries"].values() if not e.get("baseline")]
+    return json.dumps({
+        "tasks": len(board["tasks"]),
+        "baselines": sum(1 for e in board["entries"].values() if e.get("baseline")),
+        "submissions": len(subs),
+        "attempts": len(board["attempts"]),
+        "significant_records": sum(1 for e in subs for t in (e["envelope"].get("tasks") or {}) if is_record(e, t)),
+        "draft": board["status"] != "frozen",
+    }, indent=1, sort_keys=True) + "\n"
+
+
+def feed_xml(board):
+    items = []
+    for sid in reversed(board["order"][-50:]):
+        items.append(f"<item><title>{escape(sid)}</title><link>{SITE_URL}/entries/{escape(sid)}.html</link>"
+                     f"<guid>{SITE_URL}/entries/{escape(sid)}.html</guid></item>")
+    return ('<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>'
+            f"<title>{SITE_NAME}</title><link>{SITE_URL}/</link><description>New official results</description>"
+            + "".join(items) + "</channel></rss>\n")
+
+
+def sitemap_xml(paths):
+    urls = "".join(f"<url><loc>{SITE_URL}/{escape(p)}</loc></url>" for p in sorted(paths))
+    return ('<?xml version="1.0" encoding="utf-8"?>'
+            f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
+
+
+def robots_txt():
+    return f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}/sitemap.xml\n"
+
+
+def llms_txt(board):
+    lines = [f"# {SITE_NAME}", "",
+             "> Quantum error-correction decoders, run in an isolated container on fresh shots of pinned memory "
+             "experiments and ranked by block logical failure rate, pooled over both memory bases.", "",
+             f"- Leaderboard data: {SITE_URL}/leaderboard.json and {SITE_URL}/leaderboard.csv",
+             f"- Rules: {SITE_URL}/rules.html",
+             f"- Source and submissions: {REPO_ROOT}", "", "## Tasks", ""]
+    lines += [f"- {t}: {SITE_URL}/tasks/{t}.html" for t in board["tasks"]]
+    return "\n".join(lines) + "\n"
