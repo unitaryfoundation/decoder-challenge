@@ -483,6 +483,13 @@ def cmd_adjudicate(args):
             entry["stage_b"]["leader"] = b[task]["decoders"]["leader"]
         tasks[task] = entry
     out["tasks"] = tasks
+    if args.checks:
+        checks = json.loads(pathlib.Path(args.checks).read_text())
+        out["checks"] = checks
+        out["valid_tasks"] = {t: bool(checks["passed"] and not e["claimant"]["dnf"]
+                                      and e["claimant"]["pooled"]["failures"] < e["stage_a"]["all_zeros_failures"])
+                              for t, e in tasks.items()}
+        out["valid"] = any(out["valid_tasks"].values())
     body = json.dumps(out, sort_keys=True, separators=(",", ":")).encode()
     out["envelope_sha256"] = sha256_bytes(body)
     write(args.out, "envelope.json", out)
@@ -525,6 +532,7 @@ def main(argv=None):
     p.add_argument("--claim", required=True, help="JSON naming the claimed tasks, fixed before the run")
     p.add_argument("--results", required=True)
     p.add_argument("--stage", required=True, choices=["A", "final"])
+    p.add_argument("--checks", help="the checks.json of the same run, recorded in the envelope")
     p.add_argument("--out", required=True)
     args = ap.parse_args(argv)
     return {"checks": cmd_checks, "task": cmd_task, "adjudicate": cmd_adjudicate}[args.cmd](args)
