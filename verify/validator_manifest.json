@@ -9,7 +9,7 @@
     "board/leaders.json": "0d7cfc8c496415e878b5a604342770138937af53204462d066d21633941cf113",
     ".github/workflows/gonogo.yml": "811e7e639db76d84a5817338124f8763d75ffbb0e86368939f0a4ca6669d1c65",
     ".github/workflows/measure.yml": "fd022a8e6305e2aee184dfeb952c2c27f2bfc97f25c157bcc37f6f44eb5921fa",
-    ".github/workflows/official.yml": "9c3442acd58449a4ad65bf9bb5204b17c4049efc5ea4f47ada04e1c1c9cf35d6",
+    ".github/workflows/official.yml": "ffbeb5a08c93b8219d6412fbf5e2ffa7e933e268d47489bb7aeb65e1b4517156",
     ".github/workflows/pr-checks.yml": "68e5fad3ef3472b69ff73c5ab2a726d030bf3591f573b49b357afc6924f22038",
     ".github/workflows/preflight.yml": "a711ab2132b35137869ee27a1dd9e46aff5f66ad39da805bf54f6b3772f2c457",
     ".github/workflows/site.yml": "e291eea404f16979bf83ccfe12b897a8c789aaa1616408d435d97f9af232d21d",
