@@ -16,8 +16,9 @@ given with --files), this checks:
   artifact, which names the decoder module and pins its SHA-256;
 * the files: at least one .py module, each valid UTF-8 without NUL bytes and
   at most MAX_MODULE_BYTES, and weights (.npz, .safetensors) of at most
-  MAX_WEIGHTS_BYTES in total. The decoder module must parse with ``ast`` and
-  bind the named attribute at its top level.
+  MAX_WEIGHTS_BYTES in total, each structurally valid (weights_format.py: no
+  pickled or object arrays, no zip bombs, exact byte lengths). The decoder
+  module must parse with ``ast`` and bind the named attribute at its top level.
 
 Submission code is never imported or executed here: ``ast.parse`` only reads
 it. The layout (one flat directory, no other file type, regular files only) is
@@ -44,6 +45,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import envelope_schema  # noqa: E402
+import weights_format  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -242,6 +244,11 @@ def check_dir(path, tasks):
     weights = sum(len(b) for n, b in files.items() if n.endswith(WEIGHTS_SUFFIXES))
     if weights > MAX_WEIGHTS_BYTES:
         out.append(f"weights total {weights:,} bytes, over the {MAX_WEIGHTS_BYTES:,}-byte cap")
+    else:  # parse only weights within the cap
+        for name in sorted(n for n in files if n.endswith(WEIGHTS_SUFFIXES)):
+            why = weights_format.problem(name, files[name])
+            if why:
+                out.append(why)
     raw = files.get(ENVELOPE_FILE)
     if raw is None:
         return out + [f"no {ENVELOPE_FILE}"]
