@@ -521,7 +521,9 @@ def cmd_adjudicate(args):
     claim = json.loads(pathlib.Path(args.claim).read_text())
     a = load_results(args.results, "A")
     rows = stage_a(claim, a)
-    out = {"label": "draft" if any(r["label"] == "draft" for r in a.values()) else "official",
+    # Draft unless the suite is frozen: with no stage-A results (failed checks), `a` is empty.
+    draft = not suite()["frozen"] or any(r["label"] == "draft" for r in a.values())
+    out = {"label": "draft" if draft else "official",
            "claim": claim, "family": ranked_tasks(), "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
     general = claim.get("training_regime") == "general"
     rows_is = stage_a(claim, a, leader="instance_specific") if general else {}
@@ -593,6 +595,8 @@ def cmd_adjudicate(args):
             v["reason"] = "not a valid entry on this task" if checks.get("passed") else "the validity checks failed"
         if v.get("replaces_instance_specific") and not out["valid_tasks"].get(task):
             v["replaces_instance_specific"] = False
+            v["against_instance_specific"]["significant_record"] = False
+            v["against_instance_specific"]["reason"] = v["reason"]
     body = json.dumps(out, sort_keys=True, separators=(",", ":")).encode()
     out["envelope_sha256"] = sha256_bytes(body)
     write(args.out, "envelope.json", out)

@@ -188,6 +188,17 @@ def test_a_general_entry_that_fails_the_checks_replaces_neither_leader(tmp_path)
     write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
     v = adjudicate(tmp_path, "final", regime="general", checks=False)["verdicts"][TASK]
     assert not v["significant_record"] and not v["replaces_instance_specific"]
+    assert not v["against_instance_specific"]["significant_record"]
+    assert v["against_instance_specific"]["reason"] == "the validity checks failed"
+
+
+@pytest.mark.parametrize("frozen, label", [(False, "draft"), (True, "official")])
+def test_an_envelope_with_no_stage_a_results_follows_the_suite_label(tmp_path, monkeypatch, frozen, label):
+    # Failed checks skip stage A, so the label cannot come from the results.
+    s = dict(evaluate.suite(), frozen=frozen)
+    monkeypatch.setattr(evaluate, "suite", lambda: s)
+    env = adjudicate(tmp_path, "final", checks=False)
+    assert env["label"] == label and not env["valid"]
 
 
 @pytest.mark.parametrize("is_leader, replaces", [(STRONG_IS, False), (WEAK_IS, True)])

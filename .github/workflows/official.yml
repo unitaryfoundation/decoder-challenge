@@ -144,9 +144,11 @@ jobs:
           mkdir -p out
           case "$JOB" in
             checks)
+              # checks.json is written for every decoder failure, so a missing file is an evaluator or
+              # host error: reading it fails this job, and no attempt is recorded.
               python evaluator/evaluate.py checks --submission "$sub" --decoder "$dec" --regime "$reg" \
                 --tracks $tracks --out out || true
-              python -c "import json,pathlib; p=pathlib.Path('out/checks.json'); print('passed=' + str(p.exists() and json.loads(p.read_text()).get('passed') is True).lower())" >> "$GITHUB_OUTPUT" ;;
+              python -c "import json,pathlib; p=pathlib.Path('out/checks.json'); print('passed=' + str(json.loads(p.read_text()).get('passed') is True).lower())" >> "$GITHUB_OUTPUT" ;;
             stage-a|stage-b)
               stage=${JOB#stage-}; stage=$(echo "$stage" | tr a-z A-Z)
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
@@ -235,7 +237,7 @@ jobs:
     if: >-
       always() && needs.checks.result == 'success'
       && (needs.stage-a.result == 'success' || (needs.stage-a.result == 'skipped' && needs.checks.outputs.passed != 'true'))
-      && needs.rerun-a.result != 'failure' && needs.is-a.result != 'failure'
+      && needs.rerun-a.result != 'failure'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
