@@ -31,11 +31,17 @@ def write(tmp, rec):
     (d / "result.json").write_text(json.dumps(rec))
 
 
-def adjudicate(tmp, stage, tasks=(TASK,), regime=None):
+def adjudicate(tmp, stage, tasks=(TASK,), claims=None, checks=True, regime=None):
+    """Adjudicate a plan evaluated on `tasks` that claims `claims` (default: every task)."""
     claim = tmp / "claim.json"
     claim.write_text(json.dumps({"submission_id": "t", "tasks": list(tasks),
+                                 "claims": list(tasks if claims is None else claims),
                                  **({"training_regime": regime} if regime else {})}))
-    evaluate.main(["adjudicate", "--claim", str(claim), "--results", str(tmp), "--stage", stage, "--out", str(tmp)])
+    argv = ["adjudicate", "--claim", str(claim), "--results", str(tmp), "--stage", stage, "--out", str(tmp)]
+    if stage == "final" and checks is not None:
+        (tmp / "checks.json").write_text(json.dumps({"passed": checks}))
+        argv += ["--checks", str(tmp / "checks.json")]
+    evaluate.main(argv)
     return json.loads((tmp / ("stage-a.json" if stage == "A" else "envelope.json")).read_text())
 
 
@@ -92,6 +98,44 @@ def test_contract_refuses_extra_files_and_missing_bases(tmp_path):
     assert "unexpected files" in contract.check_outputs(tmp_path, {"z": (5, 1)})[1]
 
 
+def test_unclaimed_tasks_enter_holm_with_p_one_and_never_become_records(tmp_path):
+    other = "qldpc-memory.56-6-7"
+    for t in (TASK, other):
+        write(tmp_path, result(t, "A", 900, 1000, wins=200, losses=100))
+        write(tmp_path, result(t, "B", 450, 500, wins=100, losses=50))
+    a = adjudicate(tmp_path, "A", tasks=(TASK, other), claims=[TASK])
+    assert a["stage_a"][other]["p"] == 1.0 and not a["stage_a"][other]["claimed"]
+    assert a["seed_b_tasks"] == [TASK]
+    v = adjudicate(tmp_path, "final", tasks=(TASK, other), claims=[TASK])["verdicts"]
+    assert v[TASK]["significant_record"] and not v[other]["significant_record"]
+
+
+def test_an_entry_without_claims_is_only_listed(tmp_path):
+    write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    a = adjudicate(tmp_path, "A", claims=[])
+    assert a["seed_b_tasks"] == [] and a["stage_a"][TASK]["p"] == 1.0
+    env = adjudicate(tmp_path, "final", claims=[])
+    assert not env["verdicts"][TASK]["significant_record"] and env["valid_tasks"][TASK]
+
+
+@pytest.mark.parametrize("checks, reason", [(False, "the validity checks failed"), (None, "the validity checks failed")])
+def test_an_entry_that_fails_the_checks_is_never_a_record(tmp_path, checks, reason):
+    write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
+    env = adjudicate(tmp_path, "final", checks=checks)
+    v = env["verdicts"][TASK]
+    assert not v["significant_record"] and v["reason"] == reason and not env["valid"]
+
+
+def test_no_better_than_all_zeros_is_never_a_record(tmp_path):
+    ra = result(TASK, "A", 900, 1000, wins=200, losses=100)
+    ra["all_zeros_failures"] = 900
+    write(tmp_path, ra)
+    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
+    v = adjudicate(tmp_path, "final")["verdicts"][TASK]
+    assert not v["significant_record"]
+
+
 def masked(tmp, task, stage, roles, shots=1000, dirsuffix="", **extra):
     """A result with real failure masks: roles = {role: (n_fail_only_x, n_both, n_fail_only_y)} is awkward,
     so roles maps a role to a boolean array of per-shot failures over both bases (2 * shots)."""
@@ -137,6 +181,24 @@ def test_general_record_with_a_shared_leader_replaces_both(tmp_path):
     write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
     v = adjudicate(tmp_path, "final", regime="general")["verdicts"][TASK]
     assert v["significant_record"] and v["replaces_instance_specific"]
+
+
+def test_a_general_entry_that_fails_the_checks_replaces_neither_leader(tmp_path):
+    write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
+    v = adjudicate(tmp_path, "final", regime="general", checks=False)["verdicts"][TASK]
+    assert not v["significant_record"] and not v["replaces_instance_specific"]
+    assert not v["against_instance_specific"]["significant_record"]
+    assert v["against_instance_specific"]["reason"] == "the validity checks failed"
+
+
+@pytest.mark.parametrize("frozen, label", [(False, "draft"), (True, "official")])
+def test_an_envelope_with_no_stage_a_results_follows_the_suite_label(tmp_path, monkeypatch, frozen, label):
+    # Failed checks skip stage A, so the label cannot come from the results.
+    s = dict(evaluate.suite(), frozen=frozen)
+    monkeypatch.setattr(evaluate, "suite", lambda: s)
+    env = adjudicate(tmp_path, "final", checks=False)
+    assert env["label"] == label and not env["valid"]
 
 
 @pytest.mark.parametrize("is_leader, replaces", [(STRONG_IS, False), (WEAK_IS, True)])

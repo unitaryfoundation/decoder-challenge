@@ -100,6 +100,8 @@ jobs:
     needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      passed: ${{ steps.evaluate.outputs.passed }}
     steps: &evaluator
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,8 +144,11 @@ jobs:
           mkdir -p out
           case "$JOB" in
             checks)
+              # checks.json is written for every decoder failure, so a missing file is an evaluator or
+              # host error: reading it fails this job, and no attempt is recorded.
               python evaluator/evaluate.py checks --submission "$sub" --decoder "$dec" --regime "$reg" \
-                --tracks $tracks --out out || true ;;
+                --tracks $tracks --out out || true
+              python -c "import json,pathlib; p=pathlib.Path('out/checks.json'); print('passed=' + str(json.loads(p.read_text()).get('passed') is True).lower())" >> "$GITHUB_OUTPUT" ;;
             stage-a|stage-b)
               stage=${JOB#stage-}; stage=$(echo "$stage" | tr a-z A-Z)
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
@@ -172,8 +177,11 @@ jobs:
           path: out/
           retention-days: 30
 
+  # An entry that fails the validity checks gets no fresh shots: decide-a and final still run,
+  # so its result (invalid, no record) and any claimed attempt are published.
   stage-a:
     needs: [prepare, checks]
+    if: needs.checks.outputs.passed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -225,8 +233,11 @@ jobs:
 
   # A failed is-a job only means the instance_specific leader is not replaced (p = 1 there).
   decide-a:
-    needs: [prepare, stage-a, rerun-a, is-a]
-    if: always() && needs.stage-a.result == 'success' && needs.rerun-a.result != 'failure'
+    needs: [prepare, checks, stage-a, rerun-a, is-a]
+    if: >-
+      always() && needs.checks.result == 'success'
+      && (needs.stage-a.result == 'success' || (needs.stage-a.result == 'skipped' && needs.checks.outputs.passed != 'true'))
+      && needs.rerun-a.result != 'failure'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:

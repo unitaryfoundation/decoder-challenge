@@ -1,7 +1,7 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: verify/check_submissions_format.py
 #   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: checks a whole decoder submission directory: the envelope's schema, form and decoder rules, its modules and its weights; circuit.txt rule dropped
+#   adapted: checks a whole decoder submission directory: the envelope's schema, form and decoder rules, its modules and its weights; circuit.txt rule dropped; track_id "all" for an entry on both tracks
 """Check each submission a pull request adds: its envelope, its modules and its weights.
 
 For every submissions/<id>/ the change adds or modifies (or every directory
@@ -52,6 +52,7 @@ CHALLENGE_ID = "qec.decoder"
 VERSION_PREFIX = "0.1."
 REGIMES = ("general", "instance_specific")
 TRACKS = ("qldpc-memory", "surface-memory")
+ALL_TRACKS = "all"
 MAX_ENVELOPE_BYTES = 256 * 1024
 MAX_MODULE_BYTES = 1_000_000
 MAX_WEIGHTS_BYTES = 10_000_000
@@ -169,9 +170,10 @@ def envelope_problems(env, sub_id, files, tasks):
         out.append(f"challenge_version {version!r} must start with {VERSION_PREFIX!r}")
     if env.get("training_regime") not in REGIMES:
         out.append(f"training_regime must be one of {list(REGIMES)}")
+    # One track, or "all" for an entry (a general decoder, or a baseline) that enters both.
     track = env["track_id"]
-    if track not in TRACKS:
-        out.append(f"track_id must be one of {list(TRACKS)}")
+    if track not in TRACKS + (ALL_TRACKS,):
+        out.append(f"track_id must be one of {list(TRACKS + (ALL_TRACKS,))}")
     named = []
     for tid in env["task_ids"]:
         task, _, at = tid.rpartition("@")
@@ -179,7 +181,7 @@ def envelope_problems(env, sub_id, files, tasks):
             out.append(f"task_ids: {tid!r} must end with @{version}, the envelope's challenge_version")
         elif task not in tasks:
             out.append(f"task_ids: {task!r} is not a ranked task; the ranked tasks are {tasks}")
-        elif not task.startswith(track + "."):
+        elif track != ALL_TRACKS and not task.startswith(track + "."):
             out.append(f"task_ids: {task!r} is not on track {track!r}")
         elif task in named:
             out.append(f"task_ids: {task!r} is listed twice")

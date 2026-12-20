@@ -60,7 +60,7 @@ def main(argv=None):
             "schema_version": "0.1",
             "challenge_id": "qec.decoder",
             "challenge_version": version,
-            "track_id": b["tracks"][0],
+            "track_id": b["tracks"][0] if len(b["tracks"]) == 1 else "all",
             "task_ids": tasks,
             "submission_id": f"baseline-{name}",
             "authors": args.authors,
