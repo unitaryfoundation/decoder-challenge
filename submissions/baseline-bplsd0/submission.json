@@ -1,0 +1,30 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.1.0",
+ "track_id": "all",
+ "task_ids": [
+  "qldpc-memory.72-12-6@0.1.0",
+  "qldpc-memory.56-6-7@0.1.0",
+  "qldpc-memory.48-4-7@0.1.0",
+  "surface-memory.49-1-7@0.1.0"
+ ],
+ "submission_id": "baseline-bplsd0",
+ "authors": [
+  "@MathysRennela",
+  "@vprusso"
+ ],
+ "baseline": true,
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "description": "Pinned baseline: serial min-sum BP, scaling 0.625, LSD order 0, max_iter 30.",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "cf2013e54cfc7adc5568426761e429244bf68fec9f5bfad3e7c9061c2e5bd129"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/decoder-challenge",
+  "source_revision": "c916d396abafa9e8e60452f6ac54aa0052d67f19"
+ }
+}

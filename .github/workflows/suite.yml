@@ -1,9 +1,10 @@
 name: suite
 
 # Rebuild the task suite from the pinned qLDPC Code Challenge commit on the
-# pinned runner, lint it with emlint, and fail if any hash differs from
-# suite/tasks/MANIFEST.json. The built manifest is uploaded either way, so a
-# deliberate re-pin can be taken from the official platform. Read-only token.
+# pinned runner, lint it with emlint, and fail if any hash or lint outcome
+# differs from suite/tasks/MANIFEST.json. The built manifest and emlint's full
+# reports are uploaded either way, so a deliberate re-pin can be taken from the
+# official platform. Read-only token.
 on:
   pull_request:
   push:
@@ -43,3 +44,4 @@ jobs:
             built-MANIFEST.json
             suite/tasks/surface-memory.25-1-5-z-p0.001.dem
             suite/tasks/qldpc-memory.48-4-7-z-p0.0035.dem
+            suite/tasks/*.emlint.json
