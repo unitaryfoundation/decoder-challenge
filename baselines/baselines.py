@@ -130,12 +130,16 @@ del _k, _s
 
 # ---------------------------------------------------------------- Relay-BP
 #
-# Relay-BP (Müller et al., arXiv:2506.01779) through the relay-bp wheel's Rust decoder. The default
-# settings are the ones PanDEMonium's [[72,12,6]] runs use (configs/bb72_ler there): memory strength
-# gamma0 0.35, 80 pre-iterations, then up to 300 relay legs of 60 iterations with memory strengths
-# drawn from [-0.199, 0.456], stopping after `stop_nconv` solutions.
+# Relay-BP (Müller et al., arXiv:2506.01779) through the relay-bp wheel's Rust decoder: 80
+# pre-iterations, then up to 300 relay legs of 60 iterations with memory strengths drawn from an
+# interval, stopping after `stop_nconv` solutions. The settings are PanDEMonium's for the nearest
+# case it ran (github.com/positivetechnologylab/PanDEMonium @ ca464fa, `configs/`):
+# - qLDPC tasks: its [[72,12,6]] runs (`configs/bb72_ler/p0.002.toml`): gamma0 0.35, [-0.199, 0.456];
+# - the surface task: its distance-7 surface runs at p = 0.002, the same code, distance and rate as
+#   surface-memory.49-1-7 (`configs/surface_d7_ler/p0.002.toml`): gamma0 0.65, [-0.210, 0.715].
 RELAY = dict(alpha=1.0, gamma0=0.35, pre_iter=80, num_sets=300, set_max_iter=60,
              gamma_dist_interval=(-0.19860841075767474, 0.45604777171321076), stop_nconv=1, seed=0)
+RELAY_SURFACE = dict(RELAY, gamma0=0.65, gamma_dist_interval=(-0.21047702455553197, 0.715367475837739))
 
 
 class _RelayMember:
@@ -183,6 +187,19 @@ def relay(**kw):
 
 relay_nconv1 = relay(stop_nconv=1)
 relay_nconv5 = relay(stop_nconv=5)
+relay_surface_nconv1 = relay(**{**RELAY_SURFACE, "stop_nconv": 1})
+relay_surface_nconv5 = relay(**{**RELAY_SURFACE, "stop_nconv": 5})
+
+# The Relay-BP tuning grid (freeze/sweep.py tune): before a Relay-BP setting can be pinned, each task
+# picks its best setting from this grid on shots of its own seed range, and the pick is confirmed on
+# held-out shots. Names: relay_n<stop_nconv>_g<gamma0 x 100>_<interval>, the interval being "bb"
+# (the [[72,12,6]] one) or "sf" (the surface one).
+RELAY_INTERVALS = {"bb": RELAY["gamma_dist_interval"], "sf": RELAY_SURFACE["gamma_dist_interval"]}
+RELAY_GRID = {f"relay_n{n}_g{int(g * 100):03d}_{iv}": dict(RELAY, stop_nconv=n, gamma0=g, gamma_dist_interval=span)
+              for n in (1, 3, 5, 10) for g in (0.1, 0.35, 0.65) for iv, span in RELAY_INTERVALS.items()}
+for _name, _kw in RELAY_GRID.items():
+    globals()[_name] = relay(**_kw)
+del _name, _kw
 
 
 # ---------------------------------------------------------------- PanDEMonium
@@ -225,8 +242,17 @@ def pandemonium(member="relay", size=8, delta=1e-4, seed=1, **kw):
     return _Baseline(lambda H, p: _Ensemble(H, p, make, size, delta, seed))
 
 
-# The settings of PanDEMonium's [[72,12,6]] runs: 8 members at delta = 1e-4.
+# PanDEMonium's own ensemble settings, per case (github.com/positivetechnologylab/PanDEMonium @ ca464fa):
+# - Relay-BP members, qLDPC: 8 members at delta 1e-4 (`configs/bb72_ler/p0.002.toml`);
+# - Relay-BP members, surface: 8 members at delta 1e-3 (`configs/surface_d7_ler/p0.002.toml`);
+# - BP+LSD and BP+OSD members: 8 at delta 2.154e-3, its BP and BP+OSD ensembles' value
+#   (`configs/bb72_bp_ler/p0.002.toml`, `configs/bb72_bposd_ler/p0.002.toml`). Its members there run
+#   1,000 iterations, far over this cap, so the members here are the pinned serial BP+LSD-0 and
+#   BP+OSD-CS7 at max_iter 30; only delta and the ensemble size are upstream's.
+PDM_LDPC_DELTA = 2.1544346900318843e-03
 pdm_relay_nconv1 = pandemonium("relay", stop_nconv=1)
 pdm_relay_nconv5 = pandemonium("relay", stop_nconv=5)
-pdm_bplsd = pandemonium("lsd")
-pdm_bposd_cs7 = pandemonium("osd", order=7)
+pdm_relay_surface_nconv1 = pandemonium("relay", delta=1e-3, **{**RELAY_SURFACE, "stop_nconv": 1})
+pdm_relay_surface_nconv5 = pandemonium("relay", delta=1e-3, **{**RELAY_SURFACE, "stop_nconv": 5})
+pdm_bplsd = pandemonium("lsd", delta=PDM_LDPC_DELTA)
+pdm_bposd_cs7 = pandemonium("osd", order=7, delta=PDM_LDPC_DELTA)

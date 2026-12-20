@@ -1,6 +1,6 @@
 """Print the job matrix of one freeze phase, as JSON for a GitHub Actions matrix.
 
-    python freeze/plan.py timing|pilot|main|sweep
+    python freeze/plan.py timing|pilot|main|sweep|tune|confirm
 
 The matrix comes from freeze/params.json and suite.json only, so the jobs a
 phase runs are fixed by the commit that runs it.
@@ -17,6 +17,13 @@ PARAMS = json.loads((pathlib.Path(__file__).parent / "params.json").read_text())
 
 def shards(total, per):
     return [f"{s}:{min(per, total - s)}" for s in range(0, total, per)]
+
+
+def relay_grid_names():
+    """The names of baselines.RELAY_GRID, without importing it: the plan job has no numpy or relay-bp.
+    tests/test_sweep.py checks that the two agree."""
+    return sorted(f"relay_n{n}_g{int(g * 100):03d}_{iv}" for n in (1, 3, 5, 10) for g in (0.1, 0.35, 0.65)
+                  for iv in ("bb", "sf"))
 
 
 def plan(phase):
@@ -51,6 +58,26 @@ def plan(phase):
                 per = p["chunks_per_shard"].get(v, p["chunks"][n])
                 jobs += [{"task": n, "basis": b, "variant": v, "chunks": c}
                          for b in ("X", "Z") for c in shards(p["chunks"][n], per)]
+        return jobs
+    if phase == "tune":
+        # Relay-BP's grid on fresh shots: one job per task, basis and stop_nconv group.
+        p = PARAMS["tune"]
+        return [{"task": n, "basis": b, "group": g,
+                 "names": ",".join(sorted(x for x in relay_grid_names() if x.startswith(prefix))),
+                 "chunks": f"0:{p['chunks'][n]}"}
+                for n in names for b in ("X", "Z") for g, prefix in p["groups"].items()]
+    if phase == "confirm":
+        # The screen's survivors and the tuned Relay-BP, on the held-out main-run chunks.
+        p = PARAMS["confirm"]
+        if not p["variants"]:
+            raise SystemExit("params.json lists no confirm.variants yet: fill them from the screen and tune summaries")
+        jobs = []
+        for n, variants in p["variants"].items():
+            start, count = (int(x) for x in p["chunks"][n].split(":"))
+            for v in variants:
+                per = p["chunks_per_shard"]["slow" if v in p["chunks_per_shard"]["slow_variants"] else "default"]
+                jobs += [{"task": n, "basis": b, "variant": v, "chunks": f"{s}:{min(per, start + count - s)}"}
+                         for b in ("X", "Z") for s in range(start, start + count, per)]
         return jobs
     raise SystemExit(f"unknown phase {phase!r}")
 

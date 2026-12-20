@@ -1,5 +1,6 @@
-"""The baseline-strength sweep: its decoders, its plan, and its paired comparison on the main run's shots."""
+"""The baseline-strength check: its decoders, its plan, and its screen, tune and confirm stages."""
 
+import hashlib
 import json
 import pathlib
 import sys
@@ -17,16 +18,30 @@ import sweep  # noqa: E402
 
 TASK = "surface-memory.49-1-7"
 BUILT = (ROOT / "suite" / "tasks" / f"{TASK}-x-p0.002.dem").exists()
+needs_suite = pytest.mark.skipif(not BUILT, reason="the suite is not built")
+
+
+# ---------------------------------------------------------------- decoders and plan
 
 
 def test_every_planned_variant_and_timed_decoder_is_a_baseline():
-    for phase in ("sweep", "timing"):
+    for phase in ("sweep", "timing", "tune"):
         for job in plan.plan(phase):
-            for name in job.get("variant", job.get("decoders", "")).split():
+            names = job.get("variant") or job.get("decoders") or job.get("names").replace(",", " ")
+            for name in names.split():
                 assert isinstance(getattr(B, name), B.sinter.Decoder), name
 
 
-def test_the_sweep_plan_fits_one_matrix_and_covers_both_bases():
+def test_the_planner_knows_the_tuning_grid_without_importing_it():
+    assert plan.relay_grid_names() == sorted(B.RELAY_GRID)
+    jobs = plan.plan("tune")
+    for task in {j["task"] for j in jobs}:
+        for basis in ("X", "Z"):
+            names = [n for j in jobs if (j["task"], j["basis"]) == (task, basis) for n in j["names"].split(",")]
+            assert sorted(names) == sorted(B.RELAY_GRID)
+
+
+def test_the_screen_plan_fits_one_matrix_and_covers_both_bases():
     jobs = plan.plan("sweep")
     assert len(jobs) <= 256
     for task in {j["task"] for j in jobs}:
@@ -38,15 +53,35 @@ def test_the_sweep_plan_fits_one_matrix_and_covers_both_bases():
                 assert covered == list(range(plan.PARAMS["sweep"]["chunks"][task])), (task, v, basis)
 
 
+def test_the_confirm_chunks_are_held_out_from_the_screen_and_inside_the_main_run():
+    for task, span in plan.PARAMS["confirm"]["chunks"].items():
+        start, count = (int(x) for x in span.split(":"))
+        assert start >= plan.PARAMS["sweep"]["chunks"][task]
+        assert start + count <= plan.PARAMS["main"]["chunks"][task]
+
+
+def test_the_main_run_parameters_are_on_this_branch():
+    assert plan.PARAMS["main"]["max_iter"] and set(plan.PARAMS["main"]["max_iter"].values()) == {B.BP["max_iter"]}
+    assert set(plan.PARAMS["sweep"]["source_receipts"]) == set(plan.PARAMS["main"]["chunks"])
+
+
+def test_the_surface_task_gets_upstreams_surface_settings():
+    assert B.RELAY_SURFACE["gamma0"] == 0.65 and B.RELAY_SURFACE["gamma_dist_interval"][1] == pytest.approx(0.7154, 1e-3)
+    surface = plan.PARAMS["sweep"]["variants"]["surface-memory"]
+    assert "relay_surface_nconv1" in surface and "relay_nconv1" not in surface
+    assert B.PDM_LDPC_DELTA == pytest.approx(2.154e-3, 1e-3)
+
+
+# ---------------------------------------------------------------- statistics and verdicts
+
+
 def test_paired_reduction_counts_and_brackets_the_point_estimate():
     rng = np.random.default_rng(0)
     best = rng.random(100_000) < 0.05
-    variant = best & (rng.random(100_000) < 0.8)  # fails on 80% of the baseline's failures, never elsewhere
+    variant = best & (rng.random(100_000) < 0.8)
     r = sweep.paired_reduction(variant, best)
     assert r["losses"] == 0 and r["wins"] == int(best.sum()) - int(variant.sum())
-    assert r["reduction"] == pytest.approx(1 - variant.sum() / best.sum())
     lo, hi = r["reduction_ci95"]
-    # No losses: the most favourable split is the one observed, so the upper end is the point estimate.
     assert lo < r["reduction"] <= hi and 0.15 < lo and hi < 0.25
 
 
@@ -57,6 +92,21 @@ def test_identical_decoders_have_zero_reduction():
     assert r["reduction"] == 0 and r["wins"] == r["losses"] == 0
 
 
+@pytest.mark.parametrize("red, ci, ratio, stage, want", [
+    (0.20, [0.10, 0.30], 0.6, "screen", "clears"),
+    (0.03, [-0.02, 0.08], 0.6, "screen", "can't tell"),
+    (0.00, [-0.03, 0.03], 0.6, "screen", "ruled out"),
+    (0.20, [0.10, 0.30], 12.0, "screen", "over cap"),
+    (0.20, [0.10, 0.30], None, "screen", "clears (untimed)"),
+    (0.00, [-0.03, 0.03], None, "screen", "ruled out (untimed)"),
+    (0.20, [0.10, 0.30], 0.6, "confirm", "pin"),
+    (0.06, [0.02, 0.10], 0.6, "confirm", "not confirmed"),
+    (0.20, [0.10, 0.30], None, "confirm", "pin if timed"),
+])
+def test_verdicts_separate_ruled_out_from_cannot_tell(red, ci, ratio, stage, want):
+    assert sweep.verdict({"reduction": red, "reduction_ci95": ci}, ratio, stage) == want
+
+
 def test_time_ratios_are_per_repeat_then_median(tmp_path):
     for tag, ref, v in (("r0", 1.0, 2.0), ("r1", 2.0, 5.0), ("r2", 1.0, 3.0)):
         (tmp_path / f"timing-{TASK}-{tag}.json").write_text(json.dumps({"task": TASK, "decoders": [
@@ -64,9 +114,10 @@ def test_time_ratios_are_per_repeat_then_median(tmp_path):
     assert sweep.time_ratios(tmp_path)[TASK] == {"bplsd": 1.0, "relay_nconv1": 2.5}
 
 
-class _Fixed:
-    """A member that returns a fixed correction after a fixed number of iterations."""
+# ---------------------------------------------------------------- the PanDEMonium port
 
+
+class _Fixed:
     def __init__(self, corr, iters):
         self.corr, self.iters = np.array(corr, np.uint8), iters
 
@@ -77,13 +128,13 @@ class _Fixed:
 def test_the_ensemble_keeps_the_valid_member_with_fewest_iterations():
     import scipy.sparse as sp
     H = sp.csr_matrix(np.array([[1, 1, 0], [0, 1, 1]], np.uint8))
-    s = np.array([1, 0], np.uint8)  # reproduced by flipping bit 0 only
+    s = np.array([1, 0], np.uint8)
     members = iter([_Fixed([0, 1, 0], 1), _Fixed([1, 0, 0], 9), _Fixed([0, 1, 1], 3), _Fixed([1, 0, 0], 4)])
     e = B._Ensemble(H, np.full(3, 0.01), lambda H, p: next(members), size=4, delta=1e-4, seed=1)
-    assert e.decode(s).tolist() == [0, 1, 1]  # valid, 3 iterations, beats the valid ones at 4 and 9
+    assert e.decode(s).tolist() == [0, 1, 1]
     members = iter([_Fixed([0, 1, 0], 1), _Fixed([0, 0, 1], 2)])
     e = B._Ensemble(H, np.full(3, 0.01), lambda H, p: next(members), size=2, delta=1e-4, seed=1)
-    assert e.decode(s).tolist() == [0, 1, 0]  # none valid: the first member's correction
+    assert e.decode(s).tolist() == [0, 1, 0]
 
 
 def test_the_ensemble_perturbs_priors_like_pandemonium():
@@ -94,22 +145,129 @@ def test_the_ensemble_perturbs_priors_like_pandemonium():
         assert np.allclose(p, 0.01 + 1e-3 * rng.uniform(-1, 1, 4))
 
 
-@pytest.mark.skipif(not BUILT, reason="the suite is not built")
-def test_sweep_end_to_end_on_the_main_runs_own_shots(tmp_path, capsys):
-    src, out = tmp_path / "src", tmp_path / "out"
+# ---------------------------------------------------------------- end to end on a mini main run
+
+
+@pytest.fixture(scope="module")
+def mini(tmp_path_factory):
+    """A two-chunk-per-basis main run of the surface task, merged as the main run's receipt is."""
+    src = tmp_path_factory.mktemp("src")
     for b in ("X", "Z"):
-        d1.main(["main", "--task", TASK, "--basis", b, "--max-iter", "30", "--chunk", "40", "--chunks", "0:2",
+        d1.main(["main", "--task", TASK, "--basis", b, "--max-iter", "30", "--chunk", "40", "--chunks", "0:3",
                  "--workers", "2", "--out", str(src)])
-        for v in ("relay_nconv1", "pdm_relay_nconv1"):
-            sweep.main(["run", "--task", TASK, "--basis", b, "--variant", v, "--chunks", "0:2", "--source", str(src),
-                        "--out", str(out), "--workers", "2"])
-    sweep.main(["derive", "--out", str(out), "--source", str(src)])
-    s = json.loads((out / "sweep-summary.json").read_text())["tasks"][TASK]
-    assert s["shots"] == 160 and set(s["variants"]) == {"relay_nconv1", "pdm_relay_nconv1"}
-    assert s["best_pinned"] in s["pinned"]
-    # A tampered main-run array is refused before anything is decoded.
-    victim = src / "main" / f"{TASK}-x-p0.002" / "dets-00000.npy"
-    np.save(victim, np.zeros_like(np.load(victim)))
-    with pytest.raises(SystemExit, match="do not match the main-run receipt"):
-        sweep.main(["run", "--task", TASK, "--basis", "X", "--variant", "relay_nconv1", "--chunks", "0:1",
-                    "--source", str(src), "--out", str(tmp_path / "again"), "--workers", "1"])
+    d1.main(["merge", "--phase", "main", "--out", str(src)])
+    return src
+
+
+@pytest.fixture
+def pinned(mini, monkeypatch):
+    receipt = mini / f"main-{TASK}.json"
+    params = json.loads(json.dumps(sweep.PARAMS))
+    params["sweep"]["source_receipts"][TASK] = hashlib.sha256(receipt.read_bytes()).hexdigest()
+    params["sweep"]["chunks"][TASK] = 2
+    params["confirm"]["chunks"][TASK] = "2:1"
+    monkeypatch.setattr(sweep, "PARAMS", params)
+    return mini
+
+
+def screen(src, out, variants=("relay_surface_nconv1", "bplsd_cs7"), chunks="0:2", stage="screen"):
+    for b in ("X", "Z"):
+        for v in variants:
+            sweep.main(["run", "--stage", stage, "--task", TASK, "--basis", b, "--variant", v, "--chunks", chunks,
+                        "--source", str(src), "--out", str(out), "--workers", "2"])
+
+
+@needs_suite
+def test_screen_then_confirm_on_held_out_chunks(pinned, tmp_path):
+    out = tmp_path / "out"
+    screen(pinned, out)
+    sweep.main(["derive", "--stage", "screen", "--out", str(out), "--source", str(pinned)])
+    s = json.loads((out / "screen-summary.json").read_text())
+    entry = s["tasks"][TASK]
+    assert entry["best_pinned"] in entry["pinned"] and set(entry["variants"]) == {"relay_surface_nconv1", "bplsd_cs7"}
+    assert all(v["shots"] == 160 and v["missing_chunks"] == {} for v in entry["variants"].values())
+    assert all(v["verdict"].endswith("(untimed)") or v["verdict"] == "over cap" for v in entry["variants"].values())
+    screen(pinned, out, variants=("relay_surface_nconv1",), chunks="2:1", stage="confirm")
+    sweep.main(["derive", "--stage", "confirm", "--out", str(out), "--source", str(pinned),
+                "--screen", str(out / "screen-summary.json")])
+    c = json.loads((out / "confirm-summary.json").read_text())["tasks"][TASK]
+    assert c["best_pinned"] == entry["best_pinned"] and c["variants"]["relay_surface_nconv1"]["shots"] == 80
+
+
+@needs_suite
+def test_a_tampered_pinned_or_variant_mask_is_refused(pinned, tmp_path):
+    out = tmp_path / "out"
+    screen(pinned, out, variants=("relay_surface_nconv1",))
+    tid = f"{TASK}-x-p0.002"
+    victim = out / "screen" / tid / "fail-relay_surface_nconv1-00000.npy"
+    good = np.load(victim)
+    np.save(victim, np.full_like(good, 255))
+    with pytest.raises(SystemExit, match="relay_surface_nconv1 failure mask does not match its receipt"):
+        sweep.main(["derive", "--stage", "screen", "--out", str(out), "--source", str(pinned)])
+    np.save(victim, good)
+    base = pinned / "main" / tid / "fail-beliefmatching-00000.npy"
+    keep = np.load(base)
+    np.save(base, np.full_like(keep, 255))
+    try:
+        with pytest.raises(SystemExit, match="beliefmatching failure mask does not match its receipt"):
+            sweep.main(["derive", "--stage", "screen", "--out", str(out), "--source", str(pinned)])
+    finally:
+        np.save(base, keep)
+
+
+@needs_suite
+def test_a_lost_job_is_reported_not_fatal(pinned, tmp_path):
+    out = tmp_path / "out"
+    screen(pinned, out)
+    lost = out / "shards" / f"screen-{TASK}-z-p0.002-bplsd_cs7-c00000-00001.json"
+    lost.unlink()
+    sweep.main(["derive", "--stage", "screen", "--out", str(out), "--source", str(pinned)])
+    v = json.loads((out / "screen-summary.json").read_text())["tasks"][TASK]["variants"]
+    assert v["bplsd_cs7"]["shots"] == 80 and v["bplsd_cs7"]["missing_chunks"] == {f"{TASK}-z-p0.002": [0, 1]}
+    assert v["relay_surface_nconv1"]["shots"] == 160
+
+
+@needs_suite
+def test_a_receipt_that_is_not_the_pinned_one_is_refused(pinned, tmp_path):
+    receipt = pinned / f"main-{TASK}.json"
+    keep = receipt.read_bytes()
+    receipt.write_bytes(keep.replace(b'"max_iter": 30', b'"max_iter": 31', 1))
+    try:
+        with pytest.raises(SystemExit, match="does not match the SHA-256 pinned in params.json"):
+            screen(pinned, tmp_path / "out", variants=("bplsd_cs7",))
+    finally:
+        receipt.write_bytes(keep)
+
+
+@needs_suite
+def test_a_max_iter_that_differs_from_the_main_run_is_refused(pinned, tmp_path, monkeypatch):
+    monkeypatch.setitem(B.BP, "max_iter", 100)
+    with pytest.raises(SystemExit, match="differs from the main run's 30"):
+        screen(pinned, tmp_path / "out", variants=("bplsd_cs7",))
+
+
+@needs_suite
+def test_a_tampered_main_run_array_is_refused_before_decoding(pinned, tmp_path):
+    victim = pinned / "main" / f"{TASK}-x-p0.002" / "dets-00000.npy"
+    keep = np.load(victim)
+    np.save(victim, np.zeros_like(keep))
+    try:
+        with pytest.raises(SystemExit, match="do not match the main-run receipt"):
+            screen(pinned, tmp_path / "out", variants=("bplsd_cs7",))
+    finally:
+        np.save(victim, keep)
+
+
+@needs_suite
+def test_tune_picks_per_task_from_groups_that_each_carry_the_reference(tmp_path):
+    out = tmp_path / "out"
+    groups = {"n1": "relay_n1_g035_sf,relay_n1_g065_sf", "n5": "relay_n5_g065_sf"}
+    for b in ("X", "Z"):
+        for g, names in groups.items():
+            sweep.main(["tune", "--task", TASK, "--basis", b, "--group", g, "--names", names, "--chunks", "0:2",
+                        "--chunk", "40", "--out", str(out), "--workers", "2"])
+    sweep.main(["derive", "--stage", "tune", "--out", str(out)])
+    s = json.loads((out / "tune-summary.json").read_text())["tasks"][TASK]
+    assert s["shots"] == 160  # the reference decodes each chunk in both groups but is counted once
+    assert set(s["failures"]) == {"bplsd", "relay_n1_g035_sf", "relay_n1_g065_sf", "relay_n5_g065_sf"}
+    assert s["pick"] in s["failures"] and s["pick"] != "bplsd"

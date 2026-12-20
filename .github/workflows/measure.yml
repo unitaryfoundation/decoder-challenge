@@ -5,21 +5,27 @@ name: measure
 # suite/suite.json. Read-only token, no secrets.
 #
 # A phase runs on a push to a branch named measure/<phase>-<anything>
-# (timing, pilot, main or sweep), or by hand. The sweep decodes the main run's
-# own arrays (freeze/params.json sweep.source_run) with retuned baselines and
-# known methods, and reads that run's artifacts, so its jobs may read Actions. freeze/plan.py turns freeze/params.json
-# into the job matrix, so the jobs are fixed by the commit. Each job uploads
-# its receipts; the merge job combines them and uploads the summary.
+# (timing, pilot, main, sweep, tune or confirm), or by hand. freeze/plan.py
+# turns freeze/params.json into the job matrix, so the jobs are fixed by the
+# commit. Each job uploads its receipts; the merge job combines them and
+# uploads the summary.
+#
+# The baseline-strength check (freeze/sweep.py) has three phases. sweep (the
+# screen) and confirm decode the main run's own arrays, and read that run's
+# artifacts, the timing run's receipts and, for confirm, the screen's summary
+# (all named by run id in freeze/params.json). They run in jobs of their own,
+# the only ones granted actions: read. tune samples fresh shots and reads
+# nothing else, so it runs in the ordinary jobs.
 on:
   push:
     branches: ["measure/**"]
   workflow_dispatch:
     inputs:
       phase:
-        description: timing, pilot, main or sweep
+        description: timing, pilot, main, sweep, tune or confirm
         required: true
         type: choice
-        options: [timing, pilot, main, sweep]
+        options: [timing, pilot, main, sweep, tune, confirm]
 
 permissions:
   contents: read
@@ -38,8 +44,11 @@ jobs:
     outputs:
       phase: ${{ steps.p.outputs.phase }}
       matrix: ${{ steps.p.outputs.matrix }}
+      reads_runs: ${{ steps.p.outputs.reads_runs }}
+      stage: ${{ steps.p.outputs.stage }}
       source_run: ${{ steps.p.outputs.source_run }}
       timing_run: ${{ steps.p.outputs.timing_run }}
+      screen_run: ${{ steps.p.outputs.screen_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,49 +60,50 @@ jobs:
         run: |
           phase="$INPUT_PHASE"
           if [ -z "$phase" ]; then phase="${REF_NAME#measure/}"; phase="${phase%%-*}"; fi
-          case "$phase" in timing|pilot|main|sweep) ;; *) echo "unknown phase: $phase"; exit 1;; esac
+          case "$phase" in timing|pilot|main|sweep|tune|confirm) ;; *) echo "unknown phase: $phase"; exit 1;; esac
           echo "phase=$phase" >> "$GITHUB_OUTPUT"
           echo "matrix=$(python3 freeze/plan.py "$phase")" >> "$GITHUB_OUTPUT"
-          python3 -c "import json; s = json.load(open('freeze/params.json')).get('sweep', {})
-          print('source_run=' + str(s.get('source_run') or '')); print('timing_run=' + str(s.get('timing_run') or ''))" >> "$GITHUB_OUTPUT"
+          python3 -c 'import json, sys
+          phase = sys.argv[1]
+          p = json.load(open("freeze/params.json"))
+          s, c = p.get("sweep", {}), p.get("confirm", {})
+          reads = phase in ("sweep", "confirm")
+          print("reads_runs=" + str(reads).lower())
+          print("stage=" + {"sweep": "screen", "confirm": "confirm"}.get(phase, ""))
+          print("source_run=" + str(s.get("source_run") or ""))
+          print("timing_run=" + str((c if phase == "confirm" else s).get("timing_run") or ""))
+          print("screen_run=" + str(c.get("screen_run") or ""))' "$phase" >> "$GITHUB_OUTPUT"
 
   run:
     needs: plan
+    if: needs.plan.outputs.reads_runs != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
-    permissions:
-      contents: read
-      actions: read  # the sweep reads the main run's artifacts
     strategy:
       fail-fast: false
       max-parallel: 20
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - &uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
-      - name: pinned environment
+      - &env
+        name: pinned environment
         run: |
           uv venv --python 3.12 .venv
           uv pip install --python .venv/bin/python --require-hashes \
             -r container/requirements.txt -r suite/requirements-build.txt
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-      - name: build the suite and check it against MANIFEST.json
+      - &suite
+        name: build the suite and check it against MANIFEST.json
         run: |
           git clone --quiet --filter=blob:none --no-checkout "$QLDPC_REPO" "$RUNNER_TEMP/qldpc"
           python suite/build.py --board "$RUNNER_TEMP/qldpc"
-      - name: the main run's arrays
-        if: needs.plan.outputs.phase == 'sweep'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          run-id: ${{ needs.plan.outputs.source_run }}
-          github-token: ${{ github.token }}
-          pattern: shard-*
-          path: source
-          merge-multiple: true
       - name: build the worker image
         if: needs.plan.outputs.phase == 'timing'
         run: docker build -t decoder-challenge-worker:local -f container/Dockerfile .
@@ -106,15 +116,6 @@ jobs:
           DECODERS: ${{ matrix.decoders }}
           REPEAT: ${{ matrix.repeat }}
         run: python freeze/timing.py --task "$TASK" --decoders $DECODERS --tag "r$REPEAT" --out out
-      - name: sweep
-        if: needs.plan.outputs.phase == 'sweep'
-        timeout-minutes: 330
-        env:
-          TASK: ${{ matrix.task }}
-          BASIS: ${{ matrix.basis }}
-          VARIANT: ${{ matrix.variant }}
-          CHUNKS: ${{ matrix.chunks }}
-        run: python freeze/sweep.py run --task "$TASK" --basis "$BASIS" --variant "$VARIANT" --chunks "$CHUNKS" --source source --out out
       - name: shard
         if: needs.plan.outputs.phase == 'pilot' || needs.plan.outputs.phase == 'main'
         timeout-minutes: 330
@@ -125,7 +126,18 @@ jobs:
           MAX_ITER: ${{ matrix.max_iter }}
           CHUNKS: ${{ matrix.chunks }}
         run: python freeze/d1.py "$PHASE" --task "$TASK" --basis "$BASIS" --max-iter "$MAX_ITER" --chunks "$CHUNKS" --out out
-      - name: artifact name
+      - name: tune
+        if: needs.plan.outputs.phase == 'tune'
+        timeout-minutes: 330
+        env:
+          TASK: ${{ matrix.task }}
+          BASIS: ${{ matrix.basis }}
+          GROUP: ${{ matrix.group }}
+          NAMES: ${{ matrix.names }}
+          CHUNKS: ${{ matrix.chunks }}
+        run: python freeze/sweep.py tune --task "$TASK" --basis "$BASIS" --group "$GROUP" --names "$NAMES" --chunks "$CHUNKS" --out out
+      - &artifact_name
+        name: artifact name
         if: ${{ !cancelled() }}
         id: n
         env:
@@ -133,7 +145,7 @@ jobs:
         run: echo "name=$(printf '%s' "$M" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         # A timing job that failed or hit its step timeout still uploads the receipts it
-        # finished (each one complete). A failed pilot or main shard uploads nothing: its
+        # finished (each one complete). A failed pilot, main or tune shard uploads nothing: its
         # receipt is written only at the end, so its arrays would be unreferenced.
         if: ${{ !cancelled() && (success() || needs.plan.outputs.phase == 'timing') }}
         with:
@@ -142,32 +154,26 @@ jobs:
           path: out/
           retention-days: 90
 
-  merge:
-    needs: [plan, run]
-    if: always() && needs.plan.result == 'success'
+  # The screen (phase sweep) and the confirm stage: the only jobs that read other runs' artifacts.
+  sweep:
+    needs: plan
+    if: needs.plan.outputs.reads_runs == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 350
     permissions:
       contents: read
-      actions: read  # the sweep compares against the main run's masks and reads the timing run
+      actions: read  # the main run's arrays and its merged receipts
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: false
-      - run: |
-          uv venv --python 3.12 .venv
-          uv pip install --python .venv/bin/python --require-hashes -r container/requirements.txt
-          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: shard-*
-          path: out
-          merge-multiple: true
-      - name: the main run's arrays
-        if: needs.plan.outputs.phase == 'sweep'
+      - *checkout
+      - *uv
+      - *env
+      - *suite
+      - &source_arrays
+        name: the main run's arrays
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           run-id: ${{ needs.plan.outputs.source_run }}
@@ -175,14 +181,50 @@ jobs:
           pattern: shard-*
           path: source
           merge-multiple: true
-      - name: the timing run's receipts
-        if: needs.plan.outputs.phase == 'sweep' && needs.plan.outputs.timing_run != ''
+      - &source_receipts
+        name: the main run's merged receipts (their SHA-256 is pinned in freeze/params.json)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          run-id: ${{ needs.plan.outputs.timing_run }}
+          run-id: ${{ needs.plan.outputs.source_run }}
           github-token: ${{ github.token }}
+          name: summary
+          path: source
+      - name: decode
+        timeout-minutes: 330
+        env:
+          STAGE: ${{ needs.plan.outputs.stage }}
+          TASK: ${{ matrix.task }}
+          BASIS: ${{ matrix.basis }}
+          VARIANT: ${{ matrix.variant }}
+          CHUNKS: ${{ matrix.chunks }}
+        run: python freeze/sweep.py run --stage "$STAGE" --task "$TASK" --basis "$BASIS" --variant "$VARIANT" --chunks "$CHUNKS" --source source --out out
+      - *artifact_name
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() && success() }}
+        with:
+          if-no-files-found: ignore
+          name: shard-${{ steps.n.outputs.name }}
+          path: out/
+          retention-days: 90
+
+  merge:
+    needs: [plan, run]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.reads_runs != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *uv
+      - &merge_env
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python --require-hashes -r container/requirements.txt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - &this_run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
           pattern: shard-*
-          path: timing
+          path: out
           merge-multiple: true
       - name: merge
         env:
@@ -190,18 +232,60 @@ jobs:
         run: |
           if [ "$PHASE" = timing ]; then
             python freeze/timing_summary.py --out out
-          elif [ "$PHASE" = sweep ]; then
-            python freeze/sweep.py merge --out out
-            if [ -d timing ]; then timing="--timing timing"; else timing=""; fi
-            python freeze/sweep.py derive --out out --source source $timing
+          elif [ "$PHASE" = tune ]; then
+            python freeze/sweep.py derive --stage tune --out out
           else
             python freeze/d1.py merge --phase "$PHASE" --out out
             if [ "$PHASE" = main ]; then python freeze/d1.py derive --out out; fi
           fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - &summary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: summary
           path: |
             out/*.json
             out/shards/
           retention-days: 90
+
+  sweep-merge:
+    needs: [plan, sweep]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.reads_runs == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read  # the main run's masks and receipts, the timing run, and the screen's summary
+    steps:
+      - *checkout
+      - *uv
+      - *merge_env
+      - *this_run
+      - *source_arrays
+      - *source_receipts
+      - name: the timing run's receipts
+        if: needs.plan.outputs.timing_run != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          run-id: ${{ needs.plan.outputs.timing_run }}
+          github-token: ${{ github.token }}
+          pattern: shard-*
+          path: timing
+          merge-multiple: true
+      - name: the screen's summary
+        if: needs.plan.outputs.stage == 'confirm'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          run-id: ${{ needs.plan.outputs.screen_run }}
+          github-token: ${{ github.token }}
+          name: summary
+          path: screen
+      - name: merge
+        env:
+          STAGE: ${{ needs.plan.outputs.stage }}
+        run: |
+          python freeze/sweep.py merge --out out
+          args=(--stage "$STAGE" --out out --source source)
+          if [ -d timing ]; then args+=(--timing timing); fi
+          if [ "$STAGE" = confirm ]; then args+=(--screen screen/screen-summary.json); fi
+          python freeze/sweep.py derive "${args[@]}"
+      - *summary
