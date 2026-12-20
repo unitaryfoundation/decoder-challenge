@@ -1,6 +1,6 @@
 """Print the job matrix of one freeze phase, as JSON for a GitHub Actions matrix.
 
-    python freeze/plan.py timing|pilot|main
+    python freeze/plan.py timing|pilot|main|sweep
 
 The matrix comes from freeze/params.json and suite.json only, so the jobs a
 phase runs are fixed by the commit that runs it.
@@ -39,6 +39,19 @@ def plan(phase):
         return [{"task": n, "basis": b, "max_iter": p["max_iter"][n], "chunks": c}
                 for n in names for b in ("X", "Z")
                 for c in shards(p["chunks"][n], p["chunks_per_shard"].get(n, p["chunks"][n]))]
+    if phase == "sweep":
+        # One job per task, basis, variant and chunk range, on the first `chunks` chunks of the main run.
+        p = PARAMS["sweep"]
+        missing = [n for n in names if n not in p["chunks"]]
+        if missing:
+            raise SystemExit(f"params.json has no sweep size for {missing}")
+        jobs = []
+        for n in names:
+            for v in p["variants"][tracks[n]]:
+                per = p["chunks_per_shard"].get(v, p["chunks"][n])
+                jobs += [{"task": n, "basis": b, "variant": v, "chunks": c}
+                         for b in ("X", "Z") for c in shards(p["chunks"][n], per)]
+        return jobs
     raise SystemExit(f"unknown phase {phase!r}")
 
 

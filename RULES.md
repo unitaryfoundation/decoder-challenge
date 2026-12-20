@@ -24,7 +24,7 @@ A directory `submissions/<id>/` with:
 - optional weights of at most 10 MB in total, as `.npz` or `.safetensors` (no pickles, no binaries);
 - `submission.json`, which names the decoder, its authors and its training regime (below).
 
-The decoder runs in one pinned image, built from [`container/`](container/). The image holds Python 3.12 and hash-locked `stim`, `sinter`, `pymatching`, `ldpc`, `beliefmatching`, `numpy`, `scipy`, `networkx` and `numba`. Custom images, native builds and GPUs are out of scope for v0.1.
+The decoder runs in one pinned image, built from [`container/`](container/). The image holds Python 3.12 and hash-locked `stim`, `sinter`, `pymatching`, `ldpc`, `beliefmatching`, `numpy`, `scipy`, `networkx`, `numba` and `relay-bp`. Custom images, native builds and GPUs are out of scope for v0.1.
 
 **Training regime.** Every submission declares `general` (it works from the detector error model alone) or `instance_specific` (it was tuned or trained on these tasks). The two are labelled and ranked separately. v0.1 checks the declaration with a code review and a small smoke check on an unseen model, and makes no other claim about generalization.
 
@@ -113,7 +113,7 @@ All four are in [`baselines/baselines.py`](baselines/baselines.py):
 - **Serial BP+LSD-0 and serial BP+OSD-0** on every task: min-sum BP with scaling 0.625, priors from the detector error model, and an iteration count *pinned at freeze*.
 - **PyMatching and BeliefMatching** on the surface task.
 
-Before freeze, the freeze measurements check that no retuned baseline clears the 5% bar within the cap. That covers higher OSD or LSD order, more iterations and another scaling factor. Any that does becomes a pinned baseline, or the bar is revised.
+Before freeze, the freeze measurements check that no retuned baseline clears the 5% bar within the cap. That covers higher OSD or LSD order, more iterations and another scaling factor. Two known methods are checked as well: Relay-BP, through the pinned `relay-bp` wheel, and PanDEMonium, an ensemble of decoders on perturbed priors, ported into `baselines/baselines.py` from its authors' code. The check ([`freeze/sweep.py`](freeze/sweep.py)) decodes the main run's own shots, so each method is compared with the best pinned baseline on exactly the same shots. It reports each method's relative reduction with a 95% interval and its time ratio to serial BP+LSD-0, measured in the worker container on the pinned runner. Any method that clears the bar within the cap becomes a pinned baseline, or the bar is revised.
 
 ## Out of scope for v0.1
 

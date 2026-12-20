@@ -5,7 +5,9 @@ serial BP schedule: minimum-sum, scaling 0.625, priors from the detector
 error model, and an iteration count pinned when the suite is frozen.
 PyMatching and BeliefMatching are the surface-task baselines. `bp_post(...)`
 builds other settings (order, iterations, scaling, schedule) for the freeze
-check that no retuned baseline clears the significance bar. The decoders in
+check that no retuned baseline clears the significance bar. `relay(...)` and
+`pandemonium(...)` are known stronger methods for the same check: Relay-BP
+(the relay-bp wheel) and a perturbed-prior ensemble (PanDEMonium, ported). The decoders in
 ldpc.sinter_decoders (2.4.1) and beliefmatching (0.2.0) only implement
 decode_via_files, so the compiled path is written here.
 """
@@ -13,6 +15,7 @@ decode_via_files, so the compiled path is written here.
 import numpy as np
 import scipy.sparse as sp
 import sinter
+import relay_bp
 from beliefmatching import BeliefMatching
 from ldpc import BpDecoder, BpLsdDecoder, BpOsdDecoder
 
@@ -111,3 +114,119 @@ for _k in SWEEP_ITERS:
     globals()[f"bplsd_iter{_k}"] = bp_post("lsd", max_iter=_k)
     globals()[f"bposd_iter{_k}"] = bp_post("osd", max_iter=_k)
 del _k
+
+
+# Retuned BP+OSD and BP+LSD for the baseline-strength check (RULES.md, "Baselines"): combination-sweep
+# post-processing at higher orders, more iterations, and other min-sum scaling factors.
+for _k in (7, 10):
+    globals()[f"bposd_cs{_k}"] = bp_post("osd", order=_k)
+    globals()[f"bplsd_cs{_k}"] = bp_post("lsd", order=_k)
+bposd_cs7_iter100 = bp_post("osd", order=7, max_iter=100)
+bplsd_cs7_iter100 = bp_post("lsd", order=7, max_iter=100)
+for _s in (0.5, 0.75, 0.875, 1.0):
+    globals()[f"bplsd_s{int(_s * 1000):04d}"] = bp_post("lsd", ms_scaling_factor=_s)
+del _k, _s
+
+
+# ---------------------------------------------------------------- Relay-BP
+#
+# Relay-BP (Müller et al., arXiv:2506.01779) through the relay-bp wheel's Rust decoder. The default
+# settings are the ones PanDEMonium's [[72,12,6]] runs use (configs/bb72_ler there): memory strength
+# gamma0 0.35, 80 pre-iterations, then up to 300 relay legs of 60 iterations with memory strengths
+# drawn from [-0.199, 0.456], stopping after `stop_nconv` solutions.
+RELAY = dict(alpha=1.0, gamma0=0.35, pre_iter=80, num_sets=300, set_max_iter=60,
+             gamma_dist_interval=(-0.19860841075767474, 0.45604777171321076), stop_nconv=1, seed=0)
+
+
+class _RelayMember:
+    """One Relay-BP decoder: decode(syndrome) -> (correction, iterations)."""
+
+    def __init__(self, H, p, **kw):
+        self.dec = relay_bp.RelayDecoderF64(H, np.ascontiguousarray(p, dtype=np.float64), **{**RELAY, **kw})
+
+    def decode(self, s):
+        r = self.dec.decode_detailed(np.ascontiguousarray(s, dtype=np.uint8))
+        return np.asarray(r.decoding, dtype=np.uint8), int(r.iterations)
+
+
+class _LdpcMember:
+    """One ldpc decoder (BP+LSD or BP+OSD): decode(syndrome) -> (correction, iterations)."""
+
+    def __init__(self, H, p, post="lsd", order=0, **bp):
+        settings = {**BP, **bp}
+        if post == "osd":
+            self.dec = BpOsdDecoder(H, error_channel=list(p), **settings,
+                                    osd_method="osd_0" if order == 0 else "osd_cs", osd_order=order)
+        else:
+            self.dec = BpLsdDecoder(H, error_channel=list(p), **settings,
+                                    lsd_method="lsd_0" if order == 0 else "lsd_cs", lsd_order=order)
+        self.n = H.shape[1]
+
+    def decode(self, s):
+        if not s.any():  # ldpc skips BP here and leaves `iter` stale
+            return np.zeros(self.n, dtype=np.uint8), 1
+        return np.asarray(self.dec.decode(s), dtype=np.uint8), int(self.dec.iter)
+
+
+class _Single:
+    def __init__(self, member):
+        self.member = member
+
+    def decode(self, s):
+        return self.member.decode(s)[0]
+
+
+def relay(**kw):
+    """A Relay-BP sinter decoder; keyword arguments override RELAY."""
+    return _Baseline(lambda H, p: _Single(_RelayMember(H, p, **kw)))
+
+
+relay_nconv1 = relay(stop_nconv=1)
+relay_nconv5 = relay(stop_nconv=5)
+
+
+# ---------------------------------------------------------------- PanDEMonium
+#
+# Ported from PanDEMonium (DiBrita, Lindenbaum, Ludmir, Román-García, Lange and Patel, arXiv:2612.17800),
+# https://github.com/positivetechnologylab/PanDEMonium at commit ca464fa60f7914d00949b0aae3f889e534d0e3a6,
+# perturbation_bp/ensemble.py (PerturbationEnsemble, perturbation_directions), Apache License 2.0.
+# Adapted: members are this module's ldpc and Relay-BP decoders; only the default U(-1, 1) directions.
+#
+# `size` copies of a decoder each get the priors clip(p + delta * u_j), with directions u_j drawn once
+# from U(-1, 1) per mechanism by numpy's default_rng(seed). Every copy decodes the syndrome; the copy
+# whose correction reproduces the syndrome in the fewest iterations wins (ties to the lower index),
+# and when none does, the first copy's correction is used.
+
+
+class _Ensemble:
+    def __init__(self, H, p, make_member, size, delta, seed):
+        rng = np.random.default_rng(seed)
+        dirs = [rng.uniform(-1.0, 1.0, size=len(p)) for _ in range(size)]
+        self.H = H
+        self.members = [make_member(H, np.clip(p + delta * u, 1e-12, 1 - 1e-12)) for u in dirs]
+
+    def decode(self, s):
+        best, best_iters, first = None, None, None
+        for m in self.members:
+            corr, iters = m.decode(s)
+            if first is None:
+                first = corr
+            if np.array_equal((self.H @ corr.astype(np.int64)) % 2, s) and (best_iters is None or iters < best_iters):
+                best, best_iters = corr, iters
+        return first if best is None else best
+
+
+def pandemonium(member="relay", size=8, delta=1e-4, seed=1, **kw):
+    """A PanDEMonium ensemble of `size` Relay-BP (member="relay") or ldpc ("lsd", "osd") decoders."""
+    if member == "relay":
+        make = lambda H, p: _RelayMember(H, p, **kw)
+    else:
+        make = lambda H, p: _LdpcMember(H, p, post=member, **kw)
+    return _Baseline(lambda H, p: _Ensemble(H, p, make, size, delta, seed))
+
+
+# The settings of PanDEMonium's [[72,12,6]] runs: 8 members at delta = 1e-4.
+pdm_relay_nconv1 = pandemonium("relay", stop_nconv=1)
+pdm_relay_nconv5 = pandemonium("relay", stop_nconv=5)
+pdm_bplsd = pandemonium("lsd")
+pdm_bposd_cs7 = pandemonium("osd", order=7)
