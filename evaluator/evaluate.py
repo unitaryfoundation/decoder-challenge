@@ -302,12 +302,15 @@ def cmd_task(args):
     if isinstance(cap, dict):
         cap = cap[args.task]
     draft = args.draft_seed is not None or not s["frozen"]
-    out = pathlib.Path(args.out) / f"{args.task}.{args.stage}{'-rerun' if args.inputs_from else ''}"
+    if args.leader_is_only and not args.inputs_from:
+        raise SystemExit("--leader-is-only decodes the instance_specific leader on archived inputs: pass --inputs-from")
+    suffix = "-is" if args.leader_is_only else "-rerun" if args.inputs_from else ""
+    out = pathlib.Path(args.out) / f"{args.task}.{args.stage}{suffix}"
     arrays = out / "arrays"
     arrays.mkdir(parents=True, exist_ok=True)
     seeds, dets, obs, nobs = {}, {}, {}, {}
     if args.inputs_from:
-        # A DNF rerun: the same inputs, on a fresh runner.
+        # A DNF rerun, or the instance_specific leader's decode: the same inputs, on a fresh runner.
         prev = json.loads((pathlib.Path(args.inputs_from) / "result.json").read_text())
         for tid in tids:
             dets[tid] = np.load(pathlib.Path(args.inputs_from) / "arrays" / f"{tid}.dets.npy")
@@ -325,9 +328,17 @@ def cmd_task(args):
         np.save(arrays / f"{tid}.obs.npy", obs[tid])
     claimant = {"submission": args.submission, "decoder": args.decoder, "id": args.submission_id}
     leader = leader_for(args.task, args.regime)
+    # A general entry that becomes a significant record also replaces the instance_specific
+    # leader when it beats that leader too. When the two regimes have different leaders, the
+    # instance_specific one is decoded on the same shots in its own job (--leader-is-only), so
+    # no job decodes more than two entries. When they share one (at first, the best baseline),
+    # the leader's decode serves both.
+    leader_is = leader_for(args.task, "instance_specific") if args.regime == "general" else None
     rec = {"label": "draft" if draft else "official", "task": args.task, "stage": args.stage,
            "regime": args.regime, "shots_per_basis": shots, "cap_seconds": cap,
-           "rerun_of_dnf": bool(args.inputs_from), "claimant": claimant["id"], "leader": leader["id"],
+           "rerun_of_dnf": bool(args.inputs_from) and not args.leader_is_only,
+           "leader_is_only": bool(args.leader_is_only), "claimant": claimant["id"], "leader": leader["id"],
+           "leader_is": leader_is["id"] if leader_is else None,
            "arrays": {tid: {"dets_sha256": sha_array(dets[tid]), "obs_sha256": sha_array(obs[tid])} for tid in tids},
            "sampling": {tid: "compile_detector_sampler(seed=<sealed>).sample(%d, separate_observables=True, "
                              "bit_packed=True)" % shots for tid in tids},
@@ -335,7 +346,12 @@ def cmd_task(args):
     masks = {}
     with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as wd:
         run = Runner(args.image, wd)
-        roles = [("claimant", claimant)] + ([] if args.claimant_only else [("leader", leader)])
+        if args.leader_is_only:
+            if not leader_is or leader_is["id"] == leader["id"]:
+                raise SystemExit("--leader-is-only: the instance_specific leader is the claim's own leader")
+            roles = [("leader_is", leader_is)]
+        else:
+            roles = [("claimant", claimant)] + ([] if args.claimant_only else [("leader", leader)])
         for role, entry in roles:
             r = decode_entry(run, entry, tids, dets, cap)
             d = {"id": entry["id"], "dnf": r["preds"] is None, "error": r["error"],
@@ -364,6 +380,11 @@ def cmd_task(args):
     rec["environment"] = environment(args.image)
     rec["evaluator"] = evaluator_version()
     write(out, "result.json", rec)
+    if args.leader_is_only:
+        li = rec["decoders"]["leader_is"]
+        print(json.dumps({"task": args.task, "stage": args.stage, "leader_is_dnf": li["dnf"],
+                          "leader_is_failures": (li.get("pooled") or {}).get("failures")}))
+        return 0
     cl = rec["decoders"]["claimant"]
     print(json.dumps({"task": args.task, "stage": args.stage, "claimant_dnf": cl["dnf"],
                       "claimant_failures": (cl.get("pooled") or {}).get("failures"),
@@ -376,28 +397,50 @@ def cmd_task(args):
 
 
 def load_results(results, stage):
-    """{task: result}. A DNF rerun on the same inputs replaces the first try's claimant, and keeps its leader."""
-    first, reruns = {}, {}
+    """{task: result}. A DNF rerun on the same inputs replaces the first try's claimant and keeps its
+    leader; the instance_specific leader's own job (``-is``) adds that leader. Paired counts are
+    recomputed from the archived masks whenever either of these changed the record."""
+    first, reruns, extra = {}, {}, {}
     for p in sorted(pathlib.Path(results).glob(f"*.{stage}*/result.json")):
         r = json.loads(p.read_text())
-        (reruns if r["rerun_of_dnf"] else first)[r["task"]] = r
-    out = dict(first)
-    for task, r in reruns.items():
-        base = first.get(task)
-        if base is None:
-            continue
+        if r.get("leader_is_only"):
+            extra[r["task"]] = r
+        else:
+            (reruns if r["rerun_of_dnf"] else first)[r["task"]] = r
+    root = pathlib.Path(results)
+    out = {}
+    for task, base in first.items():
         merged = json.loads(json.dumps(base))
-        merged["decoders"]["claimant"] = r["decoders"]["claimant"]
-        merged["rerun_of_dnf"] = True
-        cl, ld = merged["decoders"]["claimant"], merged["decoders"].get("leader")
-        merged.pop("paired", None)
-        if not cl["dnf"] and ld and not ld["dnf"]:
-            root, n = pathlib.Path(results), r["shots_per_basis"]
-            ca = np.concatenate([_mask(root / f"{task}.{stage}-rerun", tid, "claimant", n) for tid in sorted(r["arrays"])])
-            la = np.concatenate([_mask(root / f"{task}.{stage}", tid, "leader", n) for tid in sorted(r["arrays"])])
-            merged["paired"] = {"wins": int((la & ~ca).sum()), "losses": int((ca & ~la).sum())}
+        claimant_dir = root / f"{task}.{stage}"
+        rerun, is_run = reruns.get(task), extra.get(task)
+        if rerun is None and is_run is None:
+            out[task] = merged
+            continue
+        if rerun is not None:
+            merged["decoders"]["claimant"] = rerun["decoders"]["claimant"]
+            merged["rerun_of_dnf"] = True
+            claimant_dir = root / f"{task}.{stage}-rerun"
+            merged.pop("paired", None)
+            merged["paired"] = _paired(claimant_dir, root / f"{task}.{stage}", merged, "leader")
+        if is_run is not None:
+            merged["decoders"]["leader_is"] = is_run["decoders"]["leader_is"]
+            merged["paired_is"] = _paired(claimant_dir, root / f"{task}.{stage}-is", merged, "leader_is")
+        for key in ("paired", "paired_is"):
+            if merged.get(key) is None:
+                merged.pop(key, None)
         out[task] = merged
     return out
+
+
+def _paired(claimant_dir, leader_dir, rec, role):
+    """(wins, losses) of the claimant against `role` from the archived masks; None if either is DNF."""
+    cl, ld = rec["decoders"]["claimant"], rec["decoders"].get(role)
+    if cl["dnf"] or not ld or ld["dnf"]:
+        return None
+    n, tids = rec["shots_per_basis"], sorted(rec["arrays"])
+    ca = np.concatenate([_mask(claimant_dir, tid, "claimant", n) for tid in tids])
+    la = np.concatenate([_mask(leader_dir, tid, role, n) for tid in tids])
+    return {"wins": int((la & ~ca).sum()), "losses": int((ca & ~la).sum())}
 
 
 def _mask(d, tid, role, shots):
@@ -405,12 +448,29 @@ def _mask(d, tid, role, shots):
     return np.unpackbits(packed, bitorder="little")[:shots].astype(bool)
 
 
-def stage_a(claim, results):
+def against(r, leader):
+    """The result `r` seen against one of its leaders: "leader" (the claim's own regime) or
+    "instance_specific" (for a general claim; the shared leader when both regimes have one)."""
+    if r is None or leader == "leader":
+        return r
+    if r.get("regime") != "general":
+        return None
+    if "leader_is" not in r["decoders"]:
+        same = r.get("leader_is") in (None, r.get("leader"))
+        return r if same else None
+    v = dict(r, decoders=dict(r["decoders"], leader=r["decoders"]["leader_is"]))
+    v.pop("paired", None)
+    if "paired_is" in r:
+        v["paired"] = r["paired_is"]
+    return v
+
+
+def stage_a(claim, results, leader="leader"):
     """Holm over the fixed family of ranked tasks, and the seed-A bar."""
     family = ranked_tasks()
     pvals, rows = {}, {}
     for task in family:
-        r = results.get(task)
+        r = against(results.get(task), leader)
         row = {"claimed": task in claim["tasks"]}
         if not row["claimed"] or r is None:
             pvals[task] = row["p"] = 1.0
@@ -418,7 +478,7 @@ def stage_a(claim, results):
             continue
         cl, ld = r["decoders"]["claimant"], r["decoders"].get("leader")
         row.update(claimant_dnf=cl["dnf"], leader_dnf=bool(ld and ld["dnf"]))
-        if cl["dnf"] or not ld or ld["dnf"]:
+        if cl["dnf"] or not ld or ld["dnf"] or "paired" not in r:
             pvals[task] = 1.0
         else:
             w, l_ = r["paired"]["wins"], r["paired"]["losses"]
@@ -435,14 +495,41 @@ def stage_a(claim, results):
     return rows
 
 
+def seed_b(ra, rb):
+    """The replication test and the pooled bar, for a task that passed seed A against the leader in `ra`."""
+    if ra is None or rb is None:
+        return {"significant_record": False, "reason": "seed B missing"}
+    cl, ld = rb["decoders"].get("claimant"), rb["decoders"].get("leader")
+    if not cl or cl["dnf"]:
+        return {"significant_record": False, "reason": "the claimant was DNF on seed B"}
+    if not ld or ld["dnf"]:
+        return {"significant_record": False, "reason": "the reigning record was DNF or missing on seed B",
+                "note": "rerun the claim on a fresh seed pair"}
+    if "paired" not in rb:
+        return {"significant_record": False, "reason": "seed B has no paired counts"}
+    pb = stats.mcnemar_one_sided(rb["paired"]["wins"], rb["paired"]["losses"])
+    fa, la = ra["decoders"]["claimant"]["pooled"]["failures"], ra["decoders"]["leader"]["pooled"]["failures"]
+    fb, lb = rb["decoders"]["claimant"]["pooled"]["failures"], rb["decoders"]["leader"]["pooled"]["failures"]
+    pooled_red = stats.relative_reduction(fa + fb, la + lb)
+    return {"p_seed_b": pb, "reduction_pooled": pooled_red,
+            "significant_record": bool(pb <= REPLICATION_ALPHA and pooled_red is not None and pooled_red >= BAR)}
+
+
 def cmd_adjudicate(args):
     claim = json.loads(pathlib.Path(args.claim).read_text())
     a = load_results(args.results, "A")
     rows = stage_a(claim, a)
     out = {"label": "draft" if any(r["label"] == "draft" for r in a.values()) else "official",
            "claim": claim, "family": ranked_tasks(), "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
+    general = claim.get("training_regime") == "general"
+    rows_is = stage_a(claim, a, leader="instance_specific") if general else {}
+    if general:
+        out["stage_a_instance_specific"] = rows_is
     if args.stage == "A":
         out["seed_b_tasks"] = [t for t, r in rows.items() if r["to_seed_b"]]
+        # Seed-B tasks on which the instance_specific leader, a different entry, needs its own decode.
+        out["seed_b_leader_is_tasks"] = [t for t in out["seed_b_tasks"] if rows_is.get(t, {}).get("to_seed_b")
+                                         and t in a and a[t].get("leader_is") not in (None, a[t].get("leader"))]
         write(args.out, "stage-a.json", out)
         print(json.dumps({"seed_b_tasks": out["seed_b_tasks"]}))
         return 0
@@ -453,16 +540,18 @@ def cmd_adjudicate(args):
         if row.get("leader_dnf"):
             v["note"] = "the reigning record was DNF on a claim seed: rerun the claim on a fresh seed pair"
         if row["to_seed_b"]:
-            rb = b.get(task)
-            if rb is None or rb["decoders"]["claimant"]["dnf"] or rb["decoders"]["leader"]["dnf"]:
-                v["reason"] = "seed B missing or DNF"
-            else:
-                pb = stats.mcnemar_one_sided(rb["paired"]["wins"], rb["paired"]["losses"])
-                fa, la = a[task]["decoders"]["claimant"]["pooled"]["failures"], a[task]["decoders"]["leader"]["pooled"]["failures"]
-                fb, lb = rb["decoders"]["claimant"]["pooled"]["failures"], rb["decoders"]["leader"]["pooled"]["failures"]
-                pooled_red = stats.relative_reduction(fa + fb, la + lb)
-                v.update(p_seed_b=pb, reduction_pooled=pooled_red,
-                         significant_record=bool(pb <= REPLICATION_ALPHA and pooled_red is not None and pooled_red >= BAR))
+            v.update(seed_b(a[task], b.get(task)))
+        if general and row["claimed"]:
+            # A general record also replaces the instance_specific leader if it passes the
+            # same rule against that leader, on the same seed-A and seed-B shots.
+            ri = rows_is[task]
+            vi = {"significant_record": False}
+            if ri.get("leader_dnf"):
+                vi["note"] = "the instance_specific leader was DNF on seed A"
+            if v["significant_record"] and ri["to_seed_b"]:
+                vi = seed_b(against(a[task], "instance_specific"), against(b.get(task), "instance_specific"))
+            v["replaces_instance_specific"] = vi["significant_record"]
+            v["against_instance_specific"] = vi
         verdicts[task] = v
     out["verdicts"] = verdicts
     tasks = {}
@@ -471,6 +560,8 @@ def cmd_adjudicate(args):
         entry = {"stage_a": {k: r[k] for k in ("shots_per_basis", "cap_seconds", "arrays", "all_zeros_failures", "sealed",
                                                "environment", "evaluator", "label")},
                  "claimant": cl, "leader": r["decoders"].get("leader")}
+        if r["decoders"].get("leader_is"):
+            entry["leader_is"] = r["decoders"]["leader_is"]
         if cl.get("pooled"):
             t = task_pair(task)[0]
             man = json.loads((TASKS / "MANIFEST.json").read_text())["tasks"][t["id"]]
@@ -479,8 +570,10 @@ def cmd_adjudicate(args):
             entry["derived"] = stats.derived(cl["pooled"]["failures"], cl["pooled"]["shots"], k, rounds)
         if task in b:
             entry["stage_b"] = {k: b[task][k] for k in ("arrays", "sealed", "environment")}
-            entry["stage_b"]["claimant"] = b[task]["decoders"]["claimant"]
-            entry["stage_b"]["leader"] = b[task]["decoders"]["leader"]
+            entry["stage_b"]["claimant"] = b[task]["decoders"].get("claimant")
+            entry["stage_b"]["leader"] = b[task]["decoders"].get("leader")
+            if b[task]["decoders"].get("leader_is"):
+                entry["stage_b"]["leader_is"] = b[task]["decoders"]["leader_is"]
         tasks[task] = entry
     out["tasks"] = tasks
     if args.checks:
@@ -528,6 +621,8 @@ def main(argv=None):
     p.add_argument("--draft-seed", type=int, help="a fixed seed instead of a fresh one; the result is draft")
     p.add_argument("--inputs-from", help="rerun on the archived inputs of an earlier result (DNF confirmation)")
     p.add_argument("--claimant-only", action="store_true", help="skip the leader (DNF reruns, preflight)")
+    p.add_argument("--leader-is-only", action="store_true",
+                   help="decode only the instance_specific leader, on --inputs-from (a general claim's own job)")
     p = sub.add_parser("adjudicate")
     p.add_argument("--claim", required=True, help="JSON naming the claimed tasks, fixed before the run")
     p.add_argument("--results", required=True)

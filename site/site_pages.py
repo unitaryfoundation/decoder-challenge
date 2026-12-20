@@ -10,7 +10,8 @@ submission declares is labelled as declared or self-reported.
 import html
 import json
 
-from site_data import CODE_TEXT, REGIMES, TRACKS, is_record, is_valid, leader, task_result, valid_rows
+from site_data import (CODE_TEXT, REGIMES, TRACKS, in_regime, is_record, is_valid, leader, replaces_instance_specific,
+                       task_result, valid_rows)
 from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, page_footer, \
     page_hero, safe_url
 
@@ -143,10 +144,14 @@ def leader_line(board, task, regime, rel=""):
     if not lead:
         return "<p class=leader>No reigning record.</p>"
     name = esc(lead["id"])
-    if lead["id"] in board["entries"]:
+    e = board["entries"].get(lead["id"])
+    if e:
         name = f"<a href='{entry_href(lead['id'], rel)}'>{name}</a>"
+    cross = bool(e and e["training_regime"] != regime)
     return (f"<p class=leader>Reigning record: <b>{name}</b>"
-            f"{' &middot; the best pinned baseline, provisional until freeze' if initial else ''}</p>")
+            f"{' &middot; the best pinned baseline, provisional until freeze' if initial else ''}"
+            f"{' &middot; a <code>general</code> record that also beat the instance-specific leader' if cross else ''}"
+            "</p>")
 
 
 def regime_tables(board, task, rel=""):
@@ -185,12 +190,14 @@ def home_page(board):
                 lead = esc((leader(board, name, regime)[0] or {}).get("id", "-"))
                 per_regime.append(f"<dt>Leader, {lab}</dt><dd>{lead}</dd>"
                                   f"<dt>Best LFR, {lab}</dt><dd>{rate(best_lfr(board, name, regime))}</dd>")
-                es = [e for e in board["entries"].values() if e["training_regime"] == regime]
-                n_valid[regime] = sum(1 for e in es if is_valid(e, name))
-                n_sig[regime] = sum(1 for e in es if is_record(e, name))
+                es = [e for e in board["entries"].values() if in_regime(e, name, regime)]
+                n_valid[regime] = {e["submission_id"] for e in es if is_valid(e, name)}
+                n_sig[regime] = {e["submission_id"] for e in es if is_record(e, name)}
 
             def split(n):
-                return f"{sum(n.values())} ({', '.join(f'{n[r]} {regime_label(r)}' for r in REGIMES)})"
+                # The total counts distinct entries: a general record that also holds the
+                # instance_specific record is listed under both regimes.
+                return f"{len(set().union(*n.values()))} ({', '.join(f'{len(n[r])} {regime_label(r)}' for r in REGIMES)})"
 
             b = t["bases"].get("Z", {})
             model = (f"{b['detectors']} det., {b['mechanisms']:,} mech." if isinstance(b.get("mechanisms"), int) else "-")
@@ -357,6 +364,13 @@ def result_facts(env, task, r):
         why = v.get("reason") or v.get("note")
         F.append(f"<dt>Verdict</dt><dd>{'significant record' if v.get('significant_record') else 'not a significant record'}"
                  + (f": {esc(why)}" if why else "") + "</dd>")
+    if "replaces_instance_specific" in v:
+        vi = v.get("against_instance_specific") or {}
+        why = vi.get("reason") or vi.get("note")
+        F.append("<dt>Instance-specific leader</dt><dd>"
+                 + ("replaced: the record also beat it" if v["replaces_instance_specific"] else "not replaced")
+                 + (f" (seeds A+B reduction {_pct(vi['reduction_pooled'])})" if vi.get("reduction_pooled") is not None else "")
+                 + (f": {esc(why)}" if why else "") + "</dd>")
     F.append("</dl>")
     return "".join(F)
 
@@ -378,7 +392,9 @@ def rules_page(board):
              "reigning record on the same shots rejects under Holm&ndash;Bonferroni at family-wise &alpha; = 0.01 "
              "over the four ranked tasks. The relative LFR reduction is at least 5% on seed A and on seeds A and B "
              "pooled, and the result replicates on seed B at one-sided &alpha; = 0.05. Each author has at most three "
-             "attempts per task and task version.</p>")
+             "attempts per task and task version. A <code>general</code> record also replaces the "
+             "<code>instance_specific</code> leader if it passes the same rule against that leader on the same "
+             "shots.</p>")
     P.append("<h2>Reported, never ranked</h2><p>Wall-clock and peak memory, measured by the evaluator; the "
              "compile and decode split, self-reported; the per-round failure rate and the memory quop proxy.</p>")
     P.append(_close())
@@ -399,10 +415,12 @@ def significant_records_page(board):
             v = e["envelope"]["verdicts"][t]
             cells.append([f"<a href='{entry_href(e['submission_id'])}'>{esc(e['submission_id'])}</a>",
                           f"<a href='{task_href(t)}'>{esc(t)}</a>", esc(regime_label(e['training_regime'])),
-                          _pct(v.get("reduction_pooled")), str(attempts_of(e, t))])
+                          _pct(v.get("reduction_pooled")), str(attempts_of(e, t)),
+                          "yes" if replaces_instance_specific(e, t) else "-"])
         P.append(board_table([("Entry", "Entry", ""), ("Task", "Task", ""), ("Regime", "Regime", ""),
                               ("Reduction, seeds A+B", "Reduction, seeds A+B", "num"),
-                              ("Attempts", "Attempts", "num")], cells))
+                              ("Attempts", "Attempts", "num"),
+                              ("Also instance-specific leader", "Also instance-specific leader", "")], cells))
     P.append(_close())
     return "\n".join(P)
 

@@ -66,3 +66,35 @@ def test_publish_records_the_attempt_and_moves_the_leader(tmp_path, board):
     ledger = json.loads((board / "attempts.json").read_text())["attempts"]
     assert ledger[-1]["significant_records"] == ["qldpc-memory.72-12-6"]
     assert (board / "results" / "my-decoder.json").exists()
+
+
+def test_publish_moves_both_leaders_when_a_general_record_also_beat_instance_specific(tmp_path, board):
+    plan = {"submission_id": "my-decoder", "decoder": "dec:decoder", "training_regime": "general",
+            "authors": ["@alice"], "baseline": False, "claims": ["qldpc-memory.72-12-6"]}
+    env = {"verdicts": {"qldpc-memory.72-12-6": {"significant_record": True, "replaces_instance_specific": True}}}
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    (tmp_path / "env.json").write_text(json.dumps(env))
+    official.main(["publish", "--envelope", str(tmp_path / "env.json"), "--plan", str(tmp_path / "plan.json"),
+                   "--run-url", "https://example.org/run"])
+    leaders = json.loads((board / "leaders.json").read_text())["leaders"]
+    assert leaders["qldpc-memory.72-12-6|general"]["id"] == "my-decoder"
+    assert leaders["qldpc-memory.72-12-6|instance_specific"]["id"] == "my-decoder"
+
+
+def test_leader_is_lists_only_general_claims_with_a_separate_instance_specific_leader(tmp_path, capsys):
+    res = tmp_path / "results"
+    for task, regime, leader_is in [("qldpc-memory.72-12-6", "general", "is-entry"),
+                                    ("qldpc-memory.56-6-7", "general", "baseline"),
+                                    ("qldpc-memory.48-4-7", "instance_specific", None)]:
+        for stage in ("A", "B"):
+            d = res / f"{task}.{stage}"
+            d.mkdir(parents=True)
+            (d / "result.json").write_text(json.dumps({"task": task, "regime": regime, "leader": "baseline",
+                                                       "leader_is": leader_is}))
+    official.main(["leader-is", "--results", str(res), "--stage", "A"])
+    assert json.loads(capsys.readouterr().out)["include"] == [{"task": "qldpc-memory.72-12-6"}]
+    official.main(["leader-is", "--results", str(res), "--stage", "B"])
+    assert json.loads(capsys.readouterr().out)["include"] == []  # no stage-a.json: nothing passed seed A
+    (res / "stage-a.json").write_text(json.dumps({"seed_b_leader_is_tasks": ["qldpc-memory.72-12-6"]}))
+    official.main(["leader-is", "--results", str(res), "--stage", "B"])
+    assert json.loads(capsys.readouterr().out)["include"] == [{"task": "qldpc-memory.72-12-6"}]

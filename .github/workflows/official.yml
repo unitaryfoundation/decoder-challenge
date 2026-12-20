@@ -9,6 +9,8 @@ name: official
 #   checks     the validity checks that need no fresh shots
 #   stage-a    one task per fresh runner: fresh seeds, claimant and reigning record on the same shots
 #   rerun-a    a DNF claimant, once more on the same inputs on a fresh runner
+#   is-a       for a general claim whose instance_specific leader is a different entry, that
+#              leader on the same inputs, in its own job (and is-b on seed B)
 #   decide-a   Holm over the four ranked tasks and the 5% bar: which tasks go on to seed B
 #   stage-b    the replication run, for those tasks only (and rerun-b for a DNF there)
 #   final      the significance rule and the hashed result envelope
@@ -151,6 +153,11 @@ jobs:
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
                 --regime "$reg" --task "$TASK" --stage "$stage" --inputs-from "results/$TASK.$stage" \
                 --claimant-only --out out ;;
+            is-a|is-b)
+              stage=${JOB#is-}; stage=$(echo "$stage" | tr a-z A-Z)
+              python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
+                --regime "$reg" --task "$TASK" --stage "$stage" --inputs-from "results/$TASK.$stage" \
+                --leader-is-only --out out ;;
             decide-a)
               python evaluator/evaluate.py adjudicate --claim "$plan" --results results --stage A --out out
               python -c "import json; t=json.load(open('out/stage-a.json'))['seed_b_tasks']; print('matrix=' + json.dumps({'include': [{'task': x} for x in t]}))" >> "$GITHUB_OUTPUT"
@@ -180,6 +187,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
+      leader_is: ${{ steps.m.outputs.leader_is }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -191,7 +199,9 @@ jobs:
           path: results
           merge-multiple: true
       - id: m
-        run: echo "matrix=$(python3 evaluator/official.py dnf --results results --stage A)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "matrix=$(python3 evaluator/official.py dnf --results results --stage A)" >> "$GITHUB_OUTPUT"
+          echo "leader_is=$(python3 evaluator/official.py leader-is --results results --stage A)" >> "$GITHUB_OUTPUT"
 
   rerun-a:
     needs: [prepare, dnf-a]
@@ -203,8 +213,19 @@ jobs:
       matrix: ${{ fromJSON(needs.dnf-a.outputs.matrix) }}
     steps: *evaluator
 
+  is-a:
+    needs: [prepare, dnf-a]
+    if: fromJSON(needs.dnf-a.outputs.leader_is).include[0] != null
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.dnf-a.outputs.leader_is) }}
+    steps: *evaluator
+
+  # A failed is-a job only means the instance_specific leader is not replaced (p = 1 there).
   decide-a:
-    needs: [prepare, stage-a, rerun-a]
+    needs: [prepare, stage-a, rerun-a, is-a]
     if: always() && needs.stage-a.result == 'success' && needs.rerun-a.result != 'failure'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -228,6 +249,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
+      leader_is: ${{ steps.m.outputs.leader_is }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -239,7 +261,9 @@ jobs:
           path: results
           merge-multiple: true
       - id: m
-        run: echo "matrix=$(python3 evaluator/official.py dnf --results results --stage B)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "matrix=$(python3 evaluator/official.py dnf --results results --stage B)" >> "$GITHUB_OUTPUT"
+          echo "leader_is=$(python3 evaluator/official.py leader-is --results results --stage B)" >> "$GITHUB_OUTPUT"
 
   rerun-b:
     needs: [prepare, dnf-b]
@@ -251,8 +275,18 @@ jobs:
       matrix: ${{ fromJSON(needs.dnf-b.outputs.matrix) }}
     steps: *evaluator
 
+  is-b:
+    needs: [prepare, dnf-b]
+    if: fromJSON(needs.dnf-b.outputs.leader_is).include[0] != null
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.dnf-b.outputs.leader_is) }}
+    steps: *evaluator
+
   final:
-    needs: [prepare, decide-a, stage-b, rerun-b]
+    needs: [prepare, decide-a, stage-b, rerun-b, is-b]
     if: always() && needs.decide-a.result == 'success' && needs.stage-b.result != 'failure' && needs.rerun-b.result != 'failure'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
