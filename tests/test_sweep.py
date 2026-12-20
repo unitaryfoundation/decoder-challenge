@@ -85,7 +85,9 @@ def test_the_tune_jobs_get_the_chunk_size_and_confirm_needs_the_screen_run(monke
     with pytest.raises(SystemExit, match="no confirm.screen_run"):
         plan.plan("confirm")
     params["confirm"]["screen_run"] = 1
-    assert plan.plan("confirm")
+    jobs = plan.plan("confirm")
+    # The surface task's 100 held-out chunks per basis run 20 to a job, whatever the variant.
+    assert [j["chunks"] for j in jobs if j["basis"] == "X"] == ["20:20", "40:20", "60:20", "80:20", "100:20"]
 
 
 def test_variants_the_timing_puts_over_the_cap_are_not_screened():

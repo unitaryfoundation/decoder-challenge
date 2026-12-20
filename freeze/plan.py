@@ -77,7 +77,9 @@ def plan(phase):
         for n, variants in p["variants"].items():
             start, count = (int(x) for x in p["chunks"][n].split(":"))
             for v in variants:
-                per = p["chunks_per_shard"]["slow" if v in p["chunks_per_shard"]["slow_variants"] else "default"]
+                # A task may set its own shard size for every variant: surface chunks are short.
+                cps = p["chunks_per_shard"]
+                per = cps.get("by_task", {}).get(n) or cps["slow" if v in cps["slow_variants"] else "default"]
                 jobs += [{"task": n, "basis": b, "variant": v, "chunks": f"{s}:{min(per, start + count - s)}"}
                          for b in ("X", "Z") for s in range(start, start + count, per)]
         return jobs

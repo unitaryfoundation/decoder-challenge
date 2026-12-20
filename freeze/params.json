@@ -155,7 +155,7 @@
    "qldpc-memory.72-12-6": "10:32",
    "qldpc-memory.56-6-7": "10:61",
    "qldpc-memory.48-4-7": "10:50",
-   "surface-memory.49-1-7": "20:40"
+   "surface-memory.49-1-7": "20:100"
   },
   "chunks_per_shard": {
    "default": 8,
@@ -167,7 +167,10 @@
     "bposd_cs7_iter100",
     "bplsd_cs7_iter100",
     "pdm_relay_surface_nconv5"
-   ]
+   ],
+   "by_task": {
+    "surface-memory.49-1-7": 20
+   }
   }
  }
 }
