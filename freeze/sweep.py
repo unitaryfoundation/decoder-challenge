@@ -27,10 +27,11 @@ three stages, so that what picks a variant never also measures it:
   against the best pinned baseline the screen chose. Only this stage decides.
 - tune: Relay-BP's grid (baselines.RELAY_GRID) decodes fresh shots of a seed
   range of its own (common.SEED_RANGES["tune"]), with serial BP+LSD-0 as the
-  reference. Each task picks the setting with the fewest failures among those
-  no slower than TUNE_RATIO_LIMIT times the reference in this process; the pick
-  then goes through the container timing and the confirm stage like any
-  variant.
+  reference in every job. Each task picks the setting with the fewest failures
+  among those no slower than TUNE_RATIO_LIMIT times the reference in this
+  process, and only among settings with every planned chunk of both bases, on
+  shots every group sampled alike. The pick then goes through the container
+  timing and the confirm stage like any variant.
 
 derive reports, per variant, its pooled failures, the paired wins and losses
 against the best pinned baseline, and the relative reduction 1 - f_variant /
@@ -55,7 +56,11 @@ timing receipt puts it within the cap and the interval's lower end is above
 5% ("pin if timed" when only the timing is missing), and its held-out count
 is the one published.
 A variant run on fewer chunks than planned (a lost job) is reported on the
-chunks it has, with the missing ones listed.
+chunks it has, with the missing ones listed; one with none is reported as "no
+results". At the confirm stage a variant with missing chunks is "incomplete",
+never "pin". A variant the timing run already puts over the cap on a track
+(params.json ``sweep.over_cap_by_timing``) is not decoded at the screen, and is
+reported as "over cap".
 """
 
 import argparse
@@ -189,7 +194,7 @@ def cmd_run(args):
 def _tune_one(job):
     """One grid setting (or the reference) on one chunk of the tune seed range; the chunk is sampled
     from its own seed, so every setting of every job decodes the same shots."""
-    tid, idx, shots, name, outdir = job
+    tid, idx, shots, name, group, outdir = job
     import baselines as B
     circuit = stim.Circuit.from_file(str(common.TASKS / f"{tid}.stim"))
     dem = stim.DetectorErrorModel.from_file(str(common.TASKS / f"{tid}.dem"))
@@ -201,7 +206,9 @@ def _tune_one(job):
     seconds = time.perf_counter() - t0
     fail = np.any(pred != obs, axis=1)
     packed = np.packbits(fail, bitorder="little")
-    d = pathlib.Path(outdir) / "tune" / tid
+    # Each group's job writes under its own directory: every job decodes the reference, and jobs on
+    # different CPUs may not sample the same shots.
+    d = pathlib.Path(outdir) / "tune" / tid / group
     d.mkdir(parents=True, exist_ok=True)
     np.save(d / f"fail-{name}-{idx:05d}.npy", packed)
     return idx, seed, shots, common.sha_array(dets), name, {
@@ -218,7 +225,7 @@ def cmd_tune(args):
     # The reference decodes in every job, so each setting's time ratio comes from the CPU it ran on.
     names = [REFERENCE] + group
     start, count = (int(x) for x in args.chunks.split(":"))
-    jobs = [(t["id"], i, args.chunk, n, args.out) for i in range(start, start + count) for n in names]
+    jobs = [(t["id"], i, args.chunk, n, args.group, args.out) for i in range(start, start + count) for n in names]
     with mp.Pool(args.workers) as pool:
         done = pool.map(_tune_one, jobs)
     chunks = {}
@@ -307,7 +314,7 @@ def time_ratios(timing):
     return {t: {n: statistics.median(v) for n, v in d.items()} for t, d in ratios.items()}
 
 
-def verdict(r, ratio, stage):
+def verdict(r, ratio, stage, complete=True):
     """One word for a variant on a task (see the module docstring). The statistics and the cap are
     judged apart: an untimed variant gets its statistical verdict with "(untimed)" after it, and can
     go on to the confirm stage, but is never pinned until a timing receipt puts it within the cap."""
@@ -317,12 +324,13 @@ def verdict(r, ratio, stage):
     if r["reduction"] is None:
         word = "can't tell"
     elif stage == "confirm":
-        word = "pin" if lo > BAR and ratio is not None else "not confirmed" if lo <= BAR else "pin if timed"
+        word = "not confirmed" if lo <= BAR else "incomplete" if not complete else "pin" if ratio is not None \
+            else "pin if timed"
     elif hi < BAR:
         word = "ruled out"
     else:
         word = "clears" if r["reduction"] >= BAR else "can't tell"
-    return word if ratio is not None or word == "pin if timed" else f"{word} (untimed)"
+    return word if ratio is not None or word in ("pin if timed", "incomplete") else f"{word} (untimed)"
 
 
 def planned_chunks(task, stage):
@@ -347,8 +355,12 @@ def cmd_derive(args):
              "| Task | Variant | vs | Failures | Reduction | 95% interval | Time ratio | Verdict | Missing chunks |",
              "| --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- |"]
     pct = lambda x: "-" if x is None else f"{100 * x:.1f}%"  # noqa: E731
-    for task, per in sorted(m.items()):
-        tids = sorted({t for v in per.values() for t in v})
+    tracks = {n: common.task_pair(n)[0]["track"] for n in common.ranked_task_names()}
+    planned_variants = ({n: PARAMS["sweep"]["variants"].get(tracks[n], []) for n in tracks} if args.stage == "screen"
+                        else PARAMS["confirm"]["variants"])
+    for task in sorted(set(m) | {n for n, vs in planned_variants.items() if vs}):
+        per = m.get(task, {})
+        tids = sorted(t["id"] for t in common.task_pair(task))
         src = {t: source_chunks(args.source, task, t) for t in tids}
         plan = planned_chunks(task, args.stage)
         pinned = sorted(next(iter(src[tids[0]].values()))["decoders"])
@@ -369,8 +381,8 @@ def cmd_derive(args):
         if args.stage == "screen":
             entry["pinned"] = {n: sum(int(base_mask(n, t, [i for i in plan if i in src[t]]).sum()) for t in tids)
                                for n in pinned}
-        for v in sorted(per):
-            by_tid = per[v]
+        for v in sorted(set(per) | set(planned_variants.get(task, []))):
+            by_tid = per.get(v, {})
             got = {t: [c for c in by_tid.get(t, []) if c["chunk"] in src[t]] for t in tids}
             for t in tids:
                 for c in got[t]:
@@ -378,6 +390,8 @@ def cmd_derive(args):
                         raise SystemExit(f"{t} chunk {c['chunk']}: the {args.stage} decoded other shots than the main run")
             missing = {t: sorted(set(plan) - {c["chunk"] for c in got[t]}) for t in tids}
             if not any(got.values()):
+                entry["variants"][v] = {"shots": 0, "verdict": "no results", "missing_chunks": missing}
+                lines.append(f"| {task} | {v} | {best} | - | - | - | - | no results | every chunk |")
                 continue
             fail = np.concatenate([load_mask(pathlib.Path(args.out) / args.stage, v, t, c, c["mask_sha256"])
                                    for t in tids for c in got[t]])
@@ -385,7 +399,7 @@ def cmd_derive(args):
             r = paired_reduction(fail, base)
             ratio = ratios.get(task, {}).get(v)
             r.update(shots=int(len(fail)), time_ratio=ratio, within_cap=None if ratio is None else ratio <= CAP_MULTIPLIER,
-                     verdict=verdict(r, ratio, args.stage), missing_chunks={t: ids for t, ids in missing.items() if ids})
+                     verdict=verdict(r, ratio, args.stage, complete=not any(missing.values())), missing_chunks={t: ids for t, ids in missing.items() if ids})
             entry["variants"][v] = r
             if args.stage == "screen" and r["verdict"].split(" (")[0] in ("clears", "can't tell"):
                 summary["to_confirm"].setdefault(task, []).append(v)
@@ -394,6 +408,13 @@ def cmd_derive(args):
             lines.append(f"| {task} | {v} | {best} | {r['failures']:,} / {r['shots']:,} "
                          f"| {pct(r['reduction'])} | {pct(ci[0])} – {pct(ci[1])} "
                          f"| {'-' if ratio is None else f'{ratio:.2f}×'} | {r['verdict']} | {miss or '-'} |")
+        if args.stage == "screen":
+            # Variants the timing run already puts over the cap on this track: not decoded at all.
+            for v, why in sorted(PARAMS["sweep"].get("over_cap_by_timing", {}).get(tracks[task], {}).items()):
+                ratio = ratios.get(task, {}).get(v)
+                entry["variants"][v] = {"verdict": "over cap", "not_run": why, "time_ratio": ratio}
+                lines.append(f"| {task} | {v} | {best} | not run | - | - "
+                             f"| {'-' if ratio is None else f'{ratio:.2f}×'} | over cap | - |")
         summary["tasks"][task] = entry
     lines += ["", "Verdicts: *ruled out*, the interval's upper end is below 5%; *clears*, the point estimate is 5% or "
               "more; *can't tell*, neither; *pin*, at the confirm stage the lower end is above 5%; *over cap*, the time "
@@ -407,38 +428,65 @@ def cmd_derive(args):
 
 
 def derive_tune(args):
-    """Per task: each grid setting's pooled failures and in-process time ratio, and the pick."""
+    """Per task: each grid setting's pooled failures and in-process time ratio, and the pick.
+
+    Only settings with every planned chunk of both bases can be picked, all on the same shots: a chunk
+    whose groups sampled different detection events (jobs on different CPUs) is left out for every
+    setting and listed. Missing settings and chunks are reported, never silently pooled."""
+    import baselines as B
+    p = PARAMS["tune"]
     summary = {"label": "draft", "stage": "tune", "ratio_limit": TUNE_RATIO_LIMIT, "tasks": {}}
     lines = ["## Relay-BP tuning (draft, fresh shots of the tune seed range)", "",
-             "| Task | Pick | Failures | Reference failures | Ratio (in process) | Settings tried |",
-             "| --- | --- | ---: | ---: | ---: | ---: |"]
+             "| Task | Pick | Failures | Reference failures | Ratio (in process) | Complete settings | Left out |",
+             "| --- | --- | ---: | ---: | ---: | ---: | --- |"]
     by_task = {}
-    for p in sorted((pathlib.Path(args.out) / "shards").glob("tune-*.json")):
-        r = json.loads(p.read_text())
+    for f in sorted((pathlib.Path(args.out) / "shards").glob("tune-*.json")):
+        r = json.loads(f.read_text())
         by_task.setdefault(r["task"], []).append(r)
-    for task, recs in sorted(by_task.items()):
-        fails, secs, shots, seen = {}, {}, 0, set()
-        for r in recs:
+    for task in sorted(p["chunks"]):
+        tids = [t["id"] for t in common.task_pair(task)]
+        planned = {(t, i) for t in tids for i in range(p["chunks"][task])}
+        settings = sorted(n for n in B.RELAY_GRID if any(n.startswith(x) for x in p["groups"].values()))
+        got, ref, dets = {}, {}, {}  # setting -> {(tid, chunk): receipt}; the reference; dets SHA-256 per group
+        for r in by_task.get(task, []):
             for c in r["chunks"]:
-                ref = c["decoders"][REFERENCE]["seconds"]
-                first = (r["task_id"], c["chunk"]) not in seen  # the reference decodes each chunk in every group
-                seen.add((r["task_id"], c["chunk"]))
-                shots += c["shots"] if first else 0
+                key = (r["task_id"], c["chunk"])
+                dets.setdefault(key, {})[r["group"]] = c["dets_sha256"]
                 for name, d in c["decoders"].items():
-                    if name == REFERENCE and not first:
-                        continue
-                    load_mask(pathlib.Path(args.out) / "tune", name, r["task_id"], c, d["mask_sha256"])
-                    fails[name] = fails.get(name, 0) + d["failures"]
-                    secs.setdefault(name, []).append(d["seconds"] / ref)
-        ratio = {n: statistics.median(v) for n, v in secs.items()}
-        eligible = [n for n in fails if n != REFERENCE and ratio[n] <= TUNE_RATIO_LIMIT]
-        pick = min(eligible, key=lambda n: (fails[n], ratio[n])) if eligible else None
-        summary["tasks"][task] = {"shots": shots, "pick": pick, "failures": fails, "ratio_in_process": ratio}
-        lines.append(f"| {task} | {pick or '-'} | {fails.get(pick, 0):,} | {fails[REFERENCE]:,} "
-                     f"| {ratio.get(pick, 0):.2f}× | {len(fails) - 1} |")
-    lines += ["", "Each pick still needs the container timing and the confirm stage before it can be pinned."]
+                    load_mask(pathlib.Path(args.out) / "tune", name, f"{r['task_id']}/{r['group']}", c, d["mask_sha256"])
+                ref_s = c["decoders"][REFERENCE]["seconds"]
+                ref.setdefault(key, c["decoders"][REFERENCE]["failures"])
+                for name, d in c["decoders"].items():
+                    if name != REFERENCE:
+                        got.setdefault(name, {})[key] = dict(d, ratio=d["seconds"] / ref_s)
+        mixed = sorted(k for k, g in dets.items() if len(set(g.values())) > 1)
+        usable = planned - set(mixed)
+        complete = [n for n in settings if usable <= set(got.get(n, {}))]
+        fails = {n: sum(got[n][k]["failures"] for k in usable) for n in complete}
+        ratio = {n: statistics.median(got[n][k]["ratio"] for k in usable) for n in complete} if usable else {}
+        eligible = [n for n in complete if ratio.get(n, float("inf")) <= TUNE_RATIO_LIMIT]
+        pick = min(eligible, key=lambda n: (fails[n], ratio[n])) if eligible and usable else None
+        missing = {n: sorted(f"{t}:{i}" for t, i in usable - set(got.get(n, {}))) for n in settings if n not in complete}
+        summary["tasks"][task] = {
+            "shots": sum(c for t, i in usable for c in [chunk_shots(by_task.get(task, []), t, i)]),
+            "pick": pick, "failures": {REFERENCE: sum(ref.get(k, 0) for k in usable), **fails},
+            "ratio_in_process": ratio, "incomplete_settings": missing,
+            "chunks_with_different_shots_across_groups": [f"{t}:{i}" for t, i in mixed]}
+        left = ([f"{len(missing)} incomplete setting(s)"] if missing else []) + \
+               ([f"{len(mixed)} chunk(s) sampled differently across groups"] if mixed else [])
+        lines.append(f"| {task} | {pick or '-'} | {f'{fails[pick]:,}' if pick else '-'} "
+                     f"| {summary['tasks'][task]['failures'][REFERENCE]:,} "
+                     f"| {f'{ratio[pick]:.2f}×' if pick else '-'} | {len(complete)} of {len(settings)} "
+                     f"| {'; '.join(left) or '-'} |")
+    lines += ["", "Each pick still needs the container timing and the confirm stage before it can be pinned. "
+              "A setting missing any planned chunk is not picked; rerun its group to include it."]
     (pathlib.Path(args.out) / "tune-summary.json").write_text(json.dumps(summary, indent=1) + "\n")
     emit("\n".join(lines) + "\n")
+
+
+def chunk_shots(recs, tid, idx):
+    """The shots of chunk `idx` of `tid` in the tune receipts (the same in every group)."""
+    return next(c["shots"] for r in recs if r["task_id"] == tid for c in r["chunks"] if c["chunk"] == idx)
 
 
 def emit(text):

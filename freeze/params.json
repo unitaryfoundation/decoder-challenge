@@ -97,8 +97,7 @@
     "relay_nconv5",
     "pdm_relay_nconv1",
     "pdm_relay_nconv5",
-    "pdm_bplsd",
-    "pdm_bposd_cs7"
+    "pdm_bplsd"
    ],
    "surface-memory": [
     "bposd_cs7",
@@ -111,6 +110,11 @@
     "pdm_bplsd"
    ]
   },
+  "over_cap_by_timing": {
+   "qldpc-memory": {
+    "pdm_bposd_cs7": "12 to 13 times serial BP+LSD-0 in timing run 50655119400 on every qLDPC task, and about 10 s per shot, so one 2,000-shot chunk would outlast the step limit"
+   }
+  },
   "chunks": {
    "qldpc-memory.72-12-6": 10,
    "qldpc-memory.56-6-7": 10,
@@ -121,10 +125,11 @@
    "bplsd_iter100": 5,
    "bposd_cs7_iter100": 5,
    "bplsd_cs7_iter100": 5,
-   "pdm_relay_nconv1": 5,
-   "pdm_relay_nconv5": 5,
+   "pdm_relay_nconv1": 4,
+   "pdm_relay_nconv5": 4,
    "pdm_bplsd": 2,
-   "pdm_bposd_cs7": 2
+   "pdm_relay_surface_nconv1": 4,
+   "pdm_relay_surface_nconv5": 4
   }
  },
  "tune": {
@@ -157,11 +162,11 @@
    "slow": 2,
    "slow_variants": [
     "pdm_bplsd",
-    "pdm_bposd_cs7",
     "pdm_relay_nconv5",
     "bplsd_iter100",
     "bposd_cs7_iter100",
-    "bplsd_cs7_iter100"
+    "bplsd_cs7_iter100",
+    "pdm_relay_surface_nconv5"
    ]
   }
  }

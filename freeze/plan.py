@@ -64,13 +64,15 @@ def plan(phase):
         p = PARAMS["tune"]
         return [{"task": n, "basis": b, "group": g,
                  "names": ",".join(sorted(x for x in relay_grid_names() if x.startswith(prefix))),
-                 "chunks": f"0:{p['chunks'][n]}"}
+                 "chunks": f"0:{p['chunks'][n]}", "chunk": p["chunk"]}
                 for n in names for b in ("X", "Z") for g, prefix in p["groups"].items()]
     if phase == "confirm":
         # The screen's survivors and the tuned Relay-BP, on the held-out main-run chunks.
         p = PARAMS["confirm"]
         if not p["variants"]:
             raise SystemExit("params.json lists no confirm.variants yet: fill them from the screen and tune summaries")
+        if not p.get("screen_run"):
+            raise SystemExit("params.json has no confirm.screen_run: the confirm stage needs the screen's summary")
         jobs = []
         for n, variants in p["variants"].items():
             start, count = (int(x) for x in p["chunks"][n].split(":"))

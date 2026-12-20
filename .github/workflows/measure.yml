@@ -48,6 +48,7 @@ jobs:
       stage: ${{ steps.p.outputs.stage }}
       source_run: ${{ steps.p.outputs.source_run }}
       timing_run: ${{ steps.p.outputs.timing_run }}
+      timing_run_2: ${{ steps.p.outputs.timing_run_2 }}
       screen_run: ${{ steps.p.outputs.screen_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,7 +72,10 @@ jobs:
           print("reads_runs=" + str(reads).lower())
           print("stage=" + {"sweep": "screen", "confirm": "confirm"}.get(phase, ""))
           print("source_run=" + str(s.get("source_run") or ""))
+          # The confirm stage reads its own timing run (the tuned picks and the surface settings) and the
+          # screen's, so a survivor timed only in the screen's run keeps its time ratio.
           print("timing_run=" + str((c if phase == "confirm" else s).get("timing_run") or ""))
+          print("timing_run_2=" + (str(s.get("timing_run") or "") if phase == "confirm" else ""))
           print("screen_run=" + str(c.get("screen_run") or ""))' "$phase" >> "$GITHUB_OUTPUT"
 
   run:
@@ -135,7 +139,8 @@ jobs:
           GROUP: ${{ matrix.group }}
           NAMES: ${{ matrix.names }}
           CHUNKS: ${{ matrix.chunks }}
-        run: python freeze/sweep.py tune --task "$TASK" --basis "$BASIS" --group "$GROUP" --names "$NAMES" --chunks "$CHUNKS" --out out
+          CHUNK: ${{ matrix.chunk }}
+        run: python freeze/sweep.py tune --task "$TASK" --basis "$BASIS" --group "$GROUP" --names "$NAMES" --chunks "$CHUNKS" --chunk "$CHUNK" --out out
       - &artifact_name
         name: artifact name
         if: ${{ !cancelled() }}
@@ -269,7 +274,16 @@ jobs:
           run-id: ${{ needs.plan.outputs.timing_run }}
           github-token: ${{ github.token }}
           pattern: shard-*
-          path: timing
+          path: timing/1
+          merge-multiple: true
+      - name: the screen's timing run's receipts (confirm stage)
+        if: needs.plan.outputs.timing_run_2 != '' && needs.plan.outputs.timing_run_2 != needs.plan.outputs.timing_run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          run-id: ${{ needs.plan.outputs.timing_run_2 }}
+          github-token: ${{ github.token }}
+          pattern: shard-*
+          path: timing/2
           merge-multiple: true
       - name: the screen's summary
         if: needs.plan.outputs.stage == 'confirm'

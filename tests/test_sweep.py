@@ -65,6 +65,36 @@ def test_the_main_run_parameters_are_on_this_branch():
     assert set(plan.PARAMS["sweep"]["source_receipts"]) == set(plan.PARAMS["main"]["chunks"])
 
 
+def test_a_members_seed_never_replaces_the_ensembles(monkeypatch):
+    seen = []
+    monkeypatch.setattr(B, "_Ensemble", lambda H, p, make, size, delta, seed: seen.append((delta, seed)))
+    monkeypatch.setattr(B, "_RelayMember", lambda H, p, **kw: seen.append(kw.get("seed")))
+    for name in ("pdm_relay_nconv1", "pdm_relay_surface_nconv1", "pdm_relay_surface_nconv5"):
+        getattr(B, name).make(None, None)
+    assert seen == [(1e-4, 1), (1e-3, 1), (1e-3, 1)]
+    assert "seed" in B.RELAY_SURFACE  # the member's own seed is still there, and still reaches the member
+    B.pandemonium("relay", **B.RELAY_SURFACE).make(None, None)
+    assert seen[-1] == (1e-4, 1)
+
+
+def test_the_tune_jobs_get_the_chunk_size_and_confirm_needs_the_screen_run(monkeypatch):
+    assert {j["chunk"] for j in plan.plan("tune")} == {plan.PARAMS["tune"]["chunk"]}
+    params = json.loads(json.dumps(plan.PARAMS))
+    params["confirm"]["variants"] = {TASK: ["relay_surface_nconv1"]}
+    monkeypatch.setattr(plan, "PARAMS", params)
+    with pytest.raises(SystemExit, match="no confirm.screen_run"):
+        plan.plan("confirm")
+    params["confirm"]["screen_run"] = 1
+    assert plan.plan("confirm")
+
+
+def test_variants_the_timing_puts_over_the_cap_are_not_screened():
+    over = plan.PARAMS["sweep"]["over_cap_by_timing"]
+    for track, names in over.items():
+        assert not set(names) & set(plan.PARAMS["sweep"]["variants"][track])
+    assert "pdm_bposd_cs7" in over["qldpc-memory"]
+
+
 def test_the_surface_task_gets_upstreams_surface_settings():
     assert B.RELAY_SURFACE["gamma0"] == 0.65 and B.RELAY_SURFACE["gamma_dist_interval"][1] == pytest.approx(0.7154, 1e-3)
     surface = plan.PARAMS["sweep"]["variants"]["surface-memory"]
@@ -105,6 +135,14 @@ def test_identical_decoders_have_zero_reduction():
 ])
 def test_verdicts_separate_ruled_out_from_cannot_tell(red, ci, ratio, stage, want):
     assert sweep.verdict({"reduction": red, "reduction_ci95": ci}, ratio, stage) == want
+
+
+def test_a_confirm_with_missing_chunks_is_never_pinned():
+    r = {"reduction": 0.20, "reduction_ci95": [0.10, 0.30]}
+    assert sweep.verdict(r, 0.6, "confirm", complete=False) == "incomplete"
+    assert sweep.verdict(r, None, "confirm", complete=False) == "incomplete"
+    assert sweep.verdict({"reduction": 0.0, "reduction_ci95": [-0.1, 0.04]}, 0.6, "confirm", complete=False) \
+        == "not confirmed"
 
 
 def test_time_ratios_are_per_repeat_then_median(tmp_path):
@@ -166,7 +204,13 @@ def pinned(mini, monkeypatch):
     params["sweep"]["source_receipts"][TASK] = hashlib.sha256(receipt.read_bytes()).hexdigest()
     params["sweep"]["chunks"][TASK] = 2
     params["confirm"]["chunks"][TASK] = "2:1"
+    params["sweep"]["variants"] = {"surface-memory": ["relay_surface_nconv1", "bplsd_cs7"]}
+    params["sweep"]["over_cap_by_timing"] = {}
+    params["confirm"]["variants"] = {TASK: ["relay_surface_nconv1"]}
+    params["tune"]["chunks"] = {TASK: 2}
+    params["tune"]["groups"] = {"n1": "relay_n1_", "n5": "relay_n5_"}
     monkeypatch.setattr(sweep, "PARAMS", params)
+    monkeypatch.setattr(sweep.common, "ranked_task_names", lambda: [TASK])
     return mini
 
 
@@ -225,6 +269,12 @@ def test_a_lost_job_is_reported_not_fatal(pinned, tmp_path):
     v = json.loads((out / "screen-summary.json").read_text())["tasks"][TASK]["variants"]
     assert v["bplsd_cs7"]["shots"] == 80 and v["bplsd_cs7"]["missing_chunks"] == {f"{TASK}-z-p0.002": [0, 1]}
     assert v["relay_surface_nconv1"]["shots"] == 160
+    for f in (out / "shards").glob(f"screen-{TASK}-*-bplsd_cs7-*.json"):
+        f.unlink()  # every job of a planned variant lost: it still gets a row
+    sweep.main(["derive", "--stage", "screen", "--out", str(out), "--source", str(pinned)])
+    v = json.loads((out / "screen-summary.json").read_text())["tasks"][TASK]["variants"]
+    assert v["bplsd_cs7"]["verdict"] == "no results"
+    assert v["bplsd_cs7"]["missing_chunks"] == {f"{TASK}-x-p0.002": [0, 1], f"{TASK}-z-p0.002": [0, 1]}
 
 
 @needs_suite
@@ -258,16 +308,49 @@ def test_a_tampered_main_run_array_is_refused_before_decoding(pinned, tmp_path):
         np.save(victim, keep)
 
 
-@needs_suite
-def test_tune_picks_per_task_from_groups_that_each_carry_the_reference(tmp_path):
-    out = tmp_path / "out"
-    groups = {"n1": "relay_n1_g035_sf,relay_n1_g065_sf", "n5": "relay_n5_g065_sf"}
+def tune(out, groups={"n1": "relay_n1_g035_sf,relay_n1_g065_sf", "n5": "relay_n5_g065_sf"}):
     for b in ("X", "Z"):
         for g, names in groups.items():
             sweep.main(["tune", "--task", TASK, "--basis", b, "--group", g, "--names", names, "--chunks", "0:2",
                         "--chunk", "40", "--out", str(out), "--workers", "2"])
+
+
+def derive_tune(out):
     sweep.main(["derive", "--stage", "tune", "--out", str(out)])
-    s = json.loads((out / "tune-summary.json").read_text())["tasks"][TASK]
+    return json.loads((out / "tune-summary.json").read_text())["tasks"][TASK]
+
+
+@needs_suite
+def test_tune_picks_per_task_from_groups_that_each_carry_the_reference(pinned, tmp_path):
+    out = tmp_path / "out"
+    tune(out)
+    # Each group's reference mask has its own path, so the groups never overwrite each other's.
+    assert len(list((out / "tune").rglob("fail-bplsd-*.npy"))) == 2 * 2 * 2
+    s = derive_tune(out)
     assert s["shots"] == 160  # the reference decodes each chunk in both groups but is counted once
     assert set(s["failures"]) == {"bplsd", "relay_n1_g035_sf", "relay_n1_g065_sf", "relay_n5_g065_sf"}
     assert s["pick"] in s["failures"] and s["pick"] != "bplsd"
+    # The grid settings no job ran are reported, not silently dropped.
+    assert "relay_n1_g010_bb" in s["incomplete_settings"] and len(s["incomplete_settings"]) == 9
+
+
+@needs_suite
+def test_a_lost_tune_job_takes_its_settings_out_of_the_pick(pinned, tmp_path):
+    out = tmp_path / "out"
+    tune(out)
+    next((out / "shards").glob(f"tune-{TASK}-z-*n1*.json")).unlink()
+    s = derive_tune(out)
+    assert s["pick"] == "relay_n5_g065_sf" and s["shots"] == 160
+    assert s["incomplete_settings"]["relay_n1_g035_sf"] == [f"{TASK}-z-p0.002:0", f"{TASK}-z-p0.002:1"]
+
+
+@needs_suite
+def test_a_chunk_sampled_differently_across_groups_is_left_out(pinned, tmp_path):
+    out = tmp_path / "out"
+    tune(out)
+    shard = next((out / "shards").glob(f"tune-{TASK}-x-*n5*.json"))
+    r = json.loads(shard.read_text())
+    r["chunks"][0]["dets_sha256"] = "0" * 64
+    shard.write_text(json.dumps(r))
+    s = derive_tune(out)
+    assert s["chunks_with_different_shots_across_groups"] == [f"{TASK}-x-p0.002:0"] and s["shots"] == 120

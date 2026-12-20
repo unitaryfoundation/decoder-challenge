@@ -233,13 +233,16 @@ class _Ensemble:
         return first if best is None else best
 
 
-def pandemonium(member="relay", size=8, delta=1e-4, seed=1, **kw):
-    """A PanDEMonium ensemble of `size` Relay-BP (member="relay") or ldpc ("lsd", "osd") decoders."""
+def pandemonium(member="relay", size=8, delta=1e-4, ensemble_seed=1, **kw):
+    """A PanDEMonium ensemble of `size` Relay-BP (member="relay") or ldpc ("lsd", "osd") decoders.
+
+    `ensemble_seed` draws the perturbations (upstream's experiment seed, 1); every other keyword goes
+    to each member, so a member's own `seed` (Relay-BP's, 0) cannot replace it."""
     if member == "relay":
         make = lambda H, p: _RelayMember(H, p, **kw)
     else:
         make = lambda H, p: _LdpcMember(H, p, post=member, **kw)
-    return _Baseline(lambda H, p: _Ensemble(H, p, make, size, delta, seed))
+    return _Baseline(lambda H, p: _Ensemble(H, p, make, size, delta, ensemble_seed))
 
 
 # PanDEMonium's own ensemble settings, per case (github.com/positivetechnologylab/PanDEMonium @ ca464fa):
