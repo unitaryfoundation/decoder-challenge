@@ -9,8 +9,8 @@
  },
  "pilot": {
   "chunks": 10,
-  "iters": [30, 100, 300, 1000],
-  "chunks_per_shard": {}
+  "iters": [30, 100],
+  "chunks_per_shard": {"qldpc-memory.72-12-6": 4, "qldpc-memory.56-6-7": 4, "qldpc-memory.48-4-7": 4, "surface-memory.49-1-7": 10}
  },
  "main": {
   "max_iter": {},
