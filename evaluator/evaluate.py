@@ -57,6 +57,16 @@ REPLICATION_ALPHA = 0.05
 BAR = 0.05
 SMOKE_CAP_S = 600
 GATE_CAP_S = 900
+# The time cap is CAP_MULTIPLIER x the wall-clock serial BP+LSD-0 needs for the task's budget, measured
+# in the same job, on the same CPU, as the decoders it caps (calibrate_cap). Runners under one image
+# label differ by up to about 1.8x in speed, so a cap fixed in seconds would depend on the runner.
+CAP_MULTIPLIER = 10
+CALIBRATION = {"submission": str(ROOT / "baselines"), "decoder": "baselines:bplsd", "id": "calibration-bplsd0"}
+CALIBRATION_MIN_SHOTS = 100
+# A job holds the calibration, the claimant and the reigning record, each under the cap, within the
+# 6-hour limit of a hosted runner. So the calibrated cap is held to at most this multiple of the
+# suite's nominal cap, and a run where that bites is flagged.
+CAP_CEILING = 1.5
 UNSEEN_SHOTS = 2000
 
 
@@ -76,15 +86,20 @@ def evaluator_version():
     return {f: sha256_bytes((ROOT / f).read_bytes()) for f in EVALUATOR_FILES if (ROOT / f).exists()}
 
 
-def environment(image):
+def environment_cpu():
+    """The CPU model name, from /proc/cpuinfo where there is one."""
     cpu = platform.processor() or platform.machine()
     try:
         for line in pathlib.Path("/proc/cpuinfo").read_text().splitlines():
             if line.startswith("model name"):
-                cpu = line.split(":", 1)[1].strip()
-                break
+                return line.split(":", 1)[1].strip()
     except OSError:
         pass
+    return cpu
+
+
+def environment(image):
+    cpu = environment_cpu()
     image_id = None
     if image != sandbox.UNSANDBOXED:
         image_id = sandbox._docker("image", "inspect", "-f", "{{.Id}}", image).stdout.strip() or None
@@ -167,6 +182,41 @@ class Runner:
 
 def model_text(tid):
     return (TASKS / f"{tid}.dem").read_text()
+
+
+def calibration_shots(shots):
+    """Shots per basis of the calibration decode: a tenth of the budget, at least CALIBRATION_MIN_SHOTS."""
+    return min(shots, max(CALIBRATION_MIN_SHOTS, -(-shots // 10)))
+
+
+def calibrate_cap(run, tids, dets, shots, nominal):
+    """The task's cap on this runner: CAP_MULTIPLIER x the serial BP+LSD-0 wall-clock for `shots` per basis.
+
+    Serial BP+LSD-0 (the pinned baseline, trusted code) decodes the first calibration_shots(shots) of
+    each basis in the same container. Its harness reports compile and decode times per basis; the rest
+    of its wall-clock is the fixed cost (container start, imports). The prediction for the full budget
+    is fixed + compile + decode per shot x shots. A calibration that fails is an evaluator error, never
+    a DNF of the entry."""
+    k = calibration_shots(shots)
+    r = decode_entry(run, CALIBRATION, tids, {t: dets[t][:k] for t in tids}, nominal * CAP_CEILING)
+    meta = r.get("self_reported") or {}
+    bases = [t.split("-")[-2] for t in tids]
+    try:
+        compile_s = sum(float(meta[f"{b}_compile_seconds"]) for b in bases)
+        decode_s = sum(float(meta[f"{b}_decode_seconds"]) for b in bases)
+    except (KeyError, TypeError, ValueError):
+        raise SystemExit(f"cap calibration failed: {r.get('error') or 'no timings from the baseline'}")
+    if r["preds"] is None or r["wall_seconds"] is None:
+        raise SystemExit(f"cap calibration failed: {r.get('error')}")
+    fixed = max(0.0, r["wall_seconds"] - compile_s - decode_s)
+    serial = fixed + compile_s + decode_s / k * shots
+    cap = CAP_MULTIPLIER * serial
+    clamped = cap > nominal * CAP_CEILING
+    return min(cap, nominal * CAP_CEILING), {
+        "decoder": CALIBRATION["decoder"], "shots_per_basis": k, "wall_seconds": r["wall_seconds"],
+        "compile_seconds": compile_s, "decode_seconds": decode_s, "fixed_seconds": fixed,
+        "predicted_serial_seconds": serial, "multiplier": CAP_MULTIPLIER, "nominal_cap_seconds": nominal,
+        "ceiling_seconds": nominal * CAP_CEILING, "clamped": clamped}
 
 
 # ---------------------------------------------------------------- checks
@@ -342,8 +392,14 @@ def cmd_task(args):
                              "bit_packed=True)" % shots for tid in tids},
            "decoders": {}}
     masks = {}
+    cpu = environment_cpu()
     with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as wd:
         run = Runner(args.image, wd)
+        if args.cap_seconds is None:
+            # Every job that decodes calibrates on its own CPU: a DNF rerun or the instance_specific
+            # leader's job lands on another runner, and gets that runner's cap.
+            cap, rec["cap_calibration"] = calibrate_cap(run, tids, dets, shots, cap)
+            rec["cap_seconds"] = cap
         if args.leader_is_only:
             if not leader_is or leader_is["id"] == leader["id"]:
                 raise SystemExit("--leader-is-only: the instance_specific leader is the claim's own leader")
@@ -352,7 +408,7 @@ def cmd_task(args):
             roles = [("claimant", claimant)] + ([] if args.claimant_only else [("leader", leader)])
         for role, entry in roles:
             r = decode_entry(run, entry, tids, dets, cap)
-            d = {"id": entry["id"], "dnf": r["preds"] is None, "error": r["error"],
+            d = {"id": entry["id"], "dnf": r["preds"] is None, "error": r["error"], "cap_seconds": cap, "cpu_model": cpu,
                  "wall_seconds": r["wall_seconds"], "peak_memory_bytes": r["peak_memory_bytes"],
                  "self_reported": r.get("self_reported"), "bases": {}}
             if r["preds"] is not None:
@@ -563,6 +619,8 @@ def cmd_adjudicate(args):
         entry = {"stage_a": {k: r[k] for k in ("shots_per_basis", "cap_seconds", "arrays", "all_zeros_failures", "sealed",
                                                "environment", "evaluator", "label")},
                  "claimant": cl, "leader": r["decoders"].get("leader")}
+        if r.get("cap_calibration"):
+            entry["stage_a"]["cap_calibration"] = r["cap_calibration"]
         if r["decoders"].get("leader_is"):
             entry["leader_is"] = r["decoders"]["leader_is"]
         if cl.get("pooled"):
@@ -573,6 +631,9 @@ def cmd_adjudicate(args):
             entry["derived"] = stats.derived(cl["pooled"]["failures"], cl["pooled"]["shots"], k, rounds)
         if task in b:
             entry["stage_b"] = {k: b[task][k] for k in ("arrays", "sealed", "environment")}
+            for k in ("cap_seconds", "cap_calibration"):
+                if k in b[task]:
+                    entry["stage_b"][k] = b[task][k]
             entry["stage_b"]["claimant"] = b[task]["decoders"].get("claimant")
             entry["stage_b"]["leader"] = b[task]["decoders"].get("leader")
             if b[task]["decoders"].get("leader_is"):

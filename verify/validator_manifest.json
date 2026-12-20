@@ -31,7 +31,7 @@
     "verify/check_validator_integrity.py": "664c3a109e5de8c970c0e4bb0732413e1ef0d8a1afaa104b4352e7bea302a31a",
     "verify/envelope_schema.py": "37b93f352132cb804db4254992c1461de3e0a368d07b2c557f764f8d67981605",
     "verify/run_pr_checks.py": "0a2ba12c5aa00dc7dc34c0bb11c576c5db32d57dc06741594b5b0123f60482d6",
-    "evaluator/evaluate.py": "6b5c7453210be1430090f255b9d0f260317e859e266b1655af11b4760f85e0fa",
+    "evaluator/evaluate.py": "5df90869ea4fae4ae55ab59ff24a9d139d8550ba8a7da682be86e3074781392d",
     "evaluator/official.py": "6b58d01786f89aa9691f33cd9442f23858598cb36f3d735b5abbb7ed900a26bf",
     "evaluator/stats.py": "74ce3a668c3400ff4683fd957b5471a0566fe35fd9b426206e1b50c8b95e0424",
     "runner/contract.py": "0738b04bcc0a8303a1531655793fcb7b94449bc1a1926f590eeae12aa728d07a",
