@@ -41,10 +41,11 @@ from check_submissions_format import (  # noqa: E402  one set of caps for every 
 
 # The scope check admits no other file; one that slips in by a direct push stays small.
 MAX_OTHER_FILE_BYTES = 2_000_000
-# Generous today; tighten as the board fills.
+# Generous today; tighten as the board fills. The tree holds submissions/ and
+# suite/, so its budget must exceed both together, or it trips first.
 SUBMISSIONS_BUDGET_BYTES = 200_000_000
 SUITE_BUDGET_BYTES = 10_000_000
-TREE_BUDGET_BYTES = 150_000_000
+TREE_BUDGET_BYTES = 250_000_000
 
 # Directories that are never committed (see .gitignore); hidden directories are skipped too.
 SKIP_DIRS = {"__pycache__", "_site", "build"}

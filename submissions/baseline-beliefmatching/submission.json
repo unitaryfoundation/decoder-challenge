@@ -1,0 +1,27 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.1.0",
+ "track_id": "surface-memory",
+ "task_ids": [
+  "surface-memory.49-1-7@0.1.0"
+ ],
+ "submission_id": "baseline-beliefmatching",
+ "authors": [
+  "@MathysRennela",
+  "@vprusso"
+ ],
+ "baseline": true,
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "description": "Pinned baseline: BeliefMatching, 20 BP iterations.",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "b011a161ee5501116e9110d0550ebbbf6bb1c324b1f54aee40ee4f86ab9e4ac0"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/decoder-challenge",
+  "source_revision": "c916d396abafa9e8e60452f6ac54aa0052d67f19"
+ }
+}
