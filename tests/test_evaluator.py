@@ -267,3 +267,18 @@ def test_instance_specific_claim_never_touches_the_other_leader(tmp_path):
     write(tmp_path, rb)
     v = adjudicate(tmp_path, "final", regime="instance_specific")["verdicts"][TASK]
     assert v["significant_record"] and "replaces_instance_specific" not in v
+
+
+def test_draft_suite_provides_provisional_budgets_and_labels_envelopes_draft(tmp_path):
+    s = evaluate.suite()
+    assert s["frozen"] is False
+    assert s["max_iter"] == 30
+    for task in evaluate.ranked_tasks():
+        assert isinstance(s["shots_per_basis"][task], int) and s["shots_per_basis"][task] > 0
+        assert isinstance(s["cap_seconds"][task], (int, float)) and s["cap_seconds"][task] > 0
+    rec = result(TASK, "A", 900, 1000, wins=200, losses=100)
+    rec["label"] = "official"
+    write(tmp_path, rec)
+    env = adjudicate(tmp_path, "final")
+    assert env["label"] == "draft"
+    assert env["task_version"] == s["version"]

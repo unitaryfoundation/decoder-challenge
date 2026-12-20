@@ -51,9 +51,19 @@
    "settings": "BeliefMatching, 20 BP iterations"
   }
  },
- "max_iter": null,
- "shots_per_basis": null,
- "cap_seconds": null,
+ "max_iter": 30,
+ "shots_per_basis": {
+  "qldpc-memory.72-12-6": 530,
+  "qldpc-memory.56-6-7": 670,
+  "qldpc-memory.48-4-7": 1070,
+  "surface-memory.49-1-7": 9400
+ },
+ "cap_seconds": {
+  "qldpc-memory.72-12-6": 9000,
+  "qldpc-memory.56-6-7": 9000,
+  "qldpc-memory.48-4-7": 9000,
+  "surface-memory.49-1-7": 9000
+ },
  "worker": {
   "cpus": 1,
   "memory_mb": 4096,
