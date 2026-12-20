@@ -348,6 +348,17 @@ def test_a_general_record_that_replaced_the_instance_specific_leader_is_shown_un
     assert "also replaces the" in read(tmp_path, "rules.html")
 
 
+def test_entry_page_links_the_archived_arrays(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))})
+    rec = json.loads((root / "board" / "results" / "e1.json").read_text())
+    rec["arrays_archive"] = {"url": "https://example.org/releases/download/t/a.tar.gz", "sha256": "ab" * 32}
+    (root / "board" / "results" / "e1.json").write_text(json.dumps(rec))
+    build.build(tmp_path / "out", root=root)
+    entry = read(tmp_path, "entries/e1.html")
+    assert "href='https://example.org/releases/download/t/a.tar.gz'" in entry and "ab" * 32 in entry
+
+
 def test_draft_results_show_draft_chips_and_provisional_budgets(tmp_path):
     root = tree(tmp_path)
     add_entry(root, "draft1", {SURF: task_result(SURF, pooled(12))}, record=[SURF],
