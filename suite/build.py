@@ -10,11 +10,15 @@ task's rate, and writes the circuit and its detector error model under
 suite/tasks/. The model is written by dem_text, not stim, so its text and
 hash are the same on every platform. Surface-memory models have their errors decomposed into edges
 so matching decoders can read them; qLDPC models are not decomposed. Every
-built circuit must pass emlint with no errors or warnings.
+built circuit, and the model written next to it, must pass emlint with no
+errors or warnings. emlint's full JSON reports go next to them as
+<task>.circuit.emlint.json and <task>.dem.emlint.json.
 
 Only MANIFEST.json is committed. It pins the SHA-256 of every upstream file,
-built circuit and model. Without --update, any difference from it is an
-error, so the official evaluator and the drift check rebuild the same bytes.
+built circuit and model, the emlint version, and each emlint check's outcome
+per task. Without --update, any difference from it is an error, so the
+official evaluator and the drift check rebuild the same bytes and the same
+lint verdicts.
 """
 
 import argparse
@@ -95,12 +99,32 @@ def emlint_command():
     return str(here) if here.is_file() else "emlint"
 
 
-def lint(path):
-    """emlint must report no errors or warnings on the circuit and its derived model (RULES.md)."""
-    r = subprocess.run([emlint_command(), "check", "--circuit", "--severity", "warning", str(path)],
-                       capture_output=True, text=True)
+def _outcome(result):
+    if result["status"] != "verdict":
+        return result["status"]  # skipped or inconclusive
+    return "pass" if result["passed"] else f"fail ({result['severity']})"
+
+
+def lint(path, layer):
+    """emlint must report no errors or warnings on the file (RULES.md).
+
+    `layer` is "circuit" for a .stim file, which emlint lints with its circuit
+    checks and the model it derives, or "dem" for the model file that is
+    shipped. Writes emlint's full JSON report next to the file and returns
+    the outcome of every check, by rule id, for MANIFEST.json. Reports keep
+    info findings, which never change emlint's exit code: on a decomposed
+    model, signature collisions are reported at info.
+    """
+    cmd = [emlint_command(), "check", "--severity", "info", "--format", "json", str(path)]
+    if layer == "circuit":
+        cmd.insert(2, "--circuit")
+    r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
-        raise SystemExit(f"emlint refused {path.name} (exit {r.returncode}):\n{r.stdout}{r.stderr}")
+        text = subprocess.run([c for c in cmd if c not in ("--format", "json")], capture_output=True, text=True)
+        raise SystemExit(f"emlint refused {path.name} (exit {r.returncode}):\n{text.stdout}{text.stderr}")
+    report = json.loads(r.stdout)
+    path.with_name(f"{path.stem}.{layer}.emlint.json").write_text(json.dumps(report, indent=1) + "\n")
+    return {"exit": r.returncode, "checks": {x["rule_id"]: _outcome(x) for x in report["results"]}}
 
 
 def sha256(text):
@@ -125,8 +149,6 @@ def build(board, check_lint=True):
             raise SystemExit(f"{task['id']}: the written model does not match stim's")
         (TASKS / f"{task['id']}.stim").write_text(ctext)
         (TASKS / f"{task['id']}.dem").write_text(dtext)
-        if check_lint:
-            lint(TASKS / f"{task['id']}.stim")
         manifest["tasks"][task["id"]] = {
             "source_path": path,
             "source_sha256": sha256(text),
@@ -136,6 +158,11 @@ def build(board, check_lint=True):
             "observables": dem.num_observables,
             "mechanisms": dem.num_errors,
         }
+        if check_lint:
+            manifest["tasks"][task["id"]]["emlint"] = {
+                "circuit": lint(TASKS / f"{task['id']}.stim", "circuit"),
+                "dem": lint(TASKS / f"{task['id']}.dem", "dem"),
+            }
         print(task["id"], dem.num_detectors, dem.num_observables, dem.num_errors, flush=True)
     return manifest
 
@@ -166,8 +193,11 @@ def main(argv=None):
         path.write_text(json.dumps(built, indent=1) + "\n")
         return 0
     pinned = json.loads(path.read_text())
-    if args.no_lint:
+    if args.no_lint:  # nothing was linted, so take the pinned lint record as it is
         built["emlint"] = pinned.get("emlint")
+        for tid, entry in built["tasks"].items():
+            if "emlint" in (pinned["tasks"].get(tid) or {}):
+                entry["emlint"] = pinned["tasks"][tid]["emlint"]
     if built != pinned:
         for tid in sorted(set(built["tasks"]) | set(pinned["tasks"])):
             b, q = built["tasks"].get(tid) or {}, pinned["tasks"].get(tid) or {}
