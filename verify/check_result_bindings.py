@@ -6,14 +6,22 @@ board/results/<id>.json. The submission itself merges through the
 contributor's pull request. Later official runs load a reigning record from
 submissions/<id>/ on main, so the directory on main must be the one that was
 evaluated. Each result record carries ``submission_commit`` and
-``submission_tree_sha256``, the digest below of the evaluated directory, and
-this checks, on the tree at --root:
+``submission_tree_sha256``, the digest below of the evaluated directory. It
+runs on every pull request (verify/run_pr_checks.py) and on every push to main
+(the sweep in pr-checks.yml), and checks, on the tree at --root:
 
 1. every board/results/<id>.json names its submission's commit (40 hex
-   digits) and tree digest (64 hex digits);
+   digits) and tree digest (64 hex digits), and when it carries its envelope,
+   the same two values as the plan inside it (envelope.claim, covered by
+   envelope_sha256);
 2. when submissions/<id>/ is present, its digest equals the recorded one;
-3. every reigning record in board/leaders.json that lives under
-   submissions/<id> has that directory and a result record for <id>.
+3. every reigning record in board/leaders.json is either the pinned
+   ``baselines`` module or exactly ``submissions/<id>`` with a matching
+   ``id``, and in the second case that directory is on the tree (merge the
+   submission's pull request before the results pull request that moves the
+   record) and has a bound result record.
+
+A result counts as bound only when every check in 1 holds.
 
 The tree digest of a directory is the SHA-256 of the lines
 ``<sha256 of file>  <path>\\n``, one per regular file, sorted by path, where
@@ -21,7 +29,8 @@ the path is relative to the directory with ``/`` separators. It is what
 
     cd submissions/<id> && find . -type f | sed 's|^\\./||' | LC_ALL=C sort | xargs sha256sum | sha256sum
 
-prints. File modes, timestamps and git metadata do not enter it.
+prints. File modes, timestamps and git metadata do not enter it. A path that is
+a symlink or not a directory, and any symlink inside it, is refused.
 
     python3 verify/check_result_bindings.py              # this tree
     python3 verify/check_result_bindings.py --root PATH  # another tree

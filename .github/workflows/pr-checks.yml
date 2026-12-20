@@ -11,7 +11,8 @@ name: pr-checks
 # tree. The checks are standard-library Python, so nothing is installed.
 #
 # On a push to main, the sweep runs the tree-wide checks, so a direct push or
-# a bad merge is caught as well.
+# a bad merge is caught as well. The result-binding check runs in both: on the
+# pull request through run_pr_checks.py, and on main in the sweep.
 on:
   pull_request:
     # `edited` reruns the prose check after a fix to the PR body.
