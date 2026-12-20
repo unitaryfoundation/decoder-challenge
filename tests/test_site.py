@@ -1,13 +1,18 @@
-"""The board builds from an empty board and from one result, and labels itself draft until the freeze."""
+"""The board: pages and exports build from empty and populated boards, escape submitted strings, and follow RULES.md."""
 
+import csv
+import io
 import json
 import pathlib
 import shutil
 import sys
+import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "site"))
 import build  # noqa: E402
+import site_exports  # noqa: E402
+import site_refs  # noqa: E402
 
 
 def tree(tmp):
@@ -49,3 +54,268 @@ def test_one_valid_entry(tmp_path):
     assert "6.00e-03" in task and "X 5.00e-03" in task and "1 attempt<" in task
     assert (tmp_path / "out" / "entries" / "e1.html").exists()
     assert "e1" in (tmp_path / "out" / "significant-records.html").read_text()
+
+
+QL = "qldpc-memory.72-12-6"
+SURF = "surface-memory.49-1-7"
+
+
+def pooled(failures, shots=2000, cp=None):
+    lfr = failures / shots
+    return {"failures": failures, "shots": shots, "lfr": lfr,
+            "wilson95": [max(lfr - 0.002, 0.0), lfr + 0.002], "cp_upper95": cp}
+
+
+def task_result(task, po, **claimant):
+    half = po["shots"] // 2
+    fx = po["failures"] // 2
+    cl = {"pooled": po, "dnf": False, "error": None, "wall_seconds": 30.0, "peak_memory_bytes": 2**27,
+          "self_reported": None,
+          "bases": {f"{task}-x-p0.002": {"failures": fx, "shots": half},
+                    f"{task}-z-p0.002": {"failures": po["failures"] - fx, "shots": po["shots"] - half}}}
+    cl.update(claimant)
+    return {"claimant": cl, "leader": {"pooled": pooled(40)},
+            "derived": {"per_round_failure_rate": 8.6e-4, "per_round_failure_rate_ci95": [5e-4, 1.2e-3],
+                        "memory_quop_proxy": 1163.0}}
+
+
+def add_entry(root, sid, tasks, regime="general", authors=("@a",), record=(), run_url="https://example.org/r",
+              declared=None, extra_env=None):
+    env = {"valid_tasks": {t: not r["claimant"].get("dnf") for t, r in tasks.items()},
+           "verdicts": {t: {"significant_record": t in record, "reduction_pooled": 0.08 if t in record else None}
+                        for t in tasks},
+           "tasks": tasks}
+    env.update(extra_env or {})
+    (root / "board" / "results" / f"{sid}.json").write_text(json.dumps({
+        "submission_id": sid, "decoder": "m:d", "training_regime": regime, "authors": list(authors),
+        "baseline": False, "run_url": run_url, "envelope": env}))
+    if declared is not None:
+        (root / "submissions" / sid).mkdir(parents=True, exist_ok=True)
+        (root / "submissions" / sid / "submission.json").write_text(
+            declared if isinstance(declared, str) else json.dumps(declared))
+
+
+def write_ledger(root, rows):
+    (root / "board" / "attempts.json").write_text(json.dumps({"attempts": [
+        {"submission_id": sid, "authors": list(authors), "claims": list(claims), "training_regime": "general",
+         "significant_records": list(won), "run_url": "https://example.org/r"}
+        for sid, authors, claims, won in rows]}))
+
+
+def read(tmp_path, rel):
+    return (tmp_path / "out" / rel).read_text()
+
+
+EXPORTS = ("index.html", "rules.html", "references.html", "attempts.html", "significant-records.html", "404.html",
+           "style.css", "favicon.svg", "leaderboard.json", "leaderboard.csv", "stats.json", "feed.xml",
+           "sitemap.xml", "robots.txt", "llms.txt", ".nojekyll")
+
+
+def check_exports(out):
+    for name in EXPORTS:
+        assert (out / name).exists(), name
+    json.loads((out / "leaderboard.json").read_text())
+    json.loads((out / "stats.json").read_text())
+    ET.fromstring((out / "feed.xml").read_text())
+    locs = [u.text for u in ET.fromstring((out / "sitemap.xml").read_text()).iter(
+        "{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+    assert any(loc.endswith("/index.html") for loc in locs) and not any("404" in loc for loc in locs)
+    rows = list(csv.reader(io.StringIO((out / "leaderboard.csv").read_text())))
+    assert rows[0] == site_exports.COLUMNS and all(len(r) == len(rows[0]) for r in rows)
+    assert "Sitemap:" in (out / "robots.txt").read_text()
+    assert (out / "llms.txt").read_text().startswith("# Decoder Challenge")
+    assert "Not found" in (out / "404.html").read_text()
+    return rows
+
+
+def test_every_export_is_written_and_parses_on_an_empty_board(tmp_path):
+    build.build(tmp_path / "out", root=tree(tmp_path))
+    rows = check_exports(tmp_path / "out")
+    assert rows == [site_exports.COLUMNS]
+    assert json.loads(read(tmp_path, "leaderboard.json"))["entries"] == []
+
+
+def test_csv_header_is_the_same_on_an_empty_and_a_populated_board(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    build.build(empty / "out", root=tree(empty))
+    full = tmp_path / "full"
+    full.mkdir()
+    root = tree(full)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))})
+    build.build(full / "out", root=root)
+    head_empty = (empty / "out" / "leaderboard.csv").read_text().splitlines()[0]
+    lines = (full / "out" / "leaderboard.csv").read_text().splitlines()
+    assert head_empty == lines[0] and len(lines) == 2
+    rows = check_exports(full / "out")
+    row = dict(zip(rows[0], rows[1]))
+    assert row["x_failures"] == "6" and row["z_shots"] == "1000" and row["attempts"] == "0"
+
+
+def test_submitted_strings_are_escaped_and_hostile_urls_dropped(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "evil", {SURF: task_result(SURF, pooled(12))}, authors=["<script>alert(1)</script>", "@ok"],
+              run_url="javascript:alert(1)",
+              declared={"description": "<img src=x onerror=alert(2)>",
+                        "provenance": {"source_repository": "javascript:alert(3)"}})
+    write_ledger(root, [("evil", ["<script>alert(1)</script>"], [SURF], [])])
+    (root / "board" / "attempts.json").write_text(
+        (root / "board" / "attempts.json").read_text().replace("https://example.org/r", "javascript:alert(4)"))
+    build.build(tmp_path / "out", root=root)
+    for page in ("index.html", f"tasks/{SURF}.html", "entries/evil.html", "attempts.html"):
+        text = read(tmp_path, page)
+        assert "<script>alert" not in text and "<img src=x" not in text, page
+        assert "javascript:" not in text.replace("javascript:alert(3) (not a web link)", ""), page
+        assert "href='javascript:" not in text and 'href="javascript:' not in text, page
+    entry = read(tmp_path, "entries/evil.html")
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in entry and "&lt;img src=x onerror=alert(2)&gt;" in entry
+    assert "javascript:alert(3) (not a web link)" in entry and "an official run" in entry
+    assert "<td data-label='Run'>-</td>" in read(tmp_path, "attempts.html")
+
+
+def test_run_url_ampersands_are_escaped_once(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))}, run_url="https://example.org/r?a=1&b=2")
+    write_ledger(root, [("e1", ["@a"], [SURF], [])])
+    (root / "board" / "attempts.json").write_text(
+        (root / "board" / "attempts.json").read_text().replace("https://example.org/r", "https://example.org/r?a=1&b=2"))
+    build.build(tmp_path / "out", root=root)
+    for page in ("entries/e1.html", "attempts.html"):
+        text = read(tmp_path, page)
+        assert "href='https://example.org/r?a=1&amp;b=2'" in text and "&amp;amp;" not in text, page
+
+
+def test_csv_neutralizes_formulas(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))}, authors=["=HYPERLINK(\"x\")", "@b"],
+              run_url="+cmd")
+    build.build(tmp_path / "out", root=root)
+    rows = list(csv.DictReader(io.StringIO(read(tmp_path, "leaderboard.csv"))))
+    assert rows[0]["authors"].startswith("'=HYPERLINK") and rows[0]["run_url"] == "'+cmd"
+    for bad in ("-1+1", "@SUM(A1)"):
+        add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))}, authors=[bad])
+        build.build(tmp_path / "out", root=root)
+        assert list(csv.DictReader(io.StringIO(read(tmp_path, "leaderboard.csv"))))[0]["authors"] == "'" + bad
+
+
+def test_instance_specific_cards_and_tables(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "inst1", {QL: task_result(QL, pooled(10))}, regime="instance_specific", record=[QL])
+    write_ledger(root, [("inst1", ["@a"], [QL], [QL])])
+    leaders = json.loads((root / "board" / "leaders.json").read_text())
+    leaders["leaders"][f"{QL}|instance_specific"] = {"id": "inst1", "submission": "submissions/inst1", "decoder": "m:d"}
+    (root / "board" / "leaders.json").write_text(json.dumps(leaders))
+    build.build(tmp_path / "out", root=root)
+    index = read(tmp_path, "index.html")
+    card = index[index.index(f"tasks/{QL}.html"):].split("</dl>")[0]
+    assert "<dt>Leader, instance-specific</dt><dd>inst1</dd>" in card
+    assert "<dt>Best LFR, instance-specific</dt><dd>5.00e-03</dd>" in card
+    assert "<dt>Leader, general</dt><dd>baseline-bplsd0</dd>" in card and "<dt>Best LFR, general</dt><dd>-</dd>" in card
+    assert "<dd>1 (0 general, 1 instance-specific)</dd>" in card
+    task = read(tmp_path, f"tasks/{QL}.html")
+    general, inst = task.split("<div class=regime>instance-specific</div>")
+    assert "No valid entries yet." in general and "inst1" in inst
+    assert "Reigning record: <b><a href='../entries/inst1.html'>inst1</a></b>" in inst
+    assert "data-label='Block LFR'" in inst and "<div class=boardwrap>" in inst
+
+
+def test_zero_failures_show_the_clopper_pearson_bound(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "zero", {SURF: task_result(SURF, pooled(0, cp=1.5e-3))})
+    build.build(tmp_path / "out", root=root)
+    assert "&le; 1.50e-03" in read(tmp_path, f"tasks/{SURF}.html")
+    assert "&le; 1.50e-03" in read(tmp_path, "entries/zero.html")
+    assert json.loads(read(tmp_path, "leaderboard.json"))["entries"][0]["cp_upper95"] == 1.5e-3
+
+
+def test_a_dnf_entry_renders(tmp_path):
+    root = tree(tmp_path)
+    dnf = {"claimant": {"dnf": True, "error": "no result within the 10 s cap", "pooled": None, "bases": {},
+                        "wall_seconds": None, "peak_memory_bytes": None}, "leader": {"pooled": pooled(40)}}
+    add_entry(root, "slow", {SURF: dnf})
+    build.build(tmp_path / "out", root=root)
+    entry = read(tmp_path, "entries/slow.html")
+    assert "DNF: no result within the 10 s cap" in entry and "lvl invalid" in entry
+    assert "No valid entries yet." in read(tmp_path, f"tasks/{SURF}.html")
+    row = json.loads(read(tmp_path, "leaderboard.json"))["entries"][0]
+    assert row["dnf"] is True and row["lfr"] is None and row["valid"] is False
+    assert ".lvl.invalid" in read(tmp_path, "style.css")
+
+
+def test_entry_page_shows_measured_derived_and_both_seeds(tmp_path):
+    root = tree(tmp_path)
+    r = task_result(SURF, pooled(12), wall_seconds=None, self_reported={"decode_seconds": 2.5, "compile_seconds": 1})
+    r["stage_b"] = {"claimant": {"pooled": pooled(14)}, "leader": {"pooled": pooled(30)}}
+    stage_a = {SURF: {"claimed": True, "wins": 31, "losses": 3, "p": 1.2e-6, "reduction": 0.7, "holm_rejects": True}}
+    add_entry(root, "e1", {SURF: r}, record=[SURF], extra_env={"stage_a": stage_a})
+    env = json.loads((root / "board" / "results" / "e1.json").read_text())
+    env["envelope"]["verdicts"][SURF]["p_seed_b"] = 3.4e-3
+    (root / "board" / "results" / "e1.json").write_text(json.dumps(env))
+    build.build(tmp_path / "out", root=root)
+    entry = read(tmp_path, "entries/e1.html")
+    assert "<dt>Wall-clock</dt><dd>-, measured" in entry
+    assert "{&quot;compile_seconds&quot;: 1, &quot;decode_seconds&quot;: 2.5}" in entry
+    assert "<dt>Peak memory</dt><dd>128 MB" in entry
+    assert "8.60e-04" in entry and "1,163" in entry and "of 10<sup>6</sup>" in entry
+    assert "31 wins, 3 losses; p = 1.20e-06" in entry
+    assert "<dt>Seed B, claimant</dt><dd>7.00e-03 (14 / 2,000)</dd>" in entry
+    assert "<dt>Seed B, reigning record</dt><dd>1.50e-02 (30 / 2,000)</dd>" in entry
+    assert "<dt>Seed B p-value</dt><dd>3.40e-03</dd>" in entry and "<dd>significant record</dd>" in entry
+    assert "href='https://example.org/r'>this official run</a>" in entry
+
+
+def test_attempts_count_per_author_and_task(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "try1", {SURF: task_result(SURF, pooled(30))}, authors=["@Alice"])
+    add_entry(root, "try2", {SURF: task_result(SURF, pooled(25))}, authors=["@bob", "@alice"])
+    add_entry(root, "try3", {SURF: task_result(SURF, pooled(12)), QL: task_result(QL, pooled(10))},
+              authors=["@ALICE"], record=[SURF])
+    write_ledger(root, [("try1", ["@Alice"], [SURF], []), ("other", ["@carol"], [SURF], []),
+                        ("try2", ["@bob", "@alice"], [SURF], []), ("try3", ["@ALICE"], [SURF, QL], [SURF])])
+    build.build(tmp_path / "out", root=root)
+    assert "3 attempts<" in read(tmp_path, f"tasks/{SURF}.html")
+    rows = {(r["submission_id"], r["task"]): r["attempts"]
+            for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"]}
+    assert rows[("try1", SURF)] == 1 and rows[("try2", SURF)] == 2 and rows[("try3", SURF)] == 3
+    assert rows[("try3", QL)] == 1
+    sig = read(tmp_path, "significant-records.html")
+    assert "<td data-label='Attempts' class=num>3</td>" in sig
+    att = read(tmp_path, "attempts.html")
+    assert "<a href='entries/try1.html'>try1</a>" in att and "<td data-label='Entry'>other</td>" in att
+    assert f"<a href='tasks/{SURF}.html'>{SURF}</a>" in att
+
+
+def test_a_malformed_submission_json_does_not_break_the_build(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))}, declared="{not json")
+    add_entry(root, "e2", {SURF: task_result(SURF, pooled(13))}, declared="[" * 100000)
+    build.build(tmp_path / "out", root=root)
+    assert "<dt>Description</dt><dd>-</dd>" in read(tmp_path, "entries/e1.html")
+
+
+def test_frozen_and_draft_banners(tmp_path):
+    build.build(tmp_path / "out", root=tree(tmp_path))
+    for page in ("index.html", "rules.html", "references.html", f"tasks/{SURF}.html"):
+        assert "<div class=draftbar>" in read(tmp_path, page)
+    frozen = tmp_path / "frozen"
+    frozen.mkdir()
+    root = tree(frozen)
+    suite = json.loads((root / "suite" / "suite.json").read_text())
+    suite["frozen"] = True
+    (root / "suite" / "suite.json").write_text(json.dumps(suite))
+    build.build(frozen / "out", root=root)
+    for page in ("index.html", "rules.html", "references.html", f"tasks/{SURF}.html"):
+        assert "draftbar" not in (frozen / "out" / page).read_text()
+    assert json.loads((frozen / "out" / "leaderboard.json").read_text())["draft"] is False
+
+
+def test_references_come_from_the_build_root(tmp_path):
+    root = tree(tmp_path)
+    (root / "refs.bib").write_text("@misc{onlyhere,\n  title = {Only Here},\n  url = {https://example.org/x},\n"
+                                   "  year = {2026}\n}\n")
+    build.build(tmp_path / "out", root=root)
+    refs = read(tmp_path, "references.html")
+    assert "Only Here" in refs and "qldpcchallenge" not in refs
+    real = site_refs.load_refs(ROOT)
+    q = next(e for e in real if e["key"] == "qldpcchallenge")
+    assert "github.com/unitaryfoundation/qldpc-challenge" in site_refs.fmt_citation(q).split("refbody")[1]

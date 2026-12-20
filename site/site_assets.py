@@ -1,7 +1,7 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: site/site_assets.py
 #   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: the shared look unchanged; BOARD_CSS (the synthesis board's styles) plus regime, leader and per-basis styles for the decoder board
+#   adapted: the shared look unchanged; BOARD_CSS (the synthesis board's styles) plus regime, leader, per-basis, level, scroll-wrapper and narrow-screen styles for the decoder board
 """Static assets of the site: the palette, the inline SVG marks and icons, and the shared CSS."""
 
 import re
@@ -1052,6 +1052,7 @@ BOARD_CSS = f"""
 .lvl.record{{background:{ACCENT};color:#fff;border-color:{ACCENT}}}
 .lvl.valid{{background:transparent}}
 .lvl.baseline{{background:#eee;color:#333}}
+.lvl.invalid{{background:#fdecec;color:#9b1c1c;border-color:#f5c2c2}}
 .adv{{font-size:12px;color:{ACCENT};font-weight:700}}
 table.board{{width:100%;border-collapse:collapse;font-size:14px;table-layout:auto}}
 table.board td:first-child{{word-break:break-all;min-width:14ch}}
@@ -1077,4 +1078,15 @@ dl.facts dt{{font-weight:700}}
 .basis{{white-space:nowrap;font-size:13px;color:#555}}
 .note{{font-size:13px;color:#666}}
 table.board td.num{{white-space:nowrap}}
+/* Wide boards scroll sideways inside their wrapper; nothing on the board is
+   clickable but its links, so no pointer cursor on headers or rows. */
+.boardwrap{{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:12px 0}}
+.board th,.board tbody tr{{cursor:auto}}
+/* The shared narrow-screen card layout (each cell labelled by data-label):
+   undo the board cell padding and borders above inside the cards. */
+@media(max-width:820px){{
+table.board th,table.board td{{padding:3px 0;border:0}}
+table.board td.num{{white-space:normal}}
+table.board td:first-child{{min-width:0}}
+}}
 """

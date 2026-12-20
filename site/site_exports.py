@@ -12,23 +12,45 @@ from site_data import is_record, is_valid
 from site_render import REPO_ROOT, SITE_NAME, SITE_URL
 
 
+BASES = ("X", "Z")
+# One fixed column list, so the CSV has the same header on an empty board as on a full one.
+COLUMNS = ["task", "submission_id", "training_regime", "baseline", "valid", "significant_record", "attempts",
+           "dnf", "failures", "shots", "lfr", "ci95_low", "ci95_high", "cp_upper95",
+           *[f"{b.lower()}_{k}" for b in BASES for k in ("failures", "shots")],
+           "per_round_failure_rate", "memory_quop_proxy", "wall_seconds", "peak_memory_bytes", "authors", "run_url"]
+
+
+def _basis(tid):
+    """'surface-memory.49-1-7-x-p0.002' -> 'X'."""
+    parts = str(tid).split("-")
+    return parts[-2].upper() if len(parts) >= 2 else ""
+
+
 def leaderboard_rows(board):
     rows = []
     for sid in board["order"]:
         e = board["entries"][sid]
         for task, r in sorted((e["envelope"].get("tasks") or {}).items()):
-            po = r["claimant"].get("pooled") or {}
+            cl = r["claimant"]
+            po = cl.get("pooled") or {}
             d = r.get("derived") or {}
-            rows.append({
+            ci = po.get("wilson95") or [None, None]
+            per = {_basis(t): b for t, b in (cl.get("bases") or {}).items()}
+            row = {
                 "task": task, "submission_id": sid, "training_regime": e["training_regime"],
                 "baseline": bool(e.get("baseline")), "valid": is_valid(e, task),
-                "significant_record": is_record(e, task),
+                "significant_record": is_record(e, task), "attempts": (e.get("attempts") or {}).get(task, 0),
+                "dnf": bool(cl.get("dnf")),
                 "failures": po.get("failures"), "shots": po.get("shots"), "lfr": po.get("lfr"),
-                "ci95_low": (po.get("wilson95") or [None, None])[0], "ci95_high": (po.get("wilson95") or [None, None])[1],
+                "ci95_low": ci[0], "ci95_high": ci[1], "cp_upper95": po.get("cp_upper95"),
                 "per_round_failure_rate": d.get("per_round_failure_rate"), "memory_quop_proxy": d.get("memory_quop_proxy"),
-                "wall_seconds": r["claimant"].get("wall_seconds"), "peak_memory_bytes": r["claimant"].get("peak_memory_bytes"),
+                "wall_seconds": cl.get("wall_seconds"), "peak_memory_bytes": cl.get("peak_memory_bytes"),
                 "authors": [str(a) for a in e.get("authors", [])], "run_url": e.get("run_url"),
-            })
+            }
+            for b in BASES:
+                for k in ("failures", "shots"):
+                    row[f"{b.lower()}_{k}"] = (per.get(b) or {}).get(k)
+            rows.append({c: row[c] for c in COLUMNS})
     return rows
 
 
@@ -41,8 +63,7 @@ def leaderboard_json(board):
 def leaderboard_csv(board):
     rows = leaderboard_rows(board)
     buf = io.StringIO()
-    cols = list(rows[0]) if rows else ["task", "submission_id"]
-    w = csv.DictWriter(buf, fieldnames=cols, lineterminator="\n")
+    w = csv.DictWriter(buf, fieldnames=COLUMNS, lineterminator="\n")
     w.writeheader()
     for r in rows:
         r = dict(r)

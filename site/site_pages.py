@@ -8,6 +8,7 @@ submission declares is labelled as declared or self-reported.
 """
 
 import html
+import json
 
 from site_data import CODE_TEXT, REGIMES, TRACKS, is_record, is_valid, leader, task_result, valid_rows
 from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, page_footer, \
@@ -22,6 +23,42 @@ def esc(s):
 
 def rate(x):
     return "-" if x is None else f"{x:.2e}"
+
+
+def run_href(url):
+    """The attribute-escaped official-run URL, or None when it is missing or not HTTP(S)."""
+    if not isinstance(url, str):
+        return None
+    try:
+        return safe_url(url, allow_relative=False)
+    except ValueError:
+        return None
+
+
+def run_link(url, text="run"):
+    href = run_href(url)
+    return f"<a href='{href}'>{text}</a>" if href else "-"
+
+
+def board_table(cols, rows):
+    """A board table in its horizontal-scroll wrapper.
+
+    ``cols`` is a list of (header HTML, plain-text label, class); every cell
+    carries its column's label as ``data-label`` for the narrow-screen card
+    layout. ``rows`` is a list of cell-HTML lists.
+    """
+    head_cells = "".join(f"<th{f' class={c}' if c else ''}>{h}</th>" for h, _, c in cols)
+    body = "".join("<tr>" + "".join(f"<td data-label='{esc(lab)}'{f' class={c}' if c else ''}>{cell}</td>"
+                                    for (_, lab, c), cell in zip(cols, row)) + "</tr>" for row in rows)
+    return (f"<div class=boardwrap><table class=board><thead><tr>{head_cells}</tr></thead>"
+            f"<tbody>{body}</tbody></table></div>")
+
+
+def q_cell(q):
+    """Q, and Q against the 10^6 MegaQuOp mark."""
+    if q is None:
+        return "-"
+    return f"{q:,.0f}<br><span class=note>{q / MEGAQUOP:.1e} of 10<sup>6</sup></span>"
 
 
 def code_name(code):
@@ -50,13 +87,18 @@ def _close(rel=""):
     return "</main>" + page_footer(rel) + "</body></html>"
 
 
+def attempts_of(e, task):
+    return (e.get("attempts") or {}).get(task, 0)
+
+
 def chips(e, task):
     out = []
     if e.get("baseline"):
         out.append("<span class='lvl baseline'>baseline</span>")
     if is_record(e, task):
+        n = attempts_of(e, task)
         out.append(f"<span class='lvl significant_record'>significant record</span> "
-                   f"<span class=adv>{e['attempts']} attempt{'s' if e['attempts'] != 1 else ''}</span>")
+                   f"<span class=adv>{n} attempt{'s' if n != 1 else ''}</span>")
     elif is_valid(e, task):
         out.append("<span class='lvl valid'>valid</span>")
     else:
@@ -78,40 +120,31 @@ def per_basis(result):
     return "<br>".join(out)
 
 
+BOARD_COLS = [("Entry", "Entry", ""), ("Level", "Level", ""), ("Block LFR", "Block LFR", "num"),
+              ("95% interval", "95% interval", "num"), ("Failures / shots", "Failures / shots", "num"),
+              ("Per basis", "Per basis", ""), ("&epsilon;<sub>r</sub>", "\u03b5_r", "num"), ("Q", "Q", "num"),
+              ("Wall s", "Wall s", "num"), ("Peak MB", "Peak MB", "num"), ("Authors", "Authors", "")]
+
+
 def entry_row(e, result, task, rel=""):
     cl = result["claimant"]
     po = cl["pooled"]
     d = result.get("derived") or {}
-    q = d.get("memory_quop_proxy")
     wall = "-" if cl.get("wall_seconds") is None else f"{cl['wall_seconds']:,.0f}"
     mem = "-" if not cl.get("peak_memory_bytes") else f"{cl['peak_memory_bytes'] / 2**20:,.0f}"
-    return ("<tr>"
-            f"<td><a href='{entry_href(e['submission_id'], rel)}'>{esc(e['submission_id'])}</a></td>"
-            f"<td>{chips(e, task)}</td>"
-            f"<td class=num>{rate(po['lfr'])}</td>"
-            f"<td class=num>{interval(po)}</td>"
-            f"<td class=num>{po['failures']:,} / {po['shots']:,}</td>"
-            f"<td>{per_basis(result)}</td>"
-            f"<td class=num>{rate(d.get('per_round_failure_rate'))}</td>"
-            f"<td class=num>{'-' if q is None else f'{q:,.0f}'}</td>"
-            f"<td class=num>{wall}</td><td class=num>{mem}</td>"
-            f"<td>{authors_compact([str(a) for a in e.get('authors', [])])}</td>"
-            "</tr>")
+    return [f"<a href='{entry_href(e['submission_id'], rel)}'>{esc(e['submission_id'])}</a>",
+            chips(e, task), rate(po["lfr"]), interval(po), f"{po['failures']:,} / {po['shots']:,}",
+            per_basis(result), rate(d.get("per_round_failure_rate")), q_cell(d.get("memory_quop_proxy")),
+            wall, mem, authors_compact([str(a) for a in e.get("authors", [])])]
 
 
-TABLE_HEAD = ("<table class=board><thead><tr><th>Entry</th><th>Level</th><th class=num>Block LFR</th>"
-              "<th class=num>95% interval</th><th class=num>Failures / shots</th><th>Per basis</th>"
-              "<th class=num>&epsilon;<sub>r</sub></th><th class=num>Q</th><th class=num>Wall s</th>"
-              "<th class=num>Peak MB</th><th>Authors</th></tr></thead><tbody>")
-
-
-def leader_line(board, task, regime):
+def leader_line(board, task, regime, rel=""):
     lead, initial = leader(board, task, regime)
     if not lead:
         return "<p class=leader>No reigning record.</p>"
     name = esc(lead["id"])
     if lead["id"] in board["entries"]:
-        name = f"<a href='{entry_href(lead['id'])}'>{name}</a>"
+        name = f"<a href='{entry_href(lead['id'], rel)}'>{name}</a>"
     return (f"<p class=leader>Reigning record: <b>{name}</b>"
             f"{' &middot; the best pinned baseline, provisional until freeze' if initial else ''}</p>")
 
@@ -121,9 +154,9 @@ def regime_tables(board, task, rel=""):
     for regime in REGIMES:
         rows = valid_rows(board, task, regime)
         P.append(f"<div class=regime>{regime_label(regime)}</div>")
-        P.append(leader_line(board, task, regime).replace("href='entries/", f"href='{rel}entries/"))
+        P.append(leader_line(board, task, regime, rel))
         if rows:
-            P.append(TABLE_HEAD + "".join(entry_row(e, r, task, rel) for e, r in rows) + "</tbody></table>")
+            P.append(board_table(BOARD_COLS, [entry_row(e, r, task, rel) for e, r in rows]))
         else:
             P.append("<p class=note>No valid entries yet.</p>")
     return "".join(P)
@@ -146,12 +179,21 @@ def home_page(board):
         for name, t in board["tasks"].items():
             if t["track"] != track:
                 continue
-            lead = esc((leader(board, name, "general")[0] or {}).get("id", "-"))
-            n_valid = sum(1 for e in board["entries"].values() if is_valid(e, name))
-            n_sig = sum(1 for e in board["entries"].values() if is_record(e, name))
+            per_regime, n_valid, n_sig = [], {}, {}
+            for regime in REGIMES:
+                lab = regime_label(regime)
+                lead = esc((leader(board, name, regime)[0] or {}).get("id", "-"))
+                per_regime.append(f"<dt>Leader, {lab}</dt><dd>{lead}</dd>"
+                                  f"<dt>Best LFR, {lab}</dt><dd>{rate(best_lfr(board, name, regime))}</dd>")
+                es = [e for e in board["entries"].values() if e["training_regime"] == regime]
+                n_valid[regime] = sum(1 for e in es if is_valid(e, name))
+                n_sig[regime] = sum(1 for e in es if is_record(e, name))
+
+            def split(n):
+                return f"{sum(n.values())} ({', '.join(f'{n[r]} {regime_label(r)}' for r in REGIMES)})"
+
             b = t["bases"].get("Z", {})
             model = (f"{b['detectors']} det., {b['mechanisms']:,} mech." if isinstance(b.get("mechanisms"), int) else "-")
-            best = best_lfr(board, name, "general")
             P.append("<div class=taskcard>"
                      f"<h3><a href='{task_href(name)}'>{code_name(t['code'])} at p = {esc(t['p'])}</a></h3>"
                      f"<p>{esc(CODE_TEXT.get(t['code'], ''))} {esc(t['code'].split('-')[2])} rounds, X and Z "
@@ -159,27 +201,24 @@ def home_page(board):
                      "<dl class=facts>"
                      f"<dt>Role</dt><dd>{'reference' if t['role'] == 'reference' else 'ranked'}</dd>"
                      f"<dt>Model (Z)</dt><dd>{model}</dd>"
-                     f"<dt>Leader</dt><dd>{lead}</dd>"
-                     f"<dt>Best LFR</dt><dd>{rate(best)}</dd>"
-                     f"<dt>Entries</dt><dd>{n_valid} valid</dd>"
-                     f"<dt>Significant records</dt><dd>{n_sig}</dd>"
+                     + "".join(per_regime) +
+                     f"<dt>Valid entries</dt><dd>{split(n_valid)}</dd>"
+                     f"<dt>Significant records</dt><dd>{split(n_sig)}</dd>"
                      "</dl></div>")
         P.append("</div>")
     recent = [board["entries"][s] for s in reversed(board["order"])][:8]
     P.append("<h2>Recently evaluated</h2>")
     if recent:
-        P.append("<table class=board><thead><tr><th>Entry</th><th>Regime</th><th>Tasks</th><th>Significant records"
-                 "</th><th>Authors</th></tr></thead><tbody>")
+        rows = []
         for e in recent:
             ts = sorted((e["envelope"].get("tasks") or {}))
             recs = [t for t in ts if is_record(e, t)]
             task_links = ", ".join(f"<a href='{task_href(t)}'>{esc(t)}</a>" for t in ts)
-            P.append(f"<tr><td><a href='{entry_href(e['submission_id'])}'>{esc(e['submission_id'])}</a></td>"
-                     f"<td>{regime_label(e['training_regime'])}</td>"
-                     f"<td>{task_links}</td>"
-                     f"<td>{esc(', '.join(recs) or '-')}</td>"
-                     f"<td>{authors_compact([str(a) for a in e.get('authors', [])])}</td></tr>")
-        P.append("</tbody></table>")
+            rows.append([f"<a href='{entry_href(e['submission_id'])}'>{esc(e['submission_id'])}</a>",
+                         esc(regime_label(e['training_regime'])), task_links, esc(', '.join(recs) or '-'),
+                         authors_compact([str(a) for a in e.get('authors', [])])])
+        P.append(board_table([("Entry", "Entry", ""), ("Regime", "Regime", ""), ("Tasks", "Tasks", ""),
+                              ("Significant records", "Significant records", ""), ("Authors", "Authors", "")], rows))
     else:
         P.append(f"<p>No official results yet. Until the suite is frozen, the reigning records are the pinned "
                  f"baselines; see <a href='{REPO}/SUBMIT.md'>how to submit</a>.</p>")
@@ -223,9 +262,10 @@ def entry_page(board, sid):
     e = board["entries"][sid]
     env = e["envelope"]
     rel = "../"
-    P = _shell(sid, f"entries/{sid}.html", f"A <b>{regime_label(e['training_regime'])}</b> decoder, evaluated in "
-               f"<a href='{esc(safe_url(e['run_url'], allow_relative=False))}'>this official run</a>.",
-               board["status"], rel)
+    href = run_href(e.get("run_url"))
+    run = f"<a href='{href}'>this official run</a>" if href else "an official run"
+    P = _shell(sid, f"entries/{sid}.html", f"A <b>{esc(regime_label(e['training_regime']))}</b> decoder, evaluated in "
+               f"{run}.", board["status"], rel)
     P.append("<main class=wrap>")
     checks = env.get("checks") or {}
     if checks:
@@ -240,18 +280,7 @@ def entry_page(board, sid):
         if cl.get("dnf") or not cl.get("pooled"):
             P.append(f"<p>DNF: {esc(cl.get('error') or 'no result')}</p>")
             continue
-        po = cl["pooled"]
-        ld = (r.get("leader") or {}).get("pooled") or {}
-        v = (env.get("verdicts") or {}).get(task, {})
-        P.append("<dl class=facts>"
-                 f"<dt>Block LFR</dt><dd>{rate(po['lfr'])} ({po['failures']:,} / {po['shots']:,}; 95% {interval(po)})</dd>"
-                 f"<dt>Per basis</dt><dd>{per_basis(r).replace('<br>', ' &middot; ')}</dd>"
-                 f"<dt>Reigning record, same shots</dt><dd>{rate(ld.get('lfr'))}</dd>"
-                 f"<dt>Wall-clock</dt><dd>{cl.get('wall_seconds') or 0:,.0f} s, measured by the evaluator</dd>"
-                 f"<dt>Self-reported</dt><dd class=selfrep>{esc(cl.get('self_reported') or '-')}</dd>"
-                 + (f"<dt>Seed B p-value</dt><dd>{v['p_seed_b']:.2e}</dd>" if "p_seed_b" in v else "")
-                 + (f"<dt>Reduction, seeds A+B</dt><dd>{v['reduction_pooled']:.1%}</dd>" if v.get("reduction_pooled") is not None else "")
-                 + "</dl>")
+        P.append(result_facts(env, task, r))
     dec = e.get("declared") or {}
     prov = dec.get("provenance") if isinstance(dec.get("provenance"), dict) else {}
     P.append("<h2>Declared by the submitter</h2><dl class=facts>"
@@ -273,6 +302,63 @@ def entry_page(board, sid):
              f"<a href='{REPO}/board/results/{esc(sid)}.json'>result envelope</a></p>")
     P.append(_close(rel))
     return "\n".join(P)
+
+
+def _counts(pooled):
+    if not pooled or pooled.get("failures") is None:
+        return "-"
+    return f"{rate(pooled.get('lfr'))} ({pooled['failures']:,} / {pooled['shots']:,})"
+
+
+def _pct(x):
+    return "-" if x is None else f"{x:.1%}"
+
+
+def result_facts(env, task, r):
+    """The fact list of one task result: measured, derived, seed A, seed B and the verdict."""
+    cl = r["claimant"]
+    po = cl["pooled"]
+    ld = (r.get("leader") or {}).get("pooled") or {}
+    d = r.get("derived") or {}
+    a = (env.get("stage_a") or {}).get(task) or {}
+    v = (env.get("verdicts") or {}).get(task) or {}
+    wall = "-" if cl.get("wall_seconds") is None else f"{cl['wall_seconds']:,.0f} s"
+    mem = "-" if not cl.get("peak_memory_bytes") else f"{cl['peak_memory_bytes'] / 2**20:,.0f} MB"
+    selfrep = cl.get("self_reported")
+    selfrep = "-" if selfrep is None else esc(json.dumps(selfrep, sort_keys=True))
+    er_ci = d.get("per_round_failure_rate_ci95") or [None, None]
+    F = ["<dl class=facts>",
+         f"<dt>Block LFR</dt><dd>{rate(po['lfr'])} ({po['failures']:,} / {po['shots']:,}; 95% {interval(po)})</dd>",
+         f"<dt>Per basis</dt><dd>{per_basis(r).replace('<br>', ' &middot; ')}</dd>",
+         f"<dt>Reigning record, same shots</dt><dd>{_counts(ld)}</dd>",
+         f"<dt>Wall-clock</dt><dd>{wall}, measured by the evaluator</dd>",
+         f"<dt>Peak memory</dt><dd>{mem}, measured by the evaluator</dd>",
+         f"<dt>Self-reported</dt><dd class=selfrep>{selfrep}</dd>",
+         f"<dt>&epsilon;<sub>r</sub></dt><dd>{rate(d.get('per_round_failure_rate'))}"
+         + (f" (95% {rate(er_ci[0])} &ndash; {rate(er_ci[1])})" if er_ci[1] is not None else "")
+         + ", derived, never ranked</dd>",
+         f"<dt>Q</dt><dd>{q_cell(d.get('memory_quop_proxy')).replace('<br>', ' ')}, derived, never ranked</dd>"]
+    if a.get("claimed"):
+        F.append("<dt>Seed A, paired</dt><dd>"
+                 + (f"{a['wins']:,} wins, {a['losses']:,} losses; " if "wins" in a else "")
+                 + (f"p = {a['p']:.2e}" if isinstance(a.get("p"), (int, float)) else "p = -")
+                 + (f"; reduction {_pct(a.get('reduction'))}" if "reduction" in a else "")
+                 + (f"; Holm {'rejects' if a.get('holm_rejects') else 'does not reject'}" if "holm_rejects" in a else "")
+                 + "</dd>")
+    sb = r.get("stage_b") or {}
+    if sb:
+        F.append(f"<dt>Seed B, claimant</dt><dd>{_counts((sb.get('claimant') or {}).get('pooled'))}</dd>"
+                 f"<dt>Seed B, reigning record</dt><dd>{_counts((sb.get('leader') or {}).get('pooled'))}</dd>")
+    if "p_seed_b" in v:
+        F.append(f"<dt>Seed B p-value</dt><dd>{v['p_seed_b']:.2e}</dd>")
+    if v.get("reduction_pooled") is not None:
+        F.append(f"<dt>Reduction, seeds A+B</dt><dd>{_pct(v['reduction_pooled'])}</dd>")
+    if v:
+        why = v.get("reason") or v.get("note")
+        F.append(f"<dt>Verdict</dt><dd>{'significant record' if v.get('significant_record') else 'not a significant record'}"
+                 + (f": {esc(why)}" if why else "") + "</dd>")
+    F.append("</dl>")
+    return "".join(F)
 
 
 def rules_page(board):
@@ -308,14 +394,15 @@ def significant_records_page(board):
     if not rows:
         P.append("<p>None yet. The reigning records are the pinned baselines.</p>")
     else:
-        P.append("<table class=board><thead><tr><th>Entry</th><th>Task</th><th>Regime</th><th class=num>Reduction, "
-                 "seeds A+B</th><th class=num>Attempts</th></tr></thead><tbody>")
+        cells = []
         for e, t in rows:
             v = e["envelope"]["verdicts"][t]
-            P.append(f"<tr><td><a href='{entry_href(e['submission_id'])}'>{esc(e['submission_id'])}</a></td>"
-                     f"<td><a href='{task_href(t)}'>{esc(t)}</a></td><td>{regime_label(e['training_regime'])}</td>"
-                     f"<td class=num>{v.get('reduction_pooled', 0):.1%}</td><td class=num>{e['attempts']}</td></tr>")
-        P.append("</tbody></table>")
+            cells.append([f"<a href='{entry_href(e['submission_id'])}'>{esc(e['submission_id'])}</a>",
+                          f"<a href='{task_href(t)}'>{esc(t)}</a>", esc(regime_label(e['training_regime'])),
+                          _pct(v.get("reduction_pooled")), str(attempts_of(e, t))])
+        P.append(board_table([("Entry", "Entry", ""), ("Task", "Task", ""), ("Regime", "Regime", ""),
+                              ("Reduction, seeds A+B", "Reduction, seeds A+B", "num"),
+                              ("Attempts", "Attempts", "num")], cells))
     P.append(_close())
     return "\n".join(P)
 
@@ -327,14 +414,20 @@ def attempts_page(board):
     if not board["attempts"]:
         P.append("<p>No attempts yet.</p>")
     else:
-        P.append("<table class=board><thead><tr><th>Entry</th><th>Authors</th><th>Claimed</th><th>Regime</th>"
-                 "<th>Significant records</th><th>Run</th></tr></thead><tbody>")
+        def task_links(ts):
+            return ", ".join(f"<a href='{task_href(t)}'>{esc(t)}</a>" if t in board["tasks"] else esc(t)
+                             for t in ts or []) or "none"
+
+        rows = []
         for a in board["attempts"]:
-            P.append(f"<tr><td>{esc(a['submission_id'])}</td><td>{authors_compact([str(x) for x in a['authors']])}</td>"
-                     f"<td>{esc(', '.join(a['claims']))}</td><td>{regime_label(a['training_regime'])}</td>"
-                     f"<td>{esc(', '.join(a['significant_records']) or 'none')}</td>"
-                     f"<td><a href='{esc(safe_url(a['run_url'], allow_relative=False))}'>run</a></td></tr>")
-        P.append("</tbody></table>")
+            sid = str(a.get("submission_id", ""))
+            name = f"<a href='{entry_href(sid)}'>{esc(sid)}</a>" if sid in board["entries"] else esc(sid)
+            rows.append([name, authors_compact([str(x) for x in a.get("authors") or []]), task_links(a.get("claims")),
+                         esc(regime_label(str(a.get("training_regime", "")))), task_links(a.get("significant_records")),
+                         run_link(a.get("run_url"))])
+        P.append(board_table([("Entry", "Entry", ""), ("Authors", "Authors", ""), ("Claimed", "Claimed", ""),
+                              ("Regime", "Regime", ""), ("Significant records", "Significant records", ""),
+                              ("Run", "Run", "")], rows))
     P.append(_close())
     return "\n".join(P)
 

@@ -44,15 +44,40 @@ def _results_order(root):
 
 
 def _json(path, default):
-    return json.loads(path.read_text()) if path.exists() else default
+    """Parse a JSON file; a missing file gives ``default``, a malformed or unreadable one ``{}``."""
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text())
+    except (ValueError, RecursionError, OSError):
+        return {}
+
+
+def _handles(authors):
+    return {str(a).strip().lower() for a in authors or []}
+
+
+def attempts_used(attempts, sid, authors, task):
+    """Official attempts on ``task`` by any of ``authors``, up to and including ``sid``'s own ledger row.
+
+    RULES.md: each author has at most three attempts per task and task
+    version, shared across both regimes. Handles compare case-insensitively.
+    """
+    mine, n = _handles(authors), 0
+    for a in attempts:
+        if task in (a.get("claims") or []) and mine & _handles(a.get("authors")):
+            n += 1
+        if a.get("submission_id") == sid:
+            break
+    return n
 
 
 def load_board(root=ROOT):
     root = pathlib.Path(root)
     suite = json.loads((root / "suite" / "suite.json").read_text())
-    manifest = _json(root / "suite" / "tasks" / "MANIFEST.json", {"tasks": {}})["tasks"]
+    manifest = _json(root / "suite" / "tasks" / "MANIFEST.json", {}).get("tasks", {})
     leaders = json.loads((root / "board" / "leaders.json").read_text())["leaders"]
-    attempts = _json(root / "board" / "attempts.json", {"attempts": []})["attempts"]
+    attempts = _json(root / "board" / "attempts.json", {}).get("attempts", [])
     tasks = {}
     for t in suite["tasks"]:
         name = t["id"].rsplit("-", 2)[0]
@@ -66,7 +91,8 @@ def load_board(root=ROOT):
         r = json.loads(p.read_text())
         sub = _json(root / "submissions" / r["submission_id"] / "submission.json", {})
         r["declared"] = sub if isinstance(sub, dict) else {}
-        r["attempts"] = sum(1 for a in attempts if a["submission_id"] == r["submission_id"])
+        r["attempts"] = {t: attempts_used(attempts, r["submission_id"], r.get("authors"), t)
+                         for t in (r["envelope"].get("tasks") or {})}
         entries[r["submission_id"]] = r
     order = [s for s in _results_order(root) if s in entries]
     order += [s for s in sorted(entries) if s not in order]

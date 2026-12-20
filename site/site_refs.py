@@ -1,8 +1,8 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: site/site_refs.py
 #   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: decoder page title and description; otherwise unchanged
-"""The bibliography: refs.bib parsed once at import, inline citations, and the references page."""
+#   adapted: decoder page title and description; refs.bib is read from the build's root, not at import; otherwise unchanged
+"""The bibliography: refs.bib parsed from the build's root, inline citations, and the references page."""
 
 import html
 import os
@@ -14,14 +14,14 @@ from site_render import REPO, draft_banner, head, page_footer, page_hero, safe_u
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def load_refs():
+def load_refs(root=ROOT):
     """Parse refs.bib into an ordered list of entries.
 
     Each entry is a dict of lowercased field -> value plus 'key' and 'type'.
     No external dependency: a BibTeX file is regular enough that a brace-aware
     scan handles it.
     """
-    path = os.path.join(ROOT, "refs.bib")
+    path = os.path.join(str(root), "refs.bib")
     try:
         text = open(path, encoding="utf-8").read()
     except Exception:
@@ -56,9 +56,6 @@ def load_refs():
     return entries
 
 
-REFS = load_refs()
-
-
 def _surnames(author_field):
     """Return the lowercased surnames in a BibTeX 'and'-joined author string.
 
@@ -72,7 +69,7 @@ def _surnames(author_field):
     return [s for s in out if s]
 
 
-def resolve_ref(s):
+def resolve_ref(s, refs):
     """Map a free-text reference string from a submission to a refs.bib key, or None.
 
     Map a free-text reference string from a submission (e.g. 'arXiv:2504.08887' or
@@ -83,7 +80,7 @@ def resolve_ref(s):
     # modern (2504.08887) or old-style (quant-ph/9707021) arXiv id
     am = re.search(r"(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?/\d{7})", low)
     aid = am.group(1) if am else None
-    for e in REFS:
+    for e in refs:
         if aid and e.get("eprint", "").strip() == aid:
             return e["key"]
         doi = e.get("doi", "").lower()
@@ -92,14 +89,14 @@ def resolve_ref(s):
     if aid:
         return None
     toks = [t for t in re.split(r"[,\s]+", low) if len(t) > 2]
-    for e in REFS:
+    for e in refs:
         sn = set(_surnames(e.get("author", "")))
         if sn and toks and set(toks) <= sn:
             return e["key"]
     return None
 
 
-def cite(s, rel=""):
+def cite(s, refs, rel=""):
     """Render a reference string as a link.
 
     An arXiv reference links straight to the paper on arXiv; any other reference
@@ -114,7 +111,7 @@ def cite(s, rel=""):
             return html.escape(s)
         href = safe_url(f"https://arxiv.org/abs/{aid}")
         return f'<a href="{href}">{html.escape(s)}</a>'
-    key = resolve_ref(s)
+    key = resolve_ref(s, refs)
     if key:
         fragment = urllib.parse.quote(key, safe="-._~")
         href = safe_url(f"{rel}references.html#{fragment}")
@@ -203,7 +200,7 @@ def fmt_citation(e, extra=""):
 
 
 
-def references_page(status):
+def references_page(status, root=ROOT):
     """Page listing every bib entry."""
     P = [head("References | Decoder Challenge", rel="", path="references.html",
               description="The papers and tools the Decoder Challenge cites.")]
@@ -212,7 +209,7 @@ def references_page(status):
     P.append("<main class=wrap>")
     P.append('<p style="color:var(--mut);max-width:60ch">The machine-readable source is '
              f'<a href="{REPO}/refs.bib">refs.bib</a>.</p>')
-    for e in sorted(REFS, key=lambda e: e["key"].lower()):
+    for e in sorted(load_refs(root), key=lambda e: e["key"].lower()):
         P.append(fmt_citation(e))
     P.append("</main>" + page_footer() + "</body></html>")
     return "\n".join(P)

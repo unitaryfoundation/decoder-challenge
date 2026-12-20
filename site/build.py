@@ -46,7 +46,7 @@ def build(out, root=ROOT):
     write(out, "rules.html", site_pages.rules_page(board), pages)
     write(out, "significant-records.html", site_pages.significant_records_page(board), pages)
     write(out, "attempts.html", site_pages.attempts_page(board), pages)
-    write(out, "references.html", site_refs.references_page(status), pages)
+    write(out, "references.html", site_refs.references_page(status, root), pages)
     write(out, "404.html", site_pages.not_found_page(status), pages)
     for name in board["tasks"]:
         write(out, f"tasks/{name}.html", site_pages.task_page(board, name), pages)
