@@ -73,6 +73,24 @@ def cmd_dnf(args):
     print(json.dumps({"include": out}))
 
 
+def cmd_leader_is(args):
+    """Tasks of a general claim whose instance_specific leader is a different entry, and so needs its
+    own decode on the stage's shots. Seed B: only tasks that passed seed A against that leader too."""
+    out = []
+    keep = None
+    if args.stage == "B":
+        sa = pathlib.Path(args.results) / "stage-a.json"
+        keep = set(json.loads(sa.read_text()).get("seed_b_leader_is_tasks", [])) if sa.exists() else set()
+    for p in sorted(pathlib.Path(args.results).glob(f"*.{args.stage}/result.json")):
+        r = json.loads(p.read_text())
+        if r.get("regime") != "general" or r.get("leader_is") in (None, r.get("leader")):
+            continue
+        if keep is not None and r["task"] not in keep:
+            continue
+        out.append({"task": r["task"]})
+    print(json.dumps({"include": out}))
+
+
 def cmd_publish(args):
     env = json.loads(pathlib.Path(args.envelope).read_text())
     plan = json.loads(pathlib.Path(args.plan).read_text())
@@ -112,12 +130,15 @@ def main(argv=None):
     p = sub.add_parser("dnf")
     p.add_argument("--results", required=True)
     p.add_argument("--stage", required=True, choices=["A", "B"])
+    p = sub.add_parser("leader-is")
+    p.add_argument("--results", required=True)
+    p.add_argument("--stage", required=True, choices=["A", "B"])
     p = sub.add_parser("publish")
     p.add_argument("--envelope", required=True)
     p.add_argument("--plan", required=True)
     p.add_argument("--run-url", required=True)
     args = ap.parse_args(argv)
-    {"prepare": cmd_prepare, "dnf": cmd_dnf, "publish": cmd_publish}[args.cmd](args)
+    {"prepare": cmd_prepare, "dnf": cmd_dnf, "leader-is": cmd_leader_is, "publish": cmd_publish}[args.cmd](args)
 
 
 if __name__ == "__main__":

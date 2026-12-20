@@ -319,3 +319,30 @@ def test_references_come_from_the_build_root(tmp_path):
     real = site_refs.load_refs(ROOT)
     q = next(e for e in real if e["key"] == "qldpcchallenge")
     assert "github.com/unitaryfoundation/qldpc-challenge" in site_refs.fmt_citation(q).split("refbody")[1]
+
+
+def test_a_general_record_that_replaced_the_instance_specific_leader_is_shown_under_both(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "gen1", {QL: task_result(QL, pooled(10))}, record=[QL],
+              extra_env={"verdicts": {QL: {"significant_record": True, "reduction_pooled": 0.08,
+                                           "replaces_instance_specific": True,
+                                           "against_instance_specific": {"significant_record": True,
+                                                                         "reduction_pooled": 0.12}}}})
+    write_ledger(root, [("gen1", ["@a"], [QL], [QL])])
+    leaders = json.loads((root / "board" / "leaders.json").read_text())
+    for regime in ("general", "instance_specific"):
+        leaders["leaders"][f"{QL}|{regime}"] = {"id": "gen1", "submission": "submissions/gen1", "decoder": "m:d"}
+    (root / "board" / "leaders.json").write_text(json.dumps(leaders))
+    build.build(tmp_path / "out", root=root)
+    index = read(tmp_path, "index.html")
+    card = index[index.index(f"tasks/{QL}.html"):].split("</dl>")[0]
+    assert "<dt>Best LFR, instance-specific</dt><dd>5.00e-03</dd>" in card
+    assert "<dd>1 (1 general, 1 instance-specific)</dd>" in card
+    task = read(tmp_path, f"tasks/{QL}.html")
+    general, inst = task.split("<div class=regime>instance-specific</div>")
+    assert "gen1" in general and "gen1" in inst and "No valid entries yet." not in inst
+    assert "also beat the instance-specific leader" in inst and "also beat" not in general
+    assert "replaced: the record also beat it" in read(tmp_path, "entries/gen1.html")
+    sig = read(tmp_path, "significant-records.html")
+    assert "Also instance-specific leader" in sig and ">yes<" in sig
+    assert "also replaces the" in read(tmp_path, "rules.html")
