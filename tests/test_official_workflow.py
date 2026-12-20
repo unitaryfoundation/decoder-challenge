@@ -23,3 +23,13 @@ def test_missing_checks_json_fails_the_checks_job():
     # or host error, which must fail the job rather than record an attempt as failed checks.
     line = next(l for l in WF.splitlines() if "out/checks.json" in l and "GITHUB_OUTPUT" in l)
     assert "exists()" not in line
+
+
+def test_no_job_holds_two_decoders_near_the_cap():
+    # The claimant's job runs it alone; the reigning record decodes the same shots in leader-a/leader-b.
+    assert "--claimant-only --out out ;;" in WF.split("stage-a|stage-b)")[1].split(";;")[0] + ";;"
+    leader = WF.split("leader-a|leader-b)")[1].split(";;")[0]
+    assert "--leader-only" in leader and '--inputs-from "results/$TASK.$stage"' in leader
+    assert "needs.leader-a.result != 'failure'" in job("decide-a")
+    assert "needs.leader-b.result != 'failure'" in job("final")
+    assert "stage-a" in job("leader-a") and "stage-b" in job("leader-b")
