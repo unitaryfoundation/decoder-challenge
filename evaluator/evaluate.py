@@ -12,9 +12,11 @@ fresh runner) and judge them together:
   check, determinism and shot permutation, and for `general` entries a smoke
   check on a model the suite does not contain.
 - task: one task and one stage. It draws a fresh seed inside this process,
-  samples both bases, runs the claimant in one container under the task's
-  cap, runs the reigning record on the same shots, and writes the task's
-  result. The detection events and observables are archived as .npy files
+  samples both bases, calibrates the task's cap on this runner, runs the
+  claimant in one container under that cap, and writes the task's result.
+  An official run decodes the reigning record on the same shots in a job of
+  its own (--leader-only, on the archived inputs), under its own runner's
+  cap; without --claimant-only, as in development, both run here. The detection events and observables are archived as .npy files
   with their SHA-256. The seed is written only to the sealed part of the
   result, never to arguments, the environment or the log.
 - adjudicate: the significance rule. At stage A it applies Holm–Bonferroni
@@ -63,9 +65,11 @@ GATE_CAP_S = 900
 CAP_MULTIPLIER = 10
 CALIBRATION = {"submission": str(ROOT / "baselines"), "decoder": "baselines:bplsd", "id": "calibration-bplsd0"}
 CALIBRATION_MIN_SHOTS = 100
-# A job holds the calibration, the claimant and the reigning record, each under the cap, within the
-# 6-hour limit of a hosted runner. So the calibrated cap is held to at most this multiple of the
-# suite's nominal cap, and a run where that bites is flagged.
+# An official job holds the image build, the sampling, the calibration and one decoder under the cap
+# (official.yml runs the claimant, the reigning record, a DNF rerun and the instance_specific leader
+# in jobs of their own), within the 350-minute job timeout. So the calibrated cap is held to at most
+# this multiple of the suite's nominal cap (1.5 x 9,000 s = 13,500 s), and a run where that bites is
+# flagged.
 CAP_CEILING = 1.5
 UNSEEN_SHOTS = 2000
 

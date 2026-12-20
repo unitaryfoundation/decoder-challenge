@@ -105,7 +105,8 @@ def test_cmd_task_calibrates_unless_a_cap_is_given(tmp_path, monkeypatch):
             "--stage", "A", "--draft-seed", "1", "--image", "img"]
     evaluate.main(base + ["--shots", "200", "--out", str(tmp_path / "official")])
     rec = json.loads((tmp_path / "official" / f"{TASK}.A" / "result.json").read_text())
-    # The calibration, then the claimant and the reigning record (here also BP+LSD-0), all under one cap.
+    # Without --claimant-only (development): the calibration, then the claimant and the reigning record
+    # (here also BP+LSD-0) in one job, under one cap. Official runs split them (see the test below).
     assert [c["decoder"] for c in runs[-1].calls] == ["baselines:bplsd", "d:x", "baselines:bplsd"]
     assert runs[-1].calls[0]["shots"] == {"x": 100, "z": 100}
     assert runs[-1].calls[1]["cap"] == runs[-1].calls[2]["cap"] == rec_cap(tmp_path)
