@@ -32,13 +32,20 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--revision", required=True, help="the commit whose baselines.py this copies")
     ap.add_argument("--authors", nargs="+", default=["@MathysRennela", "@vprusso"])
+    ap.add_argument("--only", nargs="+", help="write only these baseline names from suite.json")
     args = ap.parse_args(argv)
     suite = json.loads((ROOT / "suite" / "suite.json").read_text())
     max_iter = suite["max_iter"]
     if not isinstance(max_iter, int):
         raise SystemExit("suite.json has no pinned max_iter yet")
     version = suite["version"].split("-")[0]
-    for name, b in suite["baselines"].items():
+    selected = suite["baselines"]
+    if args.only:
+        unknown = sorted(set(args.only) - set(selected))
+        if unknown:
+            raise SystemExit(f"unknown baseline(s): {unknown}")
+        selected = {k: selected[k] for k in args.only}
+    for name, b in selected.items():
         attr = b["module"].split(":", 1)[1]
         tasks = []
         for t in suite["tasks"]:

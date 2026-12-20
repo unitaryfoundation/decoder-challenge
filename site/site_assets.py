@@ -1052,6 +1052,7 @@ BOARD_CSS = f"""
 .lvl.record{{background:{ACCENT};color:#fff;border-color:{ACCENT}}}
 .lvl.valid{{background:transparent}}
 .lvl.baseline{{background:#eee;color:#333}}
+.lvl.draft{{background:#fef3c7;color:#92400e;border-color:#fde68a}}
 .lvl.invalid{{background:#fdecec;color:#9b1c1c;border-color:#f5c2c2}}
 .adv{{font-size:12px;color:{ACCENT};font-weight:700}}
 table.board{{width:100%;border-collapse:collapse;font-size:14px;table-layout:auto}}

@@ -346,3 +346,162 @@ def test_a_general_record_that_replaced_the_instance_specific_leader_is_shown_un
     sig = read(tmp_path, "significant-records.html")
     assert "Also instance-specific leader" in sig and ">yes<" in sig
     assert "also replaces the" in read(tmp_path, "rules.html")
+
+
+def test_draft_results_show_draft_chips_and_provisional_budgets(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "draft1", {SURF: task_result(SURF, pooled(12))}, record=[SURF],
+              extra_env={"label": "draft", "task_version": "0.1.0-draft"})
+    write_ledger(root, [("draft1", ["@a"], [SURF], [SURF])])
+    build.build(tmp_path / "out", root=root)
+    task = read(tmp_path, f"tasks/{SURF}.html")
+    assert "9,400 (provisional, draft)" in task and "9,000 s (provisional, draft)" in task
+    assert "lvl draft'>draft<" in task
+    assert "lvl draft'>draft<" in read(tmp_path, "index.html")
+    assert "lvl draft'>draft<" in read(tmp_path, "entries/draft1.html")
+    assert "lvl draft'>draft<" in read(tmp_path, "significant-records.html")
+    row = json.loads(read(tmp_path, "leaderboard.json"))["entries"][0]
+    assert row["label"] == "draft" and row["task_version"] == "0.1.0-draft"
+    csv_row = list(csv.DictReader(io.StringIO(read(tmp_path, "leaderboard.csv"))))[0]
+    assert csv_row["label"] == "draft"
+
+
+def test_version_bump_resets_board_attempt_counts_and_regimes_share_them(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "v1-gen1", {SURF: task_result(SURF, pooled(30))}, regime="general", authors=["@Alice"],
+              extra_env={"task_version": "0.1.0-draft"})
+    add_entry(root, "v1-is2", {SURF: task_result(SURF, pooled(20))}, regime="instance_specific", authors=["@alice"],
+              extra_env={"task_version": "0.1.0-draft"})
+    add_entry(root, "v1-gen3", {SURF: task_result(SURF, pooled(12))}, regime="general", authors=["@ALICE"],
+              record=[SURF], extra_env={"task_version": "0.1.0-draft"})
+    add_entry(root, "v2-gen1", {SURF: task_result(SURF, pooled(10))}, regime="general", authors=["@alice"],
+              record=[SURF], extra_env={"task_version": "0.1.0"})
+    (root / "board" / "attempts.json").write_text(json.dumps({"attempts": [
+        {"submission_id": "v1-gen1", "task_version": "0.1.0-draft", "authors": ["@Alice"], "claims": [SURF],
+         "training_regime": "general", "significant_records": [], "run_url": "https://example.org/r"},
+        {"submission_id": "v1-is2", "task_version": "0.1.0-draft", "authors": ["@alice"], "claims": [SURF],
+         "training_regime": "instance_specific", "significant_records": [], "run_url": "https://example.org/r"},
+        {"submission_id": "v1-gen3", "task_version": "0.1.0-draft", "authors": ["@ALICE"], "claims": [SURF],
+         "training_regime": "general", "significant_records": [SURF], "run_url": "https://example.org/r"},
+        {"submission_id": "v2-gen1", "task_version": "0.1.0", "authors": ["@alice"], "claims": [SURF],
+         "training_regime": "general", "significant_records": [SURF], "run_url": "https://example.org/r"},
+    ]}))
+    build.build(tmp_path / "out", root=root)
+    rows = {r["submission_id"]: r["attempts"] for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"]}
+    assert rows["v1-gen1"] == 1 and rows["v1-is2"] == 2 and rows["v1-gen3"] == 3
+    assert rows["v2-gen1"] == 1
+    att = read(tmp_path, "attempts.html")
+    assert "<td data-label='Task version'>0.1.0-draft</td>" in att
+    assert "<td data-label='Task version'>0.1.0</td>" in att
+    sig = read(tmp_path, "significant-records.html")
+    assert "<td data-label='Task version'>0.1.0-draft</td>" in sig
+    assert "<td data-label='Task version'>0.1.0</td>" in sig
+
+
+def test_multi_author_attempt_count_is_max_per_author(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "a1", {SURF: task_result(SURF, pooled(30))}, authors=["@alice"],
+              extra_env={"task_version": "0.1.0"})
+    add_entry(root, "b1", {SURF: task_result(SURF, pooled(25))}, authors=["@bob"],
+              extra_env={"task_version": "0.1.0"})
+    add_entry(root, "ab2", {SURF: task_result(SURF, pooled(12))}, authors=["@Alice", "@Bob"], record=[SURF],
+              extra_env={"task_version": "0.1.0"})
+    (root / "board" / "attempts.json").write_text(json.dumps({"attempts": [
+        {"submission_id": "a1", "task_version": "0.1.0", "authors": ["@alice"], "claims": [SURF],
+         "training_regime": "general", "significant_records": [], "run_url": "https://example.org/r"},
+        {"submission_id": "b1", "task_version": "0.1.0", "authors": ["@bob"], "claims": [SURF],
+         "training_regime": "general", "significant_records": [], "run_url": "https://example.org/r"},
+        {"submission_id": "ab2", "task_version": "0.1.0", "authors": ["@Alice", "@Bob"], "claims": [SURF],
+         "training_regime": "general", "significant_records": [SURF], "run_url": "https://example.org/r"},
+    ]}))
+    build.build(tmp_path / "out", root=root)
+    rows = {r["submission_id"]: r["attempts"] for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"]}
+    assert rows["a1"] == 1 and rows["b1"] == 1 and rows["ab2"] == 2
+
+
+def test_single_fault_gate_pass_rates_are_published_on_board(tmp_path):
+    root = tree(tmp_path)
+    gate = {
+        "passed": True,
+        "bar": 0.98,
+        "bases": {
+            "x": {"empty_syndrome_trivial": True, "passed": True, "fraction_correct": {"no_flip": 0.995, "flip": 0.991}},
+            "z": {"empty_syndrome_trivial": True, "passed": True, "fraction_correct": {"no_flip": 1.0, "flip": 0.987}},
+        },
+    }
+    add_entry(root, "baseline-bplsd0", {QL: task_result(QL, pooled(25))},
+              extra_env={"label": "draft", "checks": {"passed": True, "checks": {"known_answer": gate}}})
+    rec_path = root / "board" / "results" / "baseline-bplsd0.json"
+    rec = json.loads(rec_path.read_text())
+    rec["baseline"] = True
+    rec_path.write_text(json.dumps(rec))
+    build.build(tmp_path / "out", root=root)
+    index = read(tmp_path, "index.html")
+    assert "Pinned baselines: single-fault gate" in index
+    assert "99.5%" in index and "99.1%" in index and "100.0%" in index and "98.7%" in index
+    entry = read(tmp_path, "entries/baseline-bplsd0.html")
+    assert "bar 98.0%" in entry and "X no-flip 99.5%, flip 99.1%" in entry and "Z no-flip 100.0%, flip 98.7%" in entry
+    row = json.loads(read(tmp_path, "leaderboard.json"))["entries"][0]
+    assert row["gate_x_no_flip"] == 0.995 and row["gate_x_flip"] == 0.991
+    assert row["gate_z_no_flip"] == 1.0 and row["gate_z_flip"] == 0.987
+
+
+def test_entry_page_shows_each_decoders_calibrated_cap_and_cpu(tmp_path):
+    root = tree(tmp_path)
+    r = task_result(SURF, pooled(12), cap_seconds=8123.4, cpu_model="AMD EPYC 7763 64-Core Processor")
+    r["stage_a"] = {"cap_calibration": {"predicted_serial_seconds": 812.3, "shots_per_basis": 830, "clamped": False}}
+    add_entry(root, "e1", {SURF: r})
+    build.build(tmp_path / "out", root=root)
+    entry = read(tmp_path, "entries/e1.html")
+    assert "<dt>Time cap</dt><dd>8,123 s, 10&times; serial BP+LSD-0 calibrated on this runner (812 s" in entry
+    assert "830 shots per basis" in entry
+    assert "<dt>Runner CPU</dt><dd>AMD EPYC 7763 64-Core Processor</dd>" in entry
+
+
+def test_a_draft_general_record_never_shows_as_replacing_the_instance_specific_leader(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "gen1", {QL: task_result(QL, pooled(10))}, record=[QL],
+              extra_env={"label": "draft",
+                         "verdicts": {QL: {"significant_record": True, "reduction_pooled": 0.08,
+                                           "replaces_instance_specific": True,
+                                           "against_instance_specific": {"significant_record": True}}}})
+    build.build(tmp_path / "out", root=root)
+    task = read(tmp_path, f"tasks/{QL}.html")
+    inst = task.split("<div class=regime>instance-specific</div>")[1]
+    assert "gen1" not in inst
+    assert "a draft record never replaces a reigning record" in read(tmp_path, "entries/gen1.html")
+    assert ">yes<" not in read(tmp_path, "significant-records.html")
+
+
+def test_a_dnf_entry_still_shows_its_cap_and_cpu(tmp_path):
+    root = tree(tmp_path)
+    r = task_result(SURF, pooled(12), dnf=True, pooled=None, error="no result within the 8,000 s cap",
+                    cap_seconds=8000.0, cpu_model="Intel Xeon Platinum 8573C",
+                    cap_calibration={"predicted_serial_seconds": 800.0, "shots_per_basis": 940, "multiplier": 10})
+    add_entry(root, "e1", {SURF: r})
+    build.build(tmp_path / "out", root=root)
+    entry = read(tmp_path, "entries/e1.html")
+    assert "DNF: no result within the 8,000 s cap" in entry
+    assert "<dt>Time cap</dt><dd>8,000 s, 10&times; serial BP+LSD-0 calibrated on this runner (800 s" in entry
+    assert "<dt>Runner CPU</dt><dd>Intel Xeon Platinum 8573C</dd>" in entry
+
+
+def test_the_ledger_marks_draft_attempts_and_the_gate_note_reads_the_suite_bar(tmp_path):
+    root = tree(tmp_path)
+    gate = {"passed": True, "bar": 0.98, "bases": {b: {"passed": True, "fraction_correct": {"no_flip": 1.0, "flip": 1.0}}
+                                                   for b in ("x", "z")}}
+    add_entry(root, "baseline-bplsd0", {QL: task_result(QL, pooled(25))},
+              extra_env={"label": "draft", "checks": {"passed": True, "checks": {"known_answer": gate}}})
+    rec_path = root / "board" / "results" / "baseline-bplsd0.json"
+    rec = json.loads(rec_path.read_text())
+    rec["baseline"] = True
+    rec_path.write_text(json.dumps(rec))
+    suite = json.loads((root / "suite" / "suite.json").read_text())
+    suite["known_answer_bar"] = 0.97
+    (root / "suite" / "suite.json").write_text(json.dumps(suite))
+    (root / "board" / "attempts.json").write_text(json.dumps({"attempts": [
+        {"submission_id": "baseline-bplsd0", "task_version": "0.1.0-draft", "label": "draft", "authors": ["@a"],
+         "claims": [QL], "training_regime": "general", "significant_records": [], "run_url": "https://example.org/r"}]}))
+    build.build(tmp_path / "out", root=root)
+    assert "Every pinned baseline must clear 97.0% in both groups" in read(tmp_path, "index.html")
+    assert "baseline-bplsd0</a> <span class='lvl draft'>draft</span>" in read(tmp_path, "attempts.html")
