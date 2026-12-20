@@ -5,8 +5,11 @@
 """The submission format check: a decoder submission's envelope, modules and weights."""
 
 import hashlib
+import io
 import json
 import subprocess
+
+import numpy as np
 
 import pytest
 
@@ -52,8 +55,15 @@ def test_the_ranked_tasks_come_from_the_suite():
 
 
 def test_a_good_submission_passes(tmp_path):
-    files = {"decoder.py": MODULE, "helpers.py": b"X = 1\n", "w.npz": b"PK\x03\x04" + b"\0" * 10}
+    buf = io.BytesIO()
+    np.savez_compressed(buf, w=np.arange(6, dtype=np.float32).reshape(2, 3))
+    files = {"decoder.py": MODULE, "helpers.py": b"X = 1\n", "w.npz": buf.getvalue()}
     assert problems(tmp_path, files=files) == []
+
+
+def test_weights_that_are_not_what_their_extension_says_are_refused(tmp_path):
+    found = problems(tmp_path, files={"decoder.py": MODULE, "w.npz": b"\x7fELF" + b"\0" * 10})
+    assert any(p.startswith("w.npz is not a ZIP archive") for p in found), found
 
 
 def test_a_good_submission_with_claims_passes_through_main(tmp_path, capsys):

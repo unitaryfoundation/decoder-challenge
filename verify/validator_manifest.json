@@ -20,17 +20,18 @@
     "schemas/PINS.json": "3dead4714339b0986bd255d9f0da79083699ea8aa9fb07ed0db167f4471b169e",
     "schemas/submission.schema.json": "f1bc7da995a7b7f706e2f9ecb967a0bdbfddd117b31c53fee182b17eb9083079",
     "verify/attribution.py": "732156114524da668a2e5db9fcc8c69e70c261cf3282af93d1cd230423b59f43",
-    "verify/check_added_blobs.py": "da9cf57cc11d2b8f15eb817d6cba6a29f3faca032aaa34d28764812ca45f17fd",
+    "verify/check_added_blobs.py": "4d113c3373c4d4440f051f865549ee906b0d1bb1a74a4b7d23e9e23353c03290",
     "verify/check_authorship.py": "6d0601035f421c86d59f1f1e66249806159c9f57293d9e801dc75015db8a2dac",
     "verify/check_prose.py": "c475f1722f5c2eb7ff1d9af2cb7ac28ef0e543edafe0220e51e918c1fa003e62",
-    "verify/check_size_budget.py": "c0d9e673e77ea4d2b09d650fd5369ff0a4c6ef189a17878965a69e4a28152005",
+    "verify/check_size_budget.py": "23f5dcfebf26ed5df3faa202d8c1d33c0596c24d494acae9cf488ef3816a0d10",
     "verify/check_submission_scope.py": "d4524618f139df2d6f53aeca01dfe196042d40b6dea2384d90ed16088e61826a",
     "verify/check_submission_tree.py": "88175ffe73e0f8015a9960621b938eaaa266e7e73f52cfa2b5f67ca277108390",
-    "verify/check_submissions_format.py": "8688385126dc7926985e418747479fa0fa3079c26104355eabf6c2fffc49dd4f",
+    "verify/check_submissions_format.py": "122591bc48ab29aa7d9f4e1718a5b2588dba1ca1d662f81c278c6e05d018100b",
     "verify/check_upstream_drift.py": "9c5cfa95937a2404924c500303c0718a9877e0cd613b6c3e8b07fbd64f658145",
     "verify/check_validator_integrity.py": "664c3a109e5de8c970c0e4bb0732413e1ef0d8a1afaa104b4352e7bea302a31a",
     "verify/envelope_schema.py": "37b93f352132cb804db4254992c1461de3e0a368d07b2c557f764f8d67981605",
     "verify/run_pr_checks.py": "0a2ba12c5aa00dc7dc34c0bb11c576c5db32d57dc06741594b5b0123f60482d6",
+    "verify/weights_format.py": "c48c7b9f7bf801a55b11f7733f76e7e7c5942f2f06150a2174eff486cec8c590",
     "evaluator/evaluate.py": "469432a9c01c45766992197ccfeb2f018a484d0746c6eb2ea9952527d84c93d3",
     "evaluator/official.py": "5203503ab752c3c223a4444f6c37ba396f9ee968540123569e76f106e72b2108",
     "evaluator/stats.py": "74ce3a668c3400ff4683fd957b5471a0566fe35fd9b426206e1b50c8b95e0424",
@@ -40,7 +41,7 @@
     "runner/sandbox.py": "63855e0265873a287b461b50863cd9e86941ed8de7d9663cce34db12265df709",
     "runner/worker.py": "a14b936d08f8fe0466a3ba90166d73e8862b9968754778793884dac497480147",
     "container/Dockerfile": "803892fc5f84233bb54504e623ab5e5ed4e5c0bb249e4e0c19e861ad982f5466",
-    "container/requirements.in": "27ca66d1682e60804afcd1e13ce07afd74bd5737a6a127988e728d1943dab0bf",
-    "container/requirements.txt": "58a2f1e6d74c62b606392ef180779aaea45a781d8a2b7505ba274abb1a678d05"
+    "container/requirements.in": "2cbf7e95823adc583f7c12f82538afaa1857fe6b7da095092a45a38ff7c5c03c",
+    "container/requirements.txt": "72f41457d0f05d4ad979f2934b7ee6bede4be3df3b8607c369046779d06aca4b"
   }
 }
