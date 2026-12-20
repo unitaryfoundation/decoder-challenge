@@ -52,6 +52,7 @@ def plan(args):
         ("prose", "check_prose.py", ["--root", root, "--base", base, "--body-file", args.body_file,
                                      "--pr-author", args.author]),
         ("validator integrity", "check_validator_integrity.py", ["--root", root]),
+        ("result bindings", "check_result_bindings.py", ["--root", root]),
     ]
 
 
