@@ -13,8 +13,8 @@
   "chunks_per_shard": {"qldpc-memory.72-12-6": 4, "qldpc-memory.56-6-7": 4, "qldpc-memory.48-4-7": 4, "surface-memory.49-1-7": 10}
  },
  "main": {
-  "max_iter": {},
-  "chunks": {},
-  "chunks_per_shard": {}
+  "max_iter": {"qldpc-memory.72-12-6": 30, "qldpc-memory.56-6-7": 30, "qldpc-memory.48-4-7": 30, "surface-memory.49-1-7": 30},
+  "chunks": {"qldpc-memory.72-12-6": 42, "qldpc-memory.56-6-7": 71, "qldpc-memory.48-4-7": 60, "surface-memory.49-1-7": 350},
+  "chunks_per_shard": {"qldpc-memory.72-12-6": 12, "qldpc-memory.56-6-7": 12, "qldpc-memory.48-4-7": 20, "surface-memory.49-1-7": 120}
  }
 }
