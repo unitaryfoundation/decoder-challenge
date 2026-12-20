@@ -85,7 +85,7 @@ jobs:
             echo "::group::$task"
             .venv/bin/python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
               --regime "$reg" --task "$task" --stage A --shots 50 --cap-seconds 900 --draft-seed 20261219 \
-              --claimant-only --out ../preflight || failed=1
+              --claimant-only --out ../preflight || { failed=1; echo "::endgroup::"; continue; }
             .venv/bin/python -c 'import json, sys
           c = json.load(open(sys.argv[1]))["decoders"]["claimant"]
           sys.exit(sys.argv[2] + ": the decoder did not finish: " + str(c["error"]) if c["dnf"] else 0)' \

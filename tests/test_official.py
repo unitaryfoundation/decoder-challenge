@@ -112,3 +112,18 @@ def test_leader_is_lists_only_general_claims_with_a_separate_instance_specific_l
     (res / "stage-a.json").write_text(json.dumps({"seed_b_leader_is_tasks": ["qldpc-memory.72-12-6"]}))
     official.main(["leader-is", "--results", str(res), "--stage", "B"])
     assert json.loads(capsys.readouterr().out)["include"] == [{"task": "qldpc-memory.72-12-6"}]
+
+
+@pytest.mark.parametrize("task_ids, needle", [
+    ([], "task_ids is empty"),
+    (["qldpc-memory.72-12-6@0.1.0", "qldpc-memory.72-12-6@0.1.0"], "names a task twice"),
+])
+def test_prepare_refuses_empty_or_repeated_task_ids(tmp_path, board, task_ids, needle):
+    c = candidate(tmp_path, [])
+    sub = c / "submissions" / "my-decoder" / "submission.json"
+    doc = json.loads(sub.read_text())
+    doc["task_ids"] = task_ids
+    sub.write_text(json.dumps(doc))
+    with pytest.raises(SystemExit, match=needle):
+        official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--commit", SHA,
+                       "--out", str(tmp_path / "p.json")])

@@ -43,9 +43,18 @@ _DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
 def tree_sha256(path):
-    """The tree digest of the directory at ``path`` (see the module docstring)."""
+    """The tree digest of the directory at ``path`` (see the module docstring).
+
+    Raises ValueError for anything but a real directory of regular files: ``path`` itself a symlink
+    or not a directory, or a symlink anywhere inside (os.walk lists a symlinked directory among the
+    directories and never enters it, so it is refused there rather than skipped)."""
+    if os.path.islink(path) or not os.path.isdir(path):
+        raise ValueError(f"{path} is not a directory")
     lines = []
     for dirpath, dirs, files in os.walk(path):
+        for name in dirs:
+            if os.path.islink(os.path.join(dirpath, name)):
+                raise ValueError(f"{os.path.join(dirpath, name)} is a symlink")
         dirs.sort()
         for name in files:
             full = os.path.join(dirpath, name)
@@ -79,10 +88,21 @@ def problems(root):
             out.append(f"{rel}: submission_id {rec.get('submission_id')!r} does not match the file name")
             continue
         commit, digest = rec.get("submission_commit"), rec.get("submission_tree_sha256")
+        good = True
         if not isinstance(commit, str) or not _COMMIT.fullmatch(commit):
             out.append(f"{rel}: no submission_commit (the 40-hex commit the official run evaluated)")
+            good = False
         if not isinstance(digest, str) or not _DIGEST.fullmatch(digest):
             out.append(f"{rel}: no submission_tree_sha256 (the digest of the evaluated submissions/{sid}/)")
+            good = False
+        # The top-level fields sit outside envelope_sha256; the plan inside the envelope is hashed.
+        claim = (rec.get("envelope") or {}).get("claim")
+        if isinstance(claim, dict):
+            for key, value in (("submission_commit", commit), ("submission_tree_sha256", digest)):
+                if claim.get(key) != value:
+                    out.append(f"{rel}: {key} differs from the one in its hashed envelope (envelope.claim)")
+                    good = False
+        if not good:
             continue
         recorded[sid] = digest
         sub = os.path.join(root, "submissions", sid)
@@ -102,13 +122,20 @@ def problems(root):
     except (OSError, ValueError, AttributeError) as e:
         return out + [f"board/leaders.json: not readable ({e})"]
     for key, entry in sorted(leaders.items()):
-        where = entry.get("submission", "") if isinstance(entry, dict) else ""
-        m = re.fullmatch(r"submissions/([^/]+)", where)
-        if not m:
+        where = entry.get("submission") if isinstance(entry, dict) else None
+        if where == "baselines":
             continue  # the pinned baselines/ module, part of the trusted tree
+        m = re.fullmatch(r"submissions/([a-z0-9][a-z0-9-]{0,127})", where) if isinstance(where, str) else None
+        if not m:
+            out.append(f"board/leaders.json: {key} has submission {where!r}; a reigning record is either "
+                       "'baselines' or exactly 'submissions/<id>'")
+            continue
         sid = m.group(1)
+        if entry.get("id") != sid:
+            out.append(f"board/leaders.json: {key} has id {entry.get('id')!r} but lives in {where}")
         if not os.path.isdir(os.path.join(root, where)):
-            out.append(f"board/leaders.json: {key} is {where}, which is not on this tree")
+            out.append(f"board/leaders.json: {key} is {where}, which is not on this tree: merge the submission's "
+                       "pull request (at the evaluated commit) before the results pull request that moves the record")
         elif sid not in recorded:
             out.append(f"board/leaders.json: {key} is {where}, which has no bound board/results/{sid}.json")
     return out

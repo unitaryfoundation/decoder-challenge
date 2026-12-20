@@ -52,6 +52,10 @@ def cmd_prepare(args):
     d = pathlib.Path(args.candidate) / "submissions" / args.id
     sub = json.loads((d / "submission.json").read_text())
     tasks = [t.split("@", 1)[0] for t in sub["task_ids"]]
+    if not tasks:
+        raise SystemExit("task_ids is empty: an entry names at least one task")
+    if len(set(tasks)) != len(tasks):
+        raise SystemExit("task_ids names a task twice")
     unknown = sorted(set(tasks) - set(ranked_tasks()))
     if unknown:
         raise SystemExit(f"unknown tasks: {unknown}")

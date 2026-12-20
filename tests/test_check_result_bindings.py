@@ -118,3 +118,64 @@ def test_the_sweep_and_the_official_run_use_the_binding():
     official = (ROOT / ".github" / "workflows" / "official.yml").read_text()
     assert '--commit "$SHA"' in official
     assert "check_validator_integrity.py --update" in official
+
+
+def test_the_digest_refuses_a_symlink_or_a_missing_directory(tmp_path):
+    d = tree(tmp_path)
+    (d / "inner").mkdir()
+    (d / "inner" / "w.npz").write_bytes(b"x")
+    R.tree_sha256(d)
+    other = tmp_path / "other"
+    other.mkdir()
+    (d / "linked").symlink_to(other, target_is_directory=True)
+    with pytest.raises(ValueError, match="is a symlink"):
+        R.tree_sha256(d)
+    with pytest.raises(ValueError, match="is not a directory"):
+        R.tree_sha256(tmp_path / "nowhere")
+    (tmp_path / "alias").symlink_to(other, target_is_directory=True)
+    with pytest.raises(ValueError, match="is not a directory"):
+        R.tree_sha256(tmp_path / "alias")
+
+
+@pytest.mark.parametrize("entry, needle", [
+    ({"id": "alice-bp", "submission": "submissions/alice-bp/"}, "either 'baselines' or exactly"),
+    ({"id": "alice-bp", "submission": "submissions/a/b"}, "either 'baselines' or exactly"),
+    ({"id": "alice-bp", "submission": "baseline"}, "either 'baselines' or exactly"),
+    ({"id": "alice-bp"}, "either 'baselines' or exactly"),
+    ({"id": "bob", "submission": "submissions/alice-bp"}, "has id 'bob' but lives in submissions/alice-bp"),
+])
+def test_an_unexpected_leader_entry_is_refused_not_skipped(tmp_path, entry, needle):
+    d = tree(tmp_path)
+    board(tmp_path, [record(digest=R.tree_sha256(d))], {"t|general": entry})
+    assert any(needle in p for p in R.problems(str(tmp_path)))
+
+
+def test_a_missing_leader_directory_names_the_merge_order(tmp_path):
+    board(tmp_path, [record(digest="cd" * 32)], {"t|general": {"id": "alice-bp", "submission": "submissions/alice-bp"}})
+    assert any("before the results pull request" in p for p in R.problems(str(tmp_path)))
+
+
+def test_the_binding_must_match_the_hashed_envelope(tmp_path):
+    d = tree(tmp_path)
+    digest = R.tree_sha256(d)
+    rec = {**record(digest=digest), "envelope": {"claim": {"submission_commit": SHA, "submission_tree_sha256": "ef" * 32}}}
+    board(tmp_path, [rec], {"t|general": {"id": "alice-bp", "submission": "submissions/alice-bp"}})
+    found = R.problems(str(tmp_path))
+    assert any("submission_tree_sha256 differs from the one in its hashed envelope" in p for p in found)
+    assert any("has no bound board/results/alice-bp.json" in p for p in found)  # not recorded once it fails
+
+
+def test_a_result_with_only_one_valid_field_is_not_recorded(tmp_path):
+    d = tree(tmp_path)
+    board(tmp_path, [record(digest=R.tree_sha256(d), commit="abc")],
+          {"t|general": {"id": "alice-bp", "submission": "submissions/alice-bp"}})
+    assert any("has no bound board/results/alice-bp.json" in p for p in R.problems(str(tmp_path)))
+
+
+def test_the_pr_checks_run_the_binding_check():
+    assert "check_result_bindings.py" in (ROOT / "verify" / "run_pr_checks.py").read_text()
+
+
+def test_the_merge_order_is_stated():
+    assert "Merge order:" in (ROOT / "RULES.md").read_text()
+    assert "merge pull request #$PR first and this one after it" in (ROOT / ".github" / "workflows" / "official.yml").read_text()

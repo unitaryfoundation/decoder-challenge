@@ -335,11 +335,13 @@ jobs:
         run: |
           python3 evaluator/official.py publish --envelope final/envelope.json --plan candidate/plan.json --run-url "$RUN_URL"
           note=""
+          order=""
           # board/leaders.json is pinned in the validator manifest: a moved record re-pins it here, so the
           # results pull request passes check_validator_integrity.py and its manifest diff is reviewed with it.
           if ! git diff --quiet -- board/leaders.json; then
             python3 verify/check_validator_integrity.py --update
             note=" A reigning record moved, so it also re-pins board/leaders.json in verify/validator_manifest.json."
+            order=" Because the record moved, merge pull request #$PR first and this one after it: board/leaders.json now points at submissions/$SID/, which must already be on main."
           fi
           commit=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['submission_commit'])" candidate/plan.json)
           tree=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['submission_tree_sha256'])" candidate/plan.json)
@@ -351,4 +353,4 @@ jobs:
           git commit -m "Record the official result of $SID" -m "From $RUN_URL, for pull request $PR."
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
           gh pr create --base main --head "$branch" --title "Official result: $SID" \
-            --body "The official run $RUN_URL evaluated pull request #$PR at commit $commit (tree digest $tree of submissions/$SID/). This adds its result envelope under board/results/, and updates the attempt ledger and reigning records if the run changed them.$note Merge pull request #$PR at that commit, with submissions/$SID/ unchanged: the sweep on main checks the digest (verify/check_result_bindings.py)."
+            --body "The official run $RUN_URL evaluated pull request #$PR at commit $commit (tree digest $tree of submissions/$SID/). This adds its result envelope under board/results/, and updates the attempt ledger and reigning records if the run changed them.$note Merge pull request #$PR at that commit, with submissions/$SID/ unchanged: the checks compare the digest (verify/check_result_bindings.py).$order"
