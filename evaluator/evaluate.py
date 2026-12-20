@@ -471,7 +471,9 @@ def stage_a(claim, results, leader="leader"):
     pvals, rows = {}, {}
     for task in family:
         r = against(results.get(task), leader)
-        row = {"claimed": task in claim["tasks"]}
+        # Only the tasks the submission claims enter Holm with a real p-value: the plan's
+        # "tasks" are every task the entry is evaluated on, its "claims" the ones it claims.
+        row = {"claimed": task in claim.get("claims", [])}
         if not row["claimed"] or r is None:
             pvals[task] = row["p"] = 1.0
             rows[task] = row
@@ -519,7 +521,9 @@ def cmd_adjudicate(args):
     claim = json.loads(pathlib.Path(args.claim).read_text())
     a = load_results(args.results, "A")
     rows = stage_a(claim, a)
-    out = {"label": "draft" if any(r["label"] == "draft" for r in a.values()) else "official",
+    # Draft unless the suite is frozen: with no stage-A results (failed checks), `a` is empty.
+    draft = not suite()["frozen"] or any(r["label"] == "draft" for r in a.values())
+    out = {"label": "draft" if draft else "official",
            "claim": claim, "family": ranked_tasks(), "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
     general = claim.get("training_regime") == "general"
     rows_is = stage_a(claim, a, leader="instance_specific") if general else {}
@@ -576,13 +580,23 @@ def cmd_adjudicate(args):
                 entry["stage_b"]["leader_is"] = b[task]["decoders"]["leader_is"]
         tasks[task] = entry
     out["tasks"] = tasks
-    if args.checks:
-        checks = json.loads(pathlib.Path(args.checks).read_text())
-        out["checks"] = checks
-        out["valid_tasks"] = {t: bool(checks["passed"] and not e["claimant"]["dnf"]
-                                      and e["claimant"]["pooled"]["failures"] < e["stage_a"]["all_zeros_failures"])
-                              for t, e in tasks.items()}
-        out["valid"] = any(out["valid_tasks"].values())
+    # Validity gates every record: an entry that fails the checks (or has none on record), is DNF,
+    # or is no better than all-zeros on a task can never become a significant record there.
+    cp = pathlib.Path(args.checks) if args.checks else None
+    checks = json.loads(cp.read_text()) if cp and cp.exists() else {"passed": False, "reason": "no checks on record"}
+    out["checks"] = checks
+    out["valid_tasks"] = {t: bool(checks.get("passed") and not e["claimant"]["dnf"]
+                                  and e["claimant"]["pooled"]["failures"] < e["stage_a"]["all_zeros_failures"])
+                          for t, e in tasks.items()}
+    out["valid"] = any(out["valid_tasks"].values())
+    for task, v in verdicts.items():
+        if v["significant_record"] and not out["valid_tasks"].get(task):
+            v["significant_record"] = False
+            v["reason"] = "not a valid entry on this task" if checks.get("passed") else "the validity checks failed"
+        if v.get("replaces_instance_specific") and not out["valid_tasks"].get(task):
+            v["replaces_instance_specific"] = False
+            v["against_instance_specific"]["significant_record"] = False
+            v["against_instance_specific"]["reason"] = v["reason"]
     body = json.dumps(out, sort_keys=True, separators=(",", ":")).encode()
     out["envelope_sha256"] = sha256_bytes(body)
     write(args.out, "envelope.json", out)

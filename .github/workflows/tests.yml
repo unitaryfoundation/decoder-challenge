@@ -46,7 +46,7 @@ jobs:
           python evaluator/evaluate.py task --submission baselines --submission-id baseline-bposd0 \
             --decoder baselines:bposd --regime general --task qldpc-memory.48-4-7 --stage A \
             --shots 200 --cap-seconds 1800 --draft-seed 1 --out smoke
-          echo '{"submission_id": "baseline-bposd0", "tasks": ["qldpc-memory.48-4-7"]}' > smoke/claim.json
+          echo '{"submission_id": "baseline-bposd0", "tasks": ["qldpc-memory.48-4-7"], "claims": ["qldpc-memory.48-4-7"]}' > smoke/claim.json
           python evaluator/evaluate.py adjudicate --claim smoke/claim.json --results smoke --stage A --out smoke
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

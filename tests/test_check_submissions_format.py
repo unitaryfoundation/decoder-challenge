@@ -170,3 +170,47 @@ def test_the_diff_mode_checks_only_the_added_submission(tmp_path, capsys):
     assert F.main(["--root", str(tmp_path), "--base", "HEAD~1"]) == 0
     assert "1 submission(s) checked" in capsys.readouterr().out
     assert F.main(["--root", str(tmp_path), "--base", "no-such-ref"]) == 1
+
+
+def test_an_entry_on_both_tracks_uses_track_id_all(tmp_path):
+    both = ["qldpc-memory.72-12-6@0.1.0-draft", "surface-memory.49-1-7@0.1.0-draft"]
+    assert problems(tmp_path, env=envelope(track_id="all", task_ids=both)) == []
+
+
+def test_a_single_track_still_refuses_a_task_on_the_other(tmp_path):
+    both = ["qldpc-memory.72-12-6@0.1.0-draft", "surface-memory.49-1-7@0.1.0-draft"]
+    assert any("is not on track" in p for p in problems(tmp_path, env=envelope(task_ids=both)))
+
+
+def test_the_submit_guide_example_is_canonical_and_passes(tmp_path):
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parent.parent
+    block = re.search(r"```json\n(.*?)```", (root / "SUBMIT.md").read_text(), re.S).group(1)
+    env = json.loads(block)
+    assert F.canonical(env) == block
+    module = b"import sinter\n\n\nclass decoder(sinter.Decoder):\n    pass\n"
+    env["artifact"]["sha256"] = hashlib.sha256(module).hexdigest()
+    env["provenance"]["source_revision"] = "0" * 40
+    assert problems(tmp_path, env=env, files={"decoder.py": module}, sub_id=env["submission_id"]) == []
+
+
+def test_the_generated_baselines_pass(tmp_path, monkeypatch):
+    import pathlib
+    import shutil
+    import sys
+    root = pathlib.Path(__file__).resolve().parent.parent
+    for d in ("suite", "baselines"):
+        shutil.copytree(root / d, tmp_path / d, ignore=shutil.ignore_patterns("tasks", "__pycache__"))
+    suite = json.loads((tmp_path / "suite" / "suite.json").read_text())
+    suite["max_iter"] = 30  # pinned at freeze; any value will do here
+    (tmp_path / "suite" / "suite.json").write_text(json.dumps(suite))
+    sys.path.insert(0, str(root / "freeze"))
+    import make_baselines
+    monkeypatch.setattr(make_baselines, "ROOT", tmp_path)
+    make_baselines.main(["--revision", "0" * 40])
+    subs = sorted((tmp_path / "submissions").iterdir())
+    assert len(subs) == 4
+    for d in subs:
+        assert F.check_dir(str(d), F.ranked_tasks()) == [], d.name
+    assert json.loads((tmp_path / "submissions" / "baseline-bplsd0" / "submission.json").read_text())["track_id"] == "all"

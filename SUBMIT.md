@@ -62,23 +62,42 @@ Add one directory, `submissions/<id>/`, and change nothing else. `<id>` is lower
 
 ```json
 {
-  "schema_version": "0.1",
-  "challenge_id": "qec.decoder",
-  "challenge_version": "0.1.0",
-  "track_id": "qldpc-memory",
-  "task_ids": ["qldpc-memory.72-12-6@0.1.0", "qldpc-memory.56-6-7@0.1.0", "qldpc-memory.48-4-7@0.1.0"],
-  "claims": ["qldpc-memory.72-12-6@0.1.0"],
-  "submission_id": "my-decoder",
-  "authors": ["@your-github-handle"],
-  "decoder": "decoder:decoder",
-  "training_regime": "general",
-  "artifact": {"kind": "python-module", "path": "decoder.py", "sha256": "<sha256 of decoder.py>"},
-  "provenance": {"source_repository": "https://github.com/you/your-repo", "source_revision": "<commit>"}
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.1.0",
+ "track_id": "qldpc-memory",
+ "task_ids": [
+  "qldpc-memory.72-12-6@0.1.0",
+  "qldpc-memory.56-6-7@0.1.0",
+  "qldpc-memory.48-4-7@0.1.0"
+ ],
+ "claims": [
+  "qldpc-memory.72-12-6"
+ ],
+ "submission_id": "my-decoder",
+ "authors": [
+  "@your-github-handle"
+ ],
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "<sha256 of decoder.py>"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/you/your-repo",
+  "source_revision": "<commit>"
+ }
 }
 ```
 
+The file must be exactly `json.dumps(doc, indent=1, ensure_ascii=False)` plus one newline. The PR checks reject any other formatting.
+
 - **`training_regime`:** `general` if the decoder works from the detector error model alone, or `instance_specific` if it was tuned or trained on these tasks. The two are ranked separately.
-- **`claims`:** the tasks on which you claim a significant record, if any. A claim is fixed when the official run starts and counts as one of your three attempts per task. Leave it out to be listed as a valid entry without a claim.
+- **`track_id`:** `qldpc-memory` or `surface-memory` when every task is on that track, or `all` for an entry on both tracks.
+- **`task_ids`:** the tasks the entry is evaluated on, each with `@` and the challenge version.
+- **`claims`:** task names without a version: the tasks on which you claim a significant record, if any. A claim is fixed when the official run starts and counts as one of your three attempts per task. Leave it out to be listed as a valid entry without a claim.
 - **`authors`:** must include the GitHub account that opens the pull request. If an AI model helped, name it in `provenance.agent_model` and the tool in `provenance.agent_harness`, not as an author.
 
 The pull request checks run without secrets: the trust-boundary checks and a preflight on public development data. When they pass, a maintainer starts the official run on your pull request's commit. Its result arrives as a separate pull request that adds your entry to the board.
