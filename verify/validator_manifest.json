@@ -21,7 +21,7 @@
     "schemas/submission.schema.json": "f1bc7da995a7b7f706e2f9ecb967a0bdbfddd117b31c53fee182b17eb9083079",
     "verify/attribution.py": "732156114524da668a2e5db9fcc8c69e70c261cf3282af93d1cd230423b59f43",
     "verify/check_added_blobs.py": "da9cf57cc11d2b8f15eb817d6cba6a29f3faca032aaa34d28764812ca45f17fd",
-    "verify/check_authorship.py": "6d0601035f421c86d59f1f1e66249806159c9f57293d9e801dc75015db8a2dac",
+    "verify/check_authorship.py": "9cf0bfa2942be906ab239e2a572d836f7008181943fd981f2c5bed3603aa39a6",
     "verify/check_prose.py": "c475f1722f5c2eb7ff1d9af2cb7ac28ef0e543edafe0220e51e918c1fa003e62",
     "verify/check_result_bindings.py": "a420994db08ca8ba67c3ee2b8365fda4c97a9ecff3e2b51a90686ab07d96ada9",
     "verify/check_size_budget.py": "c0d9e673e77ea4d2b09d650fd5369ff0a4c6ef189a17878965a69e4a28152005",

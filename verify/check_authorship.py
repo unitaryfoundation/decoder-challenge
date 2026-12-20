@@ -45,6 +45,7 @@ missing or malformed --author).
 import argparse
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -54,6 +55,10 @@ import attribution
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HANDLE = attribution.HANDLE
+# A GitHub App's login, such as github-actions[bot], which opens the official run's results pull requests.
+# Accepted as the PR author only. It can never equal an @handle in an envelope, so a bot still cannot
+# add a submission, and it is never a maintainer.
+BOT_LOGIN = re.compile(r"[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}\[bot\]")
 SUBMISSIONS = "submissions"
 ENVELOPE_FILE = "submission.json"
 MAX_ENVELOPE_BYTES = 256 * 1024
@@ -220,9 +225,17 @@ def _login(value, flag):
     return login
 
 
+def _author(value):
+    """The PR author: a person's login, or a GitHub App's (results pull requests are opened by one)."""
+    login = value.strip().lstrip("@").lower()
+    if BOT_LOGIN.fullmatch(login):
+        return login
+    return _login(value, "--author")
+
+
 def parse_args(argv):
     ap = argparse.ArgumentParser(description="Bind added submissions to the PR author.")
-    ap.add_argument("--author", required=True, type=lambda v: _login(v, "--author"),
+    ap.add_argument("--author", required=True, type=_author,
                     help="GitHub login of the PR author (with or without @)")
     ap.add_argument("--root", default=ROOT, type=os.path.abspath, help="repository root (default: this checkout)")
     ap.add_argument("--base", default="origin/main", help="base revision to diff against (default: origin/main)")
