@@ -444,3 +444,15 @@ def test_single_fault_gate_pass_rates_are_published_on_board(tmp_path):
     row = json.loads(read(tmp_path, "leaderboard.json"))["entries"][0]
     assert row["gate_x_no_flip"] == 0.995 and row["gate_x_flip"] == 0.991
     assert row["gate_z_no_flip"] == 1.0 and row["gate_z_flip"] == 0.987
+
+
+def test_entry_page_shows_each_decoders_calibrated_cap_and_cpu(tmp_path):
+    root = tree(tmp_path)
+    r = task_result(SURF, pooled(12), cap_seconds=8123.4, cpu_model="AMD EPYC 7763 64-Core Processor")
+    r["stage_a"] = {"cap_calibration": {"predicted_serial_seconds": 812.3, "shots_per_basis": 830, "clamped": False}}
+    add_entry(root, "e1", {SURF: r})
+    build.build(tmp_path / "out", root=root)
+    entry = read(tmp_path, "entries/e1.html")
+    assert "<dt>Time cap</dt><dd>8,123 s, 10&times; serial BP+LSD-0 calibrated on this runner (812 s" in entry
+    assert "830 shots per basis" in entry
+    assert "<dt>Runner CPU</dt><dd>AMD EPYC 7763 64-Core Processor</dd>" in entry

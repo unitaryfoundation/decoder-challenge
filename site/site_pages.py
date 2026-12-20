@@ -281,7 +281,7 @@ def task_page(board, name):
     draft_note = " (provisional, draft)" if board["status"] != "frozen" else ""
     P.append(f"<dt>Shots per basis</dt><dd>{'pinned at freeze' if not shots else f'{shots:,}{draft_note}'}</dd>"
              f"<dt>Time cap</dt><dd>{'pinned at freeze' if not cap else f'{cap:,.0f} s{draft_note}'} "
-             "(10&times; serial BP+LSD-0 on the pinned runner)</dd>"
+             "(nominal; each official job calibrates 10&times; serial BP+LSD-0 on its own runner)</dd>"
              f"<dt>Source</dt><dd><a href='{REPO}/suite/suite.json'>suite/suite.json</a>, "
              f"<a href='{REPO}/suite/tasks/MANIFEST.json'>MANIFEST.json</a></dd></dl>")
     P.append("<h2>Board</h2><p class=note>Each entry is scored on its own fresh shots, so the order within a table "
@@ -368,6 +368,20 @@ def _pct(x):
     return "-" if x is None else f"{x:.1%}"
 
 
+def _cap(dec, cal):
+    """A decoder's time cap and, when the job calibrated it, how."""
+    cap = dec.get("cap_seconds")
+    if not isinstance(cap, (int, float)):
+        return "-"
+    out = f"{cap:,.0f} s"
+    if isinstance(cal, dict) and isinstance(cal.get("predicted_serial_seconds"), (int, float)):
+        out += (f", 10&times; serial BP+LSD-0 calibrated on this runner ({cal['predicted_serial_seconds']:,.0f} s "
+                f"predicted from {cal.get('shots_per_basis', 0):,} shots per basis)")
+        if cal.get("clamped"):
+            out += ", held to the ceiling"
+    return out
+
+
 def result_facts(env, task, r):
     """The fact list of one task result: measured, derived, seed A, seed B and the verdict."""
     cl = r["claimant"]
@@ -386,6 +400,8 @@ def result_facts(env, task, r):
          f"<dt>Per basis</dt><dd>{per_basis(r).replace('<br>', ' &middot; ')}</dd>",
          f"<dt>Reigning record, same shots</dt><dd>{_counts(ld)}</dd>",
          f"<dt>Wall-clock</dt><dd>{wall}, measured by the evaluator</dd>",
+         f"<dt>Time cap</dt><dd>{_cap(cl, (r.get('stage_a') or {}).get('cap_calibration'))}</dd>",
+         f"<dt>Runner CPU</dt><dd>{esc(str(cl.get('cpu_model') or ((r.get('stage_a') or {}).get('environment') or {}).get('cpu_model') or '-'))}</dd>",
          f"<dt>Peak memory</dt><dd>{mem}, measured by the evaluator</dd>",
          f"<dt>Self-reported</dt><dd class=selfrep>{selfrep}</dd>",
          f"<dt>&epsilon;<sub>r</sub></dt><dd>{rate(d.get('per_round_failure_rate'))}"
