@@ -90,8 +90,8 @@ def test_claim_outside_the_entry_is_refused(tmp_path, board):
 def test_publish_records_the_attempt_and_moves_the_leader(tmp_path, board):
     plan = {"submission_id": "my-decoder", "task_version": "0.1.0-draft", "decoder": "dec:decoder",
             "training_regime": "general", "authors": ["@alice"], "baseline": False, "claims": ["qldpc-memory.72-12-6"]}
-    env = {"verdicts": {"qldpc-memory.72-12-6": {"significant_record": True},
-                        "qldpc-memory.56-6-7": {"significant_record": False}}}
+    env = {"label": "official", "verdicts": {"qldpc-memory.72-12-6": {"significant_record": True},
+                                             "qldpc-memory.56-6-7": {"significant_record": False}}}
     (tmp_path / "plan.json").write_text(json.dumps(plan))
     (tmp_path / "env.json").write_text(json.dumps(env))
     official.main(["publish", "--envelope", str(tmp_path / "env.json"), "--plan", str(tmp_path / "plan.json"),
@@ -109,7 +109,8 @@ def test_publish_records_the_attempt_and_moves_the_leader(tmp_path, board):
 def test_publish_moves_both_leaders_when_a_general_record_also_beat_instance_specific(tmp_path, board):
     plan = {"submission_id": "my-decoder", "decoder": "dec:decoder", "training_regime": "general",
             "authors": ["@alice"], "baseline": False, "claims": ["qldpc-memory.72-12-6"]}
-    env = {"verdicts": {"qldpc-memory.72-12-6": {"significant_record": True, "replaces_instance_specific": True}}}
+    env = {"label": "official",
+           "verdicts": {"qldpc-memory.72-12-6": {"significant_record": True, "replaces_instance_specific": True}}}
     (tmp_path / "plan.json").write_text(json.dumps(plan))
     (tmp_path / "env.json").write_text(json.dumps(env))
     official.main(["publish", "--envelope", str(tmp_path / "env.json"), "--plan", str(tmp_path / "plan.json"),
@@ -117,6 +118,25 @@ def test_publish_moves_both_leaders_when_a_general_record_also_beat_instance_spe
     leaders = json.loads((board / "leaders.json").read_text())["leaders"]
     assert leaders["qldpc-memory.72-12-6|general"]["id"] == "my-decoder"
     assert leaders["qldpc-memory.72-12-6|instance_specific"]["id"] == "my-decoder"
+
+
+@pytest.mark.parametrize("label", ["draft", None])
+def test_a_draft_record_is_logged_but_never_moves_a_leader(tmp_path, board, capsys, label):
+    before = (board / "leaders.json").read_text()
+    plan = {"submission_id": "my-decoder", "task_version": "0.1.0-draft", "decoder": "dec:decoder",
+            "training_regime": "general", "authors": ["@alice"], "baseline": False, "claims": ["qldpc-memory.72-12-6"]}
+    env = {"verdicts": {"qldpc-memory.72-12-6": {"significant_record": True, "replaces_instance_specific": True}}}
+    if label:
+        env["label"] = label
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    (tmp_path / "env.json").write_text(json.dumps(env))
+    official.main(["publish", "--envelope", str(tmp_path / "env.json"), "--plan", str(tmp_path / "plan.json"),
+                   "--run-url", "https://example.org/run"])
+    assert (board / "leaders.json").read_text() == before
+    out = json.loads(capsys.readouterr().out)
+    assert out["significant_records"] == ["qldpc-memory.72-12-6"] and out["leaders_moved"] == []
+    row = json.loads((board / "attempts.json").read_text())["attempts"][-1]
+    assert row["label"] == "draft" and row["significant_records"] == ["qldpc-memory.72-12-6"]
 
 
 def test_leader_is_lists_only_general_claims_with_a_separate_instance_specific_leader(tmp_path, capsys):

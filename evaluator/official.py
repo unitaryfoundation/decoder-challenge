@@ -12,7 +12,9 @@
 - dnf lists the tasks whose claimant was DNF at a stage, as a job matrix for
   the rerun on the same inputs on a fresh runner.
 - publish writes board/results/<id>.json, appends the attempt to the public
-  ledger, and moves the reigning record of each task the entry won.
+  ledger, and moves the reigning record of each task the entry won. Only an
+  official result moves a reigning record: a draft one (any run before the
+  freeze) is recorded and shown, but the leaders stay as they are.
 """
 
 import argparse
@@ -122,22 +124,24 @@ def cmd_publish(args):
            "valid": env.get("valid", True), "envelope": env}
     (results / f"{sid}.json").write_text(json.dumps(rec, indent=1) + "\n")
     won = [t for t, v in env.get("verdicts", {}).items() if v.get("significant_record") and t in plan["claims"]]
+    label = env.get("label", "draft")
     if plan["claims"]:
         ledger = load(BOARD / "attempts.json", {"attempts": []})
-        ledger["attempts"].append({"submission_id": sid, "task_version": version, "authors": plan["authors"],
-                                   "claims": plan["claims"], "training_regime": plan["training_regime"],
+        ledger["attempts"].append({"submission_id": sid, "task_version": version, "label": label,
+                                   "authors": plan["authors"], "claims": plan["claims"], "training_regime": plan["training_regime"],
                                    "significant_records": won, "run_url": args.run_url})
         (BOARD / "attempts.json").write_text(json.dumps(ledger, indent=1) + "\n")
-    if won:
+    moved = won if label == "official" else []
+    if moved:
         leaders = json.loads((BOARD / "leaders.json").read_text())
-        for t in won:
+        for t in moved:
             new = {"id": sid, "submission": f"submissions/{sid}", "decoder": plan["decoder"]}
             leaders["leaders"][f"{t}|{plan['training_regime']}"] = new
             # A general record that also beat the instance_specific leader replaces it too.
             if plan["training_regime"] == "general" and env["verdicts"][t].get("replaces_instance_specific"):
                 leaders["leaders"][f"{t}|instance_specific"] = dict(new)
         (BOARD / "leaders.json").write_text(json.dumps(leaders, indent=1) + "\n")
-    print(json.dumps({"submission_id": sid, "significant_records": won}))
+    print(json.dumps({"submission_id": sid, "label": label, "significant_records": won, "leaders_moved": moved}))
 
 
 def main(argv=None):

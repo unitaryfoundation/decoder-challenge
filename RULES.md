@@ -1,6 +1,6 @@
 # Decoder Challenge rules, v0.1
 
-**Status: draft.** The suite is not frozen. Every value marked *pinned at freeze* is measured first, then fixed for the task version. Until the freeze, every result is labelled `draft` and nothing on the board is authoritative.
+**Status: draft.** The suite is not frozen. Every value marked *pinned at freeze* is measured first, then fixed for the task version. Until the freeze, every result is labelled `draft` and nothing on the board is authoritative. A draft significant record is shown on the board but never replaces a reigning record. Draft attempts are logged under the draft suite version, so they do not count toward the attempt cap once the suite is frozen.
 
 ## Tasks
 

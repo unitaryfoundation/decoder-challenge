@@ -32,7 +32,7 @@
     "verify/envelope_schema.py": "37b93f352132cb804db4254992c1461de3e0a368d07b2c557f764f8d67981605",
     "verify/run_pr_checks.py": "0a2ba12c5aa00dc7dc34c0bb11c576c5db32d57dc06741594b5b0123f60482d6",
     "evaluator/evaluate.py": "db28c5404f872bdd2f103bb0ef0d7d0f7f1e1ada2a1ab09e2ed6462723aa9f68",
-    "evaluator/official.py": "ea9c9937d22668de8439cf10bb2e73b6d88805532eee5c2214fd8235d0994641",
+    "evaluator/official.py": "6b58d01786f89aa9691f33cd9442f23858598cb36f3d735b5abbb7ed900a26bf",
     "evaluator/stats.py": "74ce3a668c3400ff4683fd957b5471a0566fe35fd9b426206e1b50c8b95e0424",
     "runner/contract.py": "0738b04bcc0a8303a1531655793fcb7b94449bc1a1926f590eeae12aa728d07a",
     "runner/gonogo.py": "a30c69fe8b5dbe5e1c8e511d44714bf9a512f93f1120bcf0590135f78d1246e7",
