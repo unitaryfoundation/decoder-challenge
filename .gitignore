@@ -4,3 +4,4 @@ build/
 *.pyc
 suite/tasks/*.stim
 suite/tasks/*.dem
+suite/tasks/*.emlint.json
