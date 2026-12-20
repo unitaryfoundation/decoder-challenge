@@ -1,0 +1,30 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.1.0",
+ "track_id": "surface-memory",
+ "task_ids": [
+  "surface-memory.49-1-7@0.1.0"
+ ],
+ "claims": [
+  "surface-memory.49-1-7"
+ ],
+ "submission_id": "ebp-pymatching",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "description": "Extrinsic belief propagation reweights the matching graph for each shot, then PyMatching decodes it (Tobias and Placke, arXiv:2612.29412). Models with no graphlike decomposition fall back to serial BP+LSD-0.",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "cf35095e105f0ed04318e647abbb6dad85179ae3190fd82f88523bf3e768230b"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/decoder-challenge",
+  "source_revision": "e87c10029c552cd89fc00040fe1aa1df9e51f0e2",
+  "agent_model": "Claude Opus 5.6, Claude Sonnet 5.5",
+  "agent_harness": "Claude Code"
+ }
+}
