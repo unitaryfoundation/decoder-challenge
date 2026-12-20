@@ -18,7 +18,8 @@ file that grew past the cap counts; a deletion never does):
 
   1. No path has a binary or archive extension (BINARY_EXTENSIONS: zip, gz,
      tar, npz, pickle, images, ...), wherever it is, except weights
-     (``submissions/<id>/*.npz`` and ``submissions/<id>/*.safetensors``).
+     (``submissions/<id>/*.npz`` and ``submissions/<id>/*.safetensors``), whose
+     structure the format check reads (verify/weights_format.py).
   2. No file other than those weights contains a NUL byte or is not valid UTF-8.
   3. No file is larger than its cap, unless its path matches an ``--allow``
      glob: MAX_ENVELOPE_BYTES for ``submissions/<id>/submission.json``,
