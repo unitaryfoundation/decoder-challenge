@@ -156,3 +156,36 @@ def test_leader_is_lists_only_general_claims_with_a_separate_instance_specific_l
     (res / "stage-a.json").write_text(json.dumps({"seed_b_leader_is_tasks": ["qldpc-memory.72-12-6"]}))
     official.main(["leader-is", "--results", str(res), "--stage", "B"])
     assert json.loads(capsys.readouterr().out)["include"] == [{"task": "qldpc-memory.72-12-6"}]
+
+
+def test_a_task_bump_resets_only_that_tasks_attempt_cap(tmp_path, board):
+    ver = official.suite_version()
+    (board / "attempts.json").write_text(json.dumps({"attempts": [
+        {"task_version": ver, "authors": ["@alice"], "training_regime": "general",
+         "claims": ["qldpc-memory.72-12-6", "qldpc-memory.56-6-7"]}] * 3}))
+    suite_doc = json.loads(official.SUITE.read_text())
+    for t in suite_doc["tasks"]:
+        if t["id"].startswith("qldpc-memory.72-12-6-"):
+            t["version"] = "0.1.1"
+    official.SUITE.write_text(json.dumps(suite_doc))
+    assert official.task_version("qldpc-memory.72-12-6") == "0.1.1"
+    assert official.task_version("qldpc-memory.56-6-7") == ver
+    c = candidate(tmp_path, ["qldpc-memory.72-12-6"])
+    official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--out", str(tmp_path / "plan.json")])
+    plan = json.loads((tmp_path / "plan.json").read_text())
+    assert plan["task_versions"] == {"qldpc-memory.72-12-6": "0.1.1", "qldpc-memory.56-6-7": ver}
+    c = candidate(tmp_path, ["qldpc-memory.56-6-7"])
+    with pytest.raises(SystemExit, match="all 3"):
+        official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--out", str(tmp_path / "p.json")])
+
+
+def test_the_ledger_row_records_each_claimed_tasks_version(tmp_path, board):
+    plan = {"submission_id": "my-decoder", "decoder": "dec:decoder", "training_regime": "general",
+            "authors": ["@alice"], "baseline": False, "claims": ["qldpc-memory.72-12-6"], "task_version": "0.1.0",
+            "task_versions": {"qldpc-memory.72-12-6": "0.1.1", "qldpc-memory.56-6-7": "0.1.0"}}
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    (tmp_path / "env.json").write_text(json.dumps({"label": "draft", "verdicts": {}}))
+    official.main(["publish", "--envelope", str(tmp_path / "env.json"), "--plan", str(tmp_path / "plan.json"),
+                   "--run-url", "https://example.org/run"])
+    row = json.loads((board / "attempts.json").read_text())["attempts"][-1]
+    assert row["task_versions"] == {"qldpc-memory.72-12-6": "0.1.1"}

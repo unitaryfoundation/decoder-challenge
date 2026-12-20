@@ -36,6 +36,21 @@ def suite_version():
     return load_suite()["version"]
 
 
+def task_version(task, suite=None):
+    """A task's own `version` in suite.json when set, otherwise the suite's (evaluate.py task_version)."""
+    suite = suite or load_suite()
+    own = {t["version"] for t in suite["tasks"] if t["id"].rsplit("-", 2)[0] == task and t.get("version")}
+    if len(own) > 1:
+        raise SystemExit(f"{task}: its two bases carry different versions in suite.json")
+    return own.pop() if own else suite["version"]
+
+
+def row_version(row, task):
+    """The version of `task` that a ledger row's attempt counted against. Rows written before per-task
+    versions carry only the suite version; rows with no version at all count against none."""
+    return (row.get("task_versions") or {}).get(task) or row.get("task_version")
+
+
 def ranked_tasks():
     suite = load_suite()
     out = []
@@ -62,21 +77,23 @@ def cmd_prepare(args):
     if not set(claims) <= set(tasks):
         raise SystemExit("every claimed task must be one of the entry's tasks")
     version = suite_version()
+    suite = load_suite()
+    versions = {t: task_version(t, suite) for t in tasks}
     ledger = load(BOARD / "attempts.json", {"attempts": []})["attempts"]
     authors = [a.strip().lower() for a in sub["authors"]]
     for task in claims:
         for a in authors:
             used = sum(
                 1 for e in ledger
-                if e.get("task_version") == version
+                if row_version(e, task) == versions[task]
                 and task in e.get("claims", [])
                 and a in [x.strip().lower() for x in e.get("authors", [])]
             )
             if used >= MAX_ATTEMPTS:
                 raise SystemExit(
-                    f"{a} has used all {MAX_ATTEMPTS} significant-record attempts on {task} ({version})"
+                    f"{a} has used all {MAX_ATTEMPTS} significant-record attempts on {task} ({versions[task]})"
                 )
-    plan = {"submission_id": args.id, "task_version": version, "decoder": sub["decoder"],
+    plan = {"submission_id": args.id, "task_version": version, "task_versions": versions, "decoder": sub["decoder"],
             "training_regime": sub["training_regime"], "authors": sub["authors"],
             "baseline": bool(sub.get("baseline")), "tasks": tasks, "claims": claims,
             "tracks": sorted({t.split(".", 1)[0] for t in tasks})}
@@ -127,7 +144,9 @@ def cmd_publish(args):
     label = env.get("label", "draft")
     if plan["claims"]:
         ledger = load(BOARD / "attempts.json", {"attempts": []})
-        ledger["attempts"].append({"submission_id": sid, "task_version": version, "label": label,
+        versions = plan.get("task_versions") or {t: task_version(t) for t in plan["claims"]}
+        ledger["attempts"].append({"submission_id": sid, "task_version": version,
+                                   "task_versions": {t: versions[t] for t in plan["claims"]}, "label": label,
                                    "authors": plan["authors"], "claims": plan["claims"], "training_regime": plan["training_regime"],
                                    "significant_records": won, "run_url": args.run_url})
         (BOARD / "attempts.json").write_text(json.dumps(ledger, indent=1) + "\n")

@@ -234,7 +234,8 @@ def home_page(board):
         P.append("<h2>Pinned baselines: single-fault gate</h2>"
                  "<p class=note>Pass rates on the [[25,1,5]] single-fault gate in both groups "
                  "(faults that flip no observable, and faults that flip one or more), in both memory bases. "
-                 "Every pinned baseline must clear 98.0% in both groups.</p>")
+                 f"Every pinned baseline must clear {_pct(board['suite'].get('known_answer_bar', 0.98))} "
+                 "in both groups.</p>")
         P.append(board_table([("Baseline", "Baseline", ""), ("X no-flip", "X no-flip", "num"),
                               ("X flip", "X flip", "num"), ("Z no-flip", "Z no-flip", "num"),
                               ("Z flip", "Z flip", "num"), ("Status", "Status", "")], baselines))
@@ -332,7 +333,8 @@ def entry_page(board, sid):
         cl = r["claimant"]
         P.append(f"<h3><a href='{task_href(task, rel)}'>{esc(task)}</a> {chips(e, task)}</h3>")
         if cl.get("dnf") or not cl.get("pooled"):
-            P.append(f"<p>DNF: {esc(cl.get('error') or 'no result')}</p>")
+            P.append(f"<p>DNF: {esc(cl.get('error') or 'no result')}</p>"
+                     "<dl class=facts>" + "".join(runner_facts(r)) + "</dl>")
             continue
         P.append(result_facts(env, task, r))
     dec = e.get("declared") or {}
@@ -368,18 +370,30 @@ def _pct(x):
     return "-" if x is None else f"{x:.1%}"
 
 
-def _cap(dec, cal):
-    """A decoder's time cap and, when the job calibrated it, how."""
+def _cap(dec, fallback=None):
+    """A decoder's time cap and, when its own job calibrated it, how. Each decoder record carries the
+    calibration of the job that decoded it; ``fallback`` is the task-level one of older results."""
     cap = dec.get("cap_seconds")
     if not isinstance(cap, (int, float)):
         return "-"
+    cal = dec.get("cap_calibration") or fallback
     out = f"{cap:,.0f} s"
     if isinstance(cal, dict) and isinstance(cal.get("predicted_serial_seconds"), (int, float)):
-        out += (f", 10&times; serial BP+LSD-0 calibrated on this runner ({cal['predicted_serial_seconds']:,.0f} s "
+        mult = cal.get("multiplier", 10)
+        out += (f", {mult:g}&times; serial BP+LSD-0 calibrated on this runner ({cal['predicted_serial_seconds']:,.0f} s "
                 f"predicted from {cal.get('shots_per_basis', 0):,} shots per basis)")
         if cal.get("clamped"):
             out += ", held to the ceiling"
     return out
+
+
+def runner_facts(r):
+    """The claimant's time cap and runner CPU, as fact-list rows: shown for DNF results too."""
+    cl = r["claimant"]
+    sa = r.get("stage_a") or {}
+    cpu = cl.get("cpu_model") or (sa.get("environment") or {}).get("cpu_model") or "-"
+    return [f"<dt>Time cap</dt><dd>{_cap(cl, sa.get('cap_calibration'))}</dd>",
+            f"<dt>Runner CPU</dt><dd>{esc(str(cpu))}</dd>"]
 
 
 def result_facts(env, task, r):
@@ -400,8 +414,7 @@ def result_facts(env, task, r):
          f"<dt>Per basis</dt><dd>{per_basis(r).replace('<br>', ' &middot; ')}</dd>",
          f"<dt>Reigning record, same shots</dt><dd>{_counts(ld)}</dd>",
          f"<dt>Wall-clock</dt><dd>{wall}, measured by the evaluator</dd>",
-         f"<dt>Time cap</dt><dd>{_cap(cl, (r.get('stage_a') or {}).get('cap_calibration'))}</dd>",
-         f"<dt>Runner CPU</dt><dd>{esc(str(cl.get('cpu_model') or ((r.get('stage_a') or {}).get('environment') or {}).get('cpu_model') or '-'))}</dd>",
+         *runner_facts(r),
          f"<dt>Peak memory</dt><dd>{mem}, measured by the evaluator</dd>",
          f"<dt>Self-reported</dt><dd class=selfrep>{selfrep}</dd>",
          f"<dt>&epsilon;<sub>r</sub></dt><dd>{rate(d.get('per_round_failure_rate'))}"
@@ -431,7 +444,9 @@ def result_facts(env, task, r):
         vi = v.get("against_instance_specific") or {}
         why = vi.get("reason") or vi.get("note")
         F.append("<dt>Instance-specific leader</dt><dd>"
-                 + ("replaced: the record also beat it" if v["replaces_instance_specific"] else "not replaced")
+                 + (("not replaced: the record beat it, but a draft record never replaces a reigning record"
+                     if env.get("label") == "draft" else "replaced: the record also beat it")
+                    if v["replaces_instance_specific"] else "not replaced")
                  + (f" (seeds A+B reduction {_pct(vi['reduction_pooled'])})" if vi.get("reduction_pooled") is not None else "")
                  + (f": {esc(why)}" if why else "") + "</dd>")
     F.append("</dl>")
@@ -506,7 +521,8 @@ def attempts_page(board):
         for a in board["attempts"]:
             sid = str(a.get("submission_id", ""))
             name = f"<a href='{entry_href(sid)}'>{esc(sid)}</a>" if sid in board["entries"] else esc(sid)
-            rows.append([name, esc(a.get("task_version") or "-"),
+            label = " <span class='lvl draft'>draft</span>" if a.get("label") == "draft" else ""
+            rows.append([name + label, esc(a.get("task_version") or "-"),
                          authors_compact([str(x) for x in a.get("authors") or []]), task_links(a.get("claims")),
                          esc(regime_label(str(a.get("training_regime", "")))), task_links(a.get("significant_records")),
                          run_link(a.get("run_url"))])

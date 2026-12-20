@@ -109,15 +109,85 @@ def test_cmd_task_calibrates_unless_a_cap_is_given(tmp_path, monkeypatch):
     assert [c["decoder"] for c in runs[-1].calls] == ["baselines:bplsd", "d:x", "baselines:bplsd"]
     assert runs[-1].calls[0]["shots"] == {"x": 100, "z": 100}
     assert runs[-1].calls[1]["cap"] == runs[-1].calls[2]["cap"] == rec_cap(tmp_path)
-    assert rec["cap_seconds"] == pytest.approx(10 * rec["cap_calibration"]["predicted_serial_seconds"])
+    cal = rec["decoders"]["claimant"]["cap_calibration"]
+    assert "cap_calibration" not in rec and rec["decoders"]["leader"]["cap_calibration"] == cal
+    assert rec["cap_seconds"] == pytest.approx(10 * cal["predicted_serial_seconds"])
     assert rec["decoders"]["claimant"]["cap_seconds"] == rec["cap_seconds"]
     assert rec["decoders"]["leader"]["cap_seconds"] == rec["cap_seconds"]
     assert rec["decoders"]["claimant"]["cpu_model"] == "Test CPU"
     evaluate.main(base + ["--shots", "200", "--cap-seconds", "900", "--out", str(tmp_path / "draft")])
     rec = json.loads((tmp_path / "draft" / f"{TASK}.A" / "result.json").read_text())
-    assert "cap_calibration" not in rec and rec["cap_seconds"] == 900
+    assert "cap_calibration" not in rec["decoders"]["claimant"] and rec["cap_seconds"] == 900
     assert [c["decoder"] for c in runs[-1].calls] == ["d:x", "baselines:bplsd"]
 
 
 def rec_cap(tmp_path):
     return json.loads((tmp_path / "official" / f"{TASK}.A" / "result.json").read_text())["cap_seconds"]
+
+
+def _task_env(monkeypatch, runs, slowdown=lambda n: 1.0):
+    class Recording(FakeRunner):
+        def __init__(self, image, wd):
+            super().__init__(slowdown=slowdown(len(runs)))
+            runs.append(self)
+
+    monkeypatch.setattr(evaluate, "Runner", Recording)
+    monkeypatch.setattr(evaluate, "check_manifest", lambda: None)
+    monkeypatch.setattr(evaluate, "sample", lambda tid, shots, seed: (np.zeros((shots, 1), np.uint8),
+                                                                       np.zeros((shots, 1), np.uint8), 1))
+    monkeypatch.setattr(evaluate, "environment", lambda image: {"cpu_model": "Test CPU"})
+    monkeypatch.setattr(evaluate, "environment_cpu", lambda: "Test CPU")
+    return ["task", "--submission", "x", "--decoder", "d:x", "--regime", "instance_specific", "--task", TASK,
+            "--image", "img", "--shots", "200"]
+
+
+def test_the_claimant_and_the_leader_run_in_separate_jobs_each_under_its_own_cap(tmp_path, monkeypatch):
+    runs = []
+    # The leader's job lands on a runner 1.8x slower than the claimant's.
+    base = _task_env(monkeypatch, runs, slowdown=lambda n: 1.0 if n == 0 else 1.8)
+    evaluate.main(base + ["--stage", "A", "--draft-seed", "1", "--claimant-only", "--out", str(tmp_path)])
+    evaluate.main(base + ["--stage", "A", "--leader-only", "--inputs-from", str(tmp_path / f"{TASK}.A"),
+                          "--out", str(tmp_path)])
+    assert [c["decoder"] for c in runs[0].calls] == ["baselines:bplsd", "d:x"]
+    assert [c["decoder"] for c in runs[1].calls] == ["baselines:bplsd", "baselines:bplsd"]
+    merged = evaluate.load_results(tmp_path, "A")[TASK]
+    cl, ld = merged["decoders"]["claimant"], merged["decoders"]["leader"]
+    assert ld["cap_seconds"] == pytest.approx(1.8 * cl["cap_seconds"])
+    assert merged["paired"] == {"wins": 0, "losses": 0}
+
+
+def test_a_dnf_rerun_keeps_its_own_calibration(tmp_path, monkeypatch):
+    runs = []
+    base = _task_env(monkeypatch, runs, slowdown=lambda n: 1.0 if n == 0 else 1.5)
+    evaluate.main(base + ["--stage", "A", "--draft-seed", "1", "--out", str(tmp_path)])
+    first = json.loads((tmp_path / f"{TASK}.A" / "result.json").read_text())
+    first["decoders"]["claimant"].update(dnf=True, pooled=None)
+    (tmp_path / f"{TASK}.A" / "result.json").write_text(json.dumps(first))
+    evaluate.main(base + ["--stage", "A", "--claimant-only", "--inputs-from", str(tmp_path / f"{TASK}.A"),
+                          "--out", str(tmp_path)])
+    merged = evaluate.load_results(tmp_path, "A")[TASK]
+    cl = merged["decoders"]["claimant"]
+    rerun = json.loads((tmp_path / f"{TASK}.A-rerun" / "result.json").read_text())["decoders"]["claimant"]
+    assert cl["cap_calibration"] == rerun["cap_calibration"]
+    assert cl["cap_seconds"] == pytest.approx(10 * cl["cap_calibration"]["predicted_serial_seconds"])
+    assert cl["cap_calibration"] != first["decoders"]["claimant"]["cap_calibration"]
+
+
+def test_a_bad_leader_is_invocation_fails_before_calibrating(tmp_path, monkeypatch):
+    runs = []
+    base = _task_env(monkeypatch, runs)
+    with pytest.raises(SystemExit, match="instance_specific leader is the claim's own leader"):
+        evaluate.main([*base[:6], "general", *base[7:], "--stage", "A", "--leader-is-only",
+                       "--inputs-from", str(tmp_path), "--out", str(tmp_path)])
+    assert runs == []
+    with pytest.raises(SystemExit, match="--leader-only decodes the reigning record on archived inputs"):
+        evaluate.main(base + ["--stage", "A", "--leader-only", "--out", str(tmp_path)])
+    assert runs == []
+
+
+def test_a_task_without_a_budget_names_the_task(tmp_path, monkeypatch):
+    runs = []
+    base = _task_env(monkeypatch, runs)
+    argv = [a if a != TASK else "surface-memory.25-1-5" for a in base if a not in ("--shots", "200")]
+    with pytest.raises(SystemExit, match="surface-memory.25-1-5 has no budget in suite/suite.json"):
+        evaluate.main(argv + ["--stage", "A", "--out", str(tmp_path)])

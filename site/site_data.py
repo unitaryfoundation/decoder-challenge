@@ -70,7 +70,7 @@ def attempts_used(attempts, sid, authors, task, version=None):
         return 0
     counts = {h: 0 for h in mine}
     for a in attempts:
-        if a.get("task_version") != version:
+        if ((a.get("task_versions") or {}).get(task) or a.get("task_version")) != version:
             if a.get("submission_id") == sid:
                 break
             continue
@@ -104,7 +104,8 @@ def load_board(root=ROOT):
         r["declared"] = sub if isinstance(sub, dict) else {}
         ver = r.get("task_version") or (r.get("envelope") or {}).get("task_version") or ledger_ver.get(r["submission_id"])
         r["task_version"] = ver
-        r["attempts"] = {t: attempts_used(attempts, r["submission_id"], r.get("authors"), t, ver)
+        per = (r.get("envelope") or {}).get("task_versions") or {}
+        r["attempts"] = {t: attempts_used(attempts, r["submission_id"], r.get("authors"), t, per.get(t) or ver)
                          for t in (r["envelope"].get("tasks") or {})}
         entries[r["submission_id"]] = r
     order = [s for s in _results_order(root) if s in entries]
@@ -147,9 +148,10 @@ def is_record(entry, task):
 
 
 def replaces_instance_specific(entry, task):
-    """A general significant record that also replaced the instance_specific leader (RULES.md)."""
+    """A general significant record that also replaced the instance_specific leader (RULES.md).
+    A draft record never replaces a reigning record, so a draft entry never counts here."""
     v = (entry["envelope"].get("verdicts") or {}).get(task) or {}
-    return bool(entry["training_regime"] == "general" and v.get("significant_record")
+    return bool(entry["training_regime"] == "general" and not is_draft(entry) and v.get("significant_record")
                 and v.get("replaces_instance_specific"))
 
 

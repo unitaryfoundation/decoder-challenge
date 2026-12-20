@@ -355,7 +355,7 @@ def test_draft_results_show_draft_chips_and_provisional_budgets(tmp_path):
     write_ledger(root, [("draft1", ["@a"], [SURF], [SURF])])
     build.build(tmp_path / "out", root=root)
     task = read(tmp_path, f"tasks/{SURF}.html")
-    assert "8,300 (provisional, draft)" in task and "9,000 s (provisional, draft)" in task
+    assert "9,400 (provisional, draft)" in task and "9,000 s (provisional, draft)" in task
     assert "lvl draft'>draft<" in task
     assert "lvl draft'>draft<" in read(tmp_path, "index.html")
     assert "lvl draft'>draft<" in read(tmp_path, "entries/draft1.html")
@@ -456,3 +456,52 @@ def test_entry_page_shows_each_decoders_calibrated_cap_and_cpu(tmp_path):
     assert "<dt>Time cap</dt><dd>8,123 s, 10&times; serial BP+LSD-0 calibrated on this runner (812 s" in entry
     assert "830 shots per basis" in entry
     assert "<dt>Runner CPU</dt><dd>AMD EPYC 7763 64-Core Processor</dd>" in entry
+
+
+def test_a_draft_general_record_never_shows_as_replacing_the_instance_specific_leader(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "gen1", {QL: task_result(QL, pooled(10))}, record=[QL],
+              extra_env={"label": "draft",
+                         "verdicts": {QL: {"significant_record": True, "reduction_pooled": 0.08,
+                                           "replaces_instance_specific": True,
+                                           "against_instance_specific": {"significant_record": True}}}})
+    build.build(tmp_path / "out", root=root)
+    task = read(tmp_path, f"tasks/{QL}.html")
+    inst = task.split("<div class=regime>instance-specific</div>")[1]
+    assert "gen1" not in inst
+    assert "a draft record never replaces a reigning record" in read(tmp_path, "entries/gen1.html")
+    assert ">yes<" not in read(tmp_path, "significant-records.html")
+
+
+def test_a_dnf_entry_still_shows_its_cap_and_cpu(tmp_path):
+    root = tree(tmp_path)
+    r = task_result(SURF, pooled(12), dnf=True, pooled=None, error="no result within the 8,000 s cap",
+                    cap_seconds=8000.0, cpu_model="Intel Xeon Platinum 8573C",
+                    cap_calibration={"predicted_serial_seconds": 800.0, "shots_per_basis": 940, "multiplier": 10})
+    add_entry(root, "e1", {SURF: r})
+    build.build(tmp_path / "out", root=root)
+    entry = read(tmp_path, "entries/e1.html")
+    assert "DNF: no result within the 8,000 s cap" in entry
+    assert "<dt>Time cap</dt><dd>8,000 s, 10&times; serial BP+LSD-0 calibrated on this runner (800 s" in entry
+    assert "<dt>Runner CPU</dt><dd>Intel Xeon Platinum 8573C</dd>" in entry
+
+
+def test_the_ledger_marks_draft_attempts_and_the_gate_note_reads_the_suite_bar(tmp_path):
+    root = tree(tmp_path)
+    gate = {"passed": True, "bar": 0.98, "bases": {b: {"passed": True, "fraction_correct": {"no_flip": 1.0, "flip": 1.0}}
+                                                   for b in ("x", "z")}}
+    add_entry(root, "baseline-bplsd0", {QL: task_result(QL, pooled(25))},
+              extra_env={"label": "draft", "checks": {"passed": True, "checks": {"known_answer": gate}}})
+    rec_path = root / "board" / "results" / "baseline-bplsd0.json"
+    rec = json.loads(rec_path.read_text())
+    rec["baseline"] = True
+    rec_path.write_text(json.dumps(rec))
+    suite = json.loads((root / "suite" / "suite.json").read_text())
+    suite["known_answer_bar"] = 0.97
+    (root / "suite" / "suite.json").write_text(json.dumps(suite))
+    (root / "board" / "attempts.json").write_text(json.dumps({"attempts": [
+        {"submission_id": "baseline-bplsd0", "task_version": "0.1.0-draft", "label": "draft", "authors": ["@a"],
+         "claims": [QL], "training_regime": "general", "significant_records": [], "run_url": "https://example.org/r"}]}))
+    build.build(tmp_path / "out", root=root)
+    assert "Every pinned baseline must clear 97.0% in both groups" in read(tmp_path, "index.html")
+    assert "baseline-bplsd0</a> <span class='lvl draft'>draft</span>" in read(tmp_path, "attempts.html")
