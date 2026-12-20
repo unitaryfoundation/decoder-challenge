@@ -132,6 +132,86 @@ def test_rescore_catches_a_tampered_mask_and_a_tampered_verdict(run, tmp_path, c
     assert any("rescored verdicts differ" in p for p in problems)
 
 
+def rehash(env):
+    body = {k: v for k, v in env.items() if k != "envelope_sha256"}
+    env["envelope_sha256"] = evaluate.sha256_bytes(json.dumps(body, sort_keys=True, separators=(",", ":")).encode())
+    return env
+
+
+def rescore(run, tmp_path, capsys, env=None, record=None, archive_path=None):
+    if record is None:
+        record = env if env is not None else json.loads((run / "envelope.json").read_text())
+    (tmp_path / "env.json").write_text(json.dumps(record))
+    code = evaluate.main(["rescore", "--archive", str(archive_path or run), "--envelope", str(tmp_path / "env.json")])
+    return code, json.loads(capsys.readouterr().out)
+
+
+def edit(run, job, fn):
+    p = run / job / "result.json"
+    r = json.loads(p.read_text())
+    fn(r)
+    p.write_text(json.dumps(r))
+
+
+def test_rescore_refuses_a_changed_field_outside_the_verdicts(run, tmp_path, capsys):
+    env = json.loads((run / "envelope.json").read_text())
+    env["tasks"][TASK]["claimant"]["pooled"]["failures"] += 1  # the verdicts and validity are unchanged
+    code, report = rescore(run, tmp_path, capsys, env=rehash(env))
+    assert code == 1 and "the rescored tasks differs from the published envelope" in report["problems"]
+
+
+def test_rescore_refuses_an_envelope_that_does_not_match_its_own_hash(run, tmp_path, capsys):
+    env = json.loads((run / "envelope.json").read_text())
+    env["envelope_sha256"] = "0" * 64
+    code, report = rescore(run, tmp_path, capsys, env=env)
+    assert code == 1 and "the published envelope does not match its own envelope_sha256" in report["problems"]
+
+
+def test_a_changed_suite_is_a_note_not_a_problem(run, tmp_path, capsys):
+    env = json.loads((run / "envelope.json").read_text())
+    env["task_version"] = "an older version"
+    code, report = rescore(run, tmp_path, capsys, env=rehash(env))
+    assert code == 0 and report["problems"] == []
+    assert any(n.startswith("task_version differs") for n in report["notes"])
+
+
+def test_rescore_checks_the_archive_file_against_the_board_record(run, tmp_path, capsys):
+    archive(run, tmp_path / "a.tar.gz", capsys)
+    env = json.loads((run / "envelope.json").read_text())
+    record = {"submission_id": "t", "arrays_archive": {"url": "u", "sha256": "0" * 64}, "envelope": env}
+    code, report = rescore(run, tmp_path, capsys, record=record, archive_path=tmp_path / "a.tar.gz")
+    assert code == 1 and any("does not match the archive SHA-256" in p for p in report["problems"])
+
+
+def test_rescore_recounts_pooled_failures(run, tmp_path, capsys):
+    edit(run, f"{TASK}.A", lambda r: r["decoders"]["claimant"]["pooled"].update(failures=0))
+    code, report = rescore(run, tmp_path, capsys)
+    assert code == 1 and any("claimant's pooled counts differ" in p for p in report["problems"])
+
+
+def test_rescore_recounts_a_single_jobs_paired_counts(run, tmp_path, capsys):
+    edit(run, f"{TASK}.A", lambda r: r["paired"].update(wins=0))
+    code, report = rescore(run, tmp_path, capsys)
+    assert code == 1 and f"{TASK}.A: its paired counts differ from its masks" in report["problems"]
+
+
+def test_a_separate_job_must_decode_the_same_inputs(run, tmp_path, capsys):
+    import shutil
+    shutil.copytree(run / f"{TASK}.A", run / f"{TASK}.A-leader")
+    edit(run, f"{TASK}.A-leader", lambda r: (r.update(leader_only=True),
+                                              r["arrays"][TIDS[0]].update(dets_sha256="0" * 64)))
+    with pytest.raises(ValueError, match="decoded other inputs"):
+        evaluate.load_results(run, "A")
+    problems = evaluate._check_archive(run)
+    assert f"{TASK}.A-leader: decoded other inputs than {TASK}.A" in problems
+
+
+def test_a_missing_array_is_a_problem_not_a_crash(run, tmp_path, capsys):
+    (run / f"{TASK}.B" / "arrays" / f"{TIDS[1]}.fail-leader.npy").unlink()
+    code, report = rescore(run, tmp_path, capsys)
+    assert code == 1 and f"{TASK}.B/arrays/{TIDS[1]}.fail-leader.npy is missing" in report["problems"]
+
+
 def test_publish_links_the_archive(tmp_path, monkeypatch):
     b = tmp_path / "board"
     b.mkdir()

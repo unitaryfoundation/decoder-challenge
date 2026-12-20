@@ -32,7 +32,6 @@ import argparse
 import ast
 import gzip
 import hashlib
-import io
 import json
 import pathlib
 import re
@@ -164,7 +163,7 @@ def npy_data_sha256(path):
     header = ast.literal_eval(raw[start:start + size].decode("latin1"))
     if header.get("fortran_order"):
         raise ValueError(f"{path} is Fortran-ordered")
-    return hashlib.sha256(raw[start + size:]).hexdigest()
+    return hashlib.sha256(memoryview(raw)[start + size:]).hexdigest()
 
 
 def expected_hashes(result):
@@ -194,22 +193,39 @@ def check_arrays(results):
     return problems, n
 
 
+class _Hashing:
+    """A write-only file that also feeds every byte it writes to a hash."""
+
+    def __init__(self, fh, digest):
+        self.fh, self.digest = fh, digest
+
+    def write(self, b):
+        self.digest.update(b)
+        return self.fh.write(b)
+
+    def flush(self):
+        self.fh.flush()
+
+
 def cmd_archive(args):
     results = pathlib.Path(args.results)
     problems, n = check_arrays(results)
     if problems:
         raise SystemExit("the arrays do not match their recorded hashes:\n  " + "\n  ".join(problems))
-    buf = io.BytesIO()
-    # Reproducible: sorted members, no timestamps or owners, a fixed gzip header.
-    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
-        for f in sorted(p for p in results.rglob("*") if p.is_file()):
-            info = tarfile.TarInfo(f.relative_to(results).as_posix())
-            data = f.read_bytes()
-            info.size, info.mode, info.mtime = len(data), 0o644, 0
-            tar.addfile(info, io.BytesIO(data))
-    packed = gzip.compress(buf.getvalue(), compresslevel=9, mtime=0)
-    pathlib.Path(args.out).write_bytes(packed)
-    print(json.dumps({"archive": str(args.out), "sha256": hashlib.sha256(packed).hexdigest(), "arrays_checked": n}))
+    # Reproducible: sorted members, no timestamps or owners, a fixed gzip header. Streamed, so a
+    # large run never sits in memory whole.
+    digest = hashlib.sha256()
+    with open(args.out, "wb") as fh:
+        sink = _Hashing(fh, digest)
+        with gzip.GzipFile(filename="", mode="wb", compresslevel=9, fileobj=sink, mtime=0) as gz, \
+                tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tar:
+            for f in sorted(p for p in results.rglob("*") if p.is_file()):
+                info = tarfile.TarInfo(f.relative_to(results).as_posix())
+                info.size, info.mode, info.mtime = f.stat().st_size, 0o644, 0
+                with open(f, "rb") as data:
+                    tar.addfile(info, data)
+    packed_sha = digest.hexdigest()
+    print(json.dumps({"archive": str(args.out), "sha256": packed_sha, "arrays_checked": n}))
 
 
 def cmd_publish(args):

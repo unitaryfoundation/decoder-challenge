@@ -385,10 +385,14 @@ jobs:
               --notes "The detection events, observables and per-shot failure masks of the official run $RUN_URL (pull request #$PR). Archive SHA-256: $sha. Re-score with: python evaluator/evaluate.py rescore --archive $name --envelope board/results/$SID.json"
           fi
           # Read the asset back, so the link on the board is known to serve these exact bytes.
-          mkdir "$RUNNER_TEMP/readback"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$RUNNER_TEMP/readback"
+          mkdir -p "$RUNNER_TEMP/readback"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$RUNNER_TEMP/readback" --clobber
           echo "$sha  $RUNNER_TEMP/readback/$name" | sha256sum --check --strict
-          echo "url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/$name" >> "$GITHUB_OUTPUT"
+          # The asset's own download URL, as GitHub gives it: the tag has slashes, so do not build it by hand.
+          url=$(NAME="$name" gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | select(.name == env.NAME) | .url')
+          test -n "$url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "sha256=$sha" >> "$GITHUB_OUTPUT"
       - name: open a pull request with the result
         env:

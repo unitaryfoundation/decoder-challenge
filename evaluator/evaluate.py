@@ -507,6 +507,9 @@ def load_results(results, stage):
         merged = json.loads(json.dumps(base))
         claimant_dir = leader_dir = root / f"{task}.{stage}"
         rerun, is_run, ld_run = reruns.get(task), extra.get(task), leaders.get(task)
+        for other in (rerun, is_run, ld_run):
+            if other is not None and other["arrays"] != base["arrays"]:
+                raise ValueError(f"{task}: a separate job of stage {stage} decoded other inputs than {task}.{stage}")
         if rerun is None and is_run is None and ld_run is None:
             out[task] = merged
             continue
@@ -706,58 +709,139 @@ def cmd_adjudicate(args):
     return 0
 
 
+# Envelope fields read from suite/suite.json at adjudication time, not from the run. Rescoring an
+# archive after the suite changes legitimately changes them, so a difference there is a note.
+SUITE_FIELDS = ("task_version", "task_versions", "family")
+
+
 def cmd_rescore(args):
     """Recompute an official result from its archived arrays, without sampling or decoding again.
 
-    Every array must match the SHA-256 its result.json records. Each decoder's failures are recounted
-    from its per-shot failure mask, and the all-zeros failures from the observables. Then the
-    adjudication reruns on the archive and its verdicts, validity and envelope hash are compared with
-    the published envelope."""
+    The archive file must match the SHA-256 a board record gives for it, and every array the SHA-256 its
+    result.json records. Each decoder's failures are recounted from its per-shot failure mask, pooled
+    and per basis, and the all-zeros failures from the observables; paired counts are recounted from
+    the masks, and every job of a task must have decoded the same inputs. Then the adjudication reruns
+    on the archive, and the rescored envelope is compared field by field with the published one, whose
+    own hash is checked too. Any difference exits 1, except in the fields read from suite.json
+    (SUITE_FIELDS), which are reported as notes."""
     src = pathlib.Path(args.archive)
+    record = json.loads(pathlib.Path(args.envelope).read_text())
+    env = record.get("envelope", record)  # a board/results/<id>.json record, or the envelope itself
+    problems, notes = [], []
+    want = (record.get("arrays_archive") or {}).get("sha256")
+    if src.is_file() and want:
+        h = hashlib.sha256()
+        with open(src, "rb") as fh:
+            for block in iter(lambda: fh.read(1 << 20), b""):
+                h.update(block)
+        if h.hexdigest() != want:
+            problems.append(f"{src.name} does not match the archive SHA-256 in {pathlib.Path(args.envelope).name}")
+    body = {k: v for k, v in env.items() if k != "envelope_sha256"}
+    if sha256_bytes(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()) != env.get("envelope_sha256"):
+        problems.append("the published envelope does not match its own envelope_sha256")
     with tempfile.TemporaryDirectory() as tmp:
         if src.is_file():
+            results = pathlib.Path(tmp) / "results"
             with tarfile.open(src) as tar:
-                tar.extractall(tmp, filter="data")
-            results = pathlib.Path(tmp)
+                tar.extractall(results, filter="data")
         else:
             results = src
-        env = json.loads(pathlib.Path(args.envelope).read_text())
-        env = env.get("envelope", env)  # a board/results/<id>.json record, or the envelope itself
-        problems = []
-        for p in sorted(results.glob("*/result.json")):
-            r = json.loads(p.read_text())
-            d, n = p.parent / "arrays", r["shots_per_basis"]
-            for tid, h in r["arrays"].items():
-                for kind in ("dets", "obs"):
-                    if sha_array(np.load(d / f"{tid}.{kind}.npy")) != h[f"{kind}_sha256"]:
-                        problems.append(f"{p.parent.name}: {tid}.{kind}.npy does not match its hash")
-            nobs = {t: stim.DetectorErrorModel(model_text(t)).num_observables for t in r["arrays"]}
-            zeros = sum(int(np.unpackbits(np.load(d / f"{t}.obs.npy"), axis=1, bitorder="little")[:, :nobs[t]]
-                            .any(axis=1).sum()) for t in r["arrays"])
-            if zeros != r["all_zeros_failures"]:
-                problems.append(f"{p.parent.name}: all-zeros failures {zeros}, recorded {r['all_zeros_failures']}")
-            for role, dec in r["decoders"].items():
-                for tid, b in (dec or {}).get("bases", {}).items():
-                    f = d / f"{tid}.fail-{role}.npy"
-                    if sha_array(np.load(f)) != b["mask_sha256"]:
-                        problems.append(f"{p.parent.name}: {f.name} does not match its hash")
-                    elif int(_mask(p.parent, tid, role, n).sum()) != b["failures"]:
-                        problems.append(f"{p.parent.name}: {role} failures on {tid} differ from the recorded count")
-        out = pathlib.Path(tmp) / "_rescored"
-        claim = pathlib.Path(tmp) / "_claim.json"
-        claim.write_text(json.dumps(env["claim"]))
-        with contextlib.redirect_stdout(io.StringIO()):
-            cmd_adjudicate(argparse.Namespace(claim=str(claim), results=str(results), stage="final",
-                                              checks=str(results / "checks.json"), out=str(out)))
-        again = json.loads((out / "envelope.json").read_text())
-    for key in ("verdicts", "valid_tasks", "valid"):
-        if again.get(key) != env.get(key):
-            problems.append(f"the rescored {key} differ from the published envelope")
-    report = {"problems": problems, "verdicts": {t: v["significant_record"] for t, v in again["verdicts"].items()},
+        problems += _check_archive(results)
+        if problems and any("is missing" in x for x in problems):
+            again = None
+        else:
+            out = pathlib.Path(tmp) / "_rescored"
+            claim = pathlib.Path(tmp) / "_claim.json"
+            claim.write_text(json.dumps(env["claim"]))
+            with contextlib.redirect_stdout(io.StringIO()):
+                cmd_adjudicate(argparse.Namespace(claim=str(claim), results=str(results), stage="final",
+                                                  checks=str(results / "checks.json"), out=str(out)))
+            again = json.loads((out / "envelope.json").read_text())
+    if again is None:
+        report = {"problems": problems, "notes": notes, "verdicts": None}
+        print(json.dumps(report, indent=1))
+        return 1
+    for key in sorted(set(again) | set(env)):
+        if key == "envelope_sha256" or again.get(key) == env.get(key):
+            continue
+        if key in SUITE_FIELDS:
+            notes.append(f"{key} differs: suite/suite.json has changed since the result was published")
+        else:
+            problems.append(f"the rescored {key} differs from the published envelope")
+    report = {"problems": problems, "notes": notes,
+              "verdicts": {t: v["significant_record"] for t, v in again["verdicts"].items()},
               "envelope_sha256": again["envelope_sha256"],
               "envelope_sha256_matches": again["envelope_sha256"] == env.get("envelope_sha256")}
     print(json.dumps(report, indent=1))
     return 1 if problems else 0
+
+
+def _check_archive(results):
+    """Every problem with the arrays and counts under ``results`` (see cmd_rescore)."""
+    problems, base_inputs = [], {}
+    dirs = sorted(results.glob("*/result.json"))
+    for p in dirs:
+        r = json.loads(p.read_text())
+        if p.parent.name == f"{r['task']}.{r['stage']}":
+            base_inputs[(r["task"], r["stage"])] = r["arrays"]
+
+    def load(d, name):
+        f = d / name
+        if not f.exists():
+            problems.append(f"{f.relative_to(results)} is missing")
+            return None
+        return np.load(f)
+
+    for p in dirs:
+        r = json.loads(p.read_text())
+        job, d, n = p.parent.name, p.parent / "arrays", r["shots_per_basis"]
+        base = base_inputs.get((r["task"], r["stage"]))
+        if base is None:
+            problems.append(f"{job}: no {r['task']}.{r['stage']} job to compare its inputs with")
+        elif base != r["arrays"]:
+            problems.append(f"{job}: decoded other inputs than {r['task']}.{r['stage']}")
+        arrays = {}
+        for tid, h in r["arrays"].items():
+            for kind in ("dets", "obs"):
+                a = load(d, f"{tid}.{kind}.npy")
+                if a is not None and sha_array(a) != h[f"{kind}_sha256"]:
+                    problems.append(f"{job}: {tid}.{kind}.npy does not match its hash")
+                arrays[(tid, kind)] = a
+        if all(arrays.get((t, "obs")) is not None for t in r["arrays"]):
+            nobs = {t: stim.DetectorErrorModel(model_text(t)).num_observables for t in r["arrays"]}
+            zeros = sum(int(np.unpackbits(arrays[(t, "obs")], axis=1, bitorder="little")[:, :nobs[t]]
+                            .any(axis=1).sum()) for t in r["arrays"])
+            if zeros != r["all_zeros_failures"]:
+                problems.append(f"{job}: all-zeros failures {zeros}, recorded {r['all_zeros_failures']}")
+        intact = {}
+        for role, dec in r["decoders"].items():
+            if not dec:
+                continue
+            bases = dec.get("bases", {})
+            if not dec["dnf"]:
+                if set(bases) != set(r["arrays"]):
+                    problems.append(f"{job}: {role} has masks for {sorted(bases)}, not for every basis")
+                pooled = dec.get("pooled") or {}
+                if (pooled.get("failures") != sum(b["failures"] for b in bases.values())
+                        or pooled.get("shots") != n * len(bases)):
+                    problems.append(f"{job}: {role}'s pooled counts differ from its per-basis counts")
+            ok = True
+            for tid, b in bases.items():
+                m = load(d, f"{tid}.fail-{role}.npy")
+                if m is None:
+                    ok = False
+                elif sha_array(m) != b["mask_sha256"]:
+                    problems.append(f"{job}: {tid}.fail-{role}.npy does not match its hash")
+                    ok = False
+                elif int(_mask(p.parent, tid, role, n).sum()) != b["failures"] or b["shots"] != n:
+                    problems.append(f"{job}: {role} failures on {tid} differ from the recorded count")
+            intact[role] = ok and not dec["dnf"] and set(bases) == set(r["arrays"])
+        # Paired counts a single job recorded for itself (separate jobs' are recomputed in load_results).
+        for key, role in (("paired", "leader"), ("paired_is", "leader_is")):
+            if r.get(key) is not None and intact.get("claimant") and intact.get(role):
+                if _paired(p.parent, p.parent, r, role) != r[key]:
+                    problems.append(f"{job}: its {key} counts differ from its masks")
+    return problems
 
 
 def write(out, name, rec):
