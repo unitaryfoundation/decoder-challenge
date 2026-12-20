@@ -118,9 +118,10 @@ def main(argv=None):
         rec["decoders"].append(r)
         print(json.dumps({k: r.get(k) for k in ("decoder", "fixed_seconds", "seconds_per_shot", "lfr_pooled", "error")}),
               flush=True)
-    out = pathlib.Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    (out / f"timing-{args.task}{'-' + args.tag if args.tag else ''}.json").write_text(json.dumps(rec, indent=1) + "\n")
+        # Written after every decoder, so a job that hits its timeout keeps the decoders it finished.
+        out = pathlib.Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"timing-{args.task}{'-' + args.tag if args.tag else ''}.json").write_text(json.dumps(rec, indent=1) + "\n")
 
 
 if __name__ == "__main__":

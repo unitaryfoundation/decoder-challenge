@@ -3,8 +3,8 @@
  "timing": {
   "repeats": 3,
   "decoders": {
-   "qldpc-memory": ["bplsd", "bposd", "bplsd_iter100", "bposd_iter100", "bplsd_iter300", "bposd_iter300", "bplsd_iter1000", "bposd_iter1000"],
-   "surface-memory": ["bplsd", "bposd", "pymatching", "beliefmatching", "bplsd_iter100", "bposd_iter100", "bplsd_iter300", "bposd_iter300", "bplsd_iter1000", "bposd_iter1000"]
+   "qldpc-memory": ["bplsd", "bposd", "bplsd_iter100", "bposd_iter100"],
+   "surface-memory": ["bplsd", "bposd"]
   }
  },
  "pilot": {
