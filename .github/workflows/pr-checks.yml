@@ -80,3 +80,5 @@ jobs:
         run: python3 verify/check_size_budget.py --root .
       - name: validator integrity
         run: python3 verify/check_validator_integrity.py --root .
+      - name: result bindings
+        run: python3 verify/check_result_bindings.py --root .

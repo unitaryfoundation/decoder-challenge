@@ -55,23 +55,44 @@ jobs:
           git clone --quiet --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge "$RUNNER_TEMP/qldpc"
           .venv/bin/python suite/build.py --board "$RUNNER_TEMP/qldpc"
           docker build -t decoder-challenge-worker:local -f container/Dockerfile .
-      - name: validity checks and a short draft run on public data
+      - name: plan the run, as the official run would
+        working-directory: trusted
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The plan is the official run's own (evaluator/official.py prepare): the same task list, claim and
+          # attempt-cap check. submission.json is untrusted, so every value below is read from plan.json as
+          # JSON and passed only as a quoted argument.
+          .venv/bin/python evaluator/official.py prepare --candidate ../candidate --id "$SID" --commit "$HEAD_SHA" \
+            --out "$RUNNER_TEMP/plan.json"
+          cat "$RUNNER_TEMP/plan.json"
+      - name: validity checks, and a short draft run on every declared task
         working-directory: trusted
         run: |
           sub="../candidate/submissions/$SID"
-          # submission.json is untrusted: its values are only ever passed as quoted arguments.
-          .venv/bin/python -c 'import json, sys
-          s = json.load(open(sys.argv[1]))
-          tasks = [t.split("@", 1)[0] for t in s["task_ids"]]
-          print(s["decoder"]); print(s["training_regime"]); print(tasks[0])
-          print("\n".join(sorted({t.split(".", 1)[0] for t in tasks})))' "$sub/submission.json" > "$RUNNER_TEMP/plan.txt"
-          dec=$(sed -n 1p "$RUNNER_TEMP/plan.txt"); reg=$(sed -n 2p "$RUNNER_TEMP/plan.txt"); first=$(sed -n 3p "$RUNNER_TEMP/plan.txt")
-          mapfile -t tracks < <(tail -n +4 "$RUNNER_TEMP/plan.txt")
+          plan="$RUNNER_TEMP/plan.json"
+          field() { .venv/bin/python -c 'import json, sys; v = json.load(open(sys.argv[1]))[sys.argv[2]]
+          print("\n".join(v) if isinstance(v, list) else v)' "$plan" "$1"; }
+          dec=$(field decoder); reg=$(field training_regime)
+          mapfile -t tracks < <(field tracks)
+          mapfile -t tasks < <(field tasks)
           .venv/bin/python evaluator/evaluate.py checks --submission "$sub" --decoder "$dec" --regime "$reg" \
             --tracks "${tracks[@]}" --out ../preflight
-          .venv/bin/python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
-            --regime "$reg" --task "$first" --stage A --shots 500 --cap-seconds 3600 --draft-seed 20261219 \
-            --out ../preflight
+          # A few shots on each task, so a decoder that breaks on one code fails here, not in an official run.
+          # The claimant alone: the reigning record is not needed to see it run.
+          failed=0
+          for task in "${tasks[@]}"; do
+            echo "::group::$task"
+            .venv/bin/python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
+              --regime "$reg" --task "$task" --stage A --shots 50 --cap-seconds 900 --draft-seed 20261219 \
+              --claimant-only --out ../preflight || failed=1
+            .venv/bin/python -c 'import json, sys
+          c = json.load(open(sys.argv[1]))["decoders"]["claimant"]
+          sys.exit(sys.argv[2] + ": the decoder did not finish: " + str(c["error"]) if c["dnf"] else 0)' \
+              "../preflight/$task.A/result.json" "$task" || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

@@ -1,0 +1,120 @@
+"""The binding of each official result on the board to the submission directory it evaluated."""
+
+import hashlib
+import json
+import pathlib
+import shutil
+import subprocess
+
+import pytest
+
+import check_result_bindings as R
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SHA = "ab" * 20
+
+
+def tree(tmp_path, files=None, sid="alice-bp"):
+    d = tmp_path / "submissions" / sid
+    d.mkdir(parents=True)
+    for name, body in (files or {"decoder.py": b"X = 1\n", "submission.json": b"{}\n"}).items():
+        (d / name).write_bytes(body)
+    return d
+
+
+def board(tmp_path, records=(), leaders=None):
+    b = tmp_path / "board"
+    (b / "results").mkdir(parents=True)
+    for rec in records:
+        (b / "results" / f"{rec['submission_id']}.json").write_text(json.dumps(rec))
+    (b / "leaders.json").write_text(json.dumps({"leaders": leaders or {}}))
+
+
+def record(sid="alice-bp", digest=None, commit=SHA):
+    return {"submission_id": sid, "submission_commit": commit, "submission_tree_sha256": digest}
+
+
+def test_the_digest_is_sha256sum_of_sha256sum():
+    d = ROOT / "baselines"
+    if shutil.which("sha256sum") is None:
+        pytest.skip("no sha256sum")
+    files = sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file())
+    listing = subprocess.check_output(["sha256sum", *files], cwd=d)
+    assert R.tree_sha256(d) == hashlib.sha256(listing).hexdigest()
+
+
+def test_the_digest_is_by_hand_what_the_docstring_says(tmp_path):
+    d = tree(tmp_path, {"b.py": b"B", "a.npz": b"A"})
+    lines = "".join(f"{hashlib.sha256(body).hexdigest()}  {name}\n" for name, body in [("a.npz", b"A"), ("b.py", b"B")])
+    assert R.tree_sha256(d) == hashlib.sha256(lines.encode()).hexdigest()
+
+
+def test_the_digest_changes_with_any_byte_or_name(tmp_path):
+    a = R.tree_sha256(tree(tmp_path / "1", {"decoder.py": b"X = 1\n"}))
+    assert a != R.tree_sha256(tree(tmp_path / "2", {"decoder.py": b"X = 2\n"}))
+    assert a != R.tree_sha256(tree(tmp_path / "3", {"decoder2.py": b"X = 1\n"}))
+    assert a != R.tree_sha256(tree(tmp_path / "4", {"decoder.py": b"X = 1\n", "extra.py": b""}))
+
+
+def test_a_merged_submission_that_matches_its_result_passes(tmp_path):
+    d = tree(tmp_path)
+    board(tmp_path, [record(digest=R.tree_sha256(d))],
+          {"qldpc-memory.72-12-6|general": {"id": "alice-bp", "submission": "submissions/alice-bp"}})
+    assert R.problems(str(tmp_path)) == []
+
+
+def test_a_result_whose_submission_is_not_merged_yet_passes(tmp_path):
+    board(tmp_path, [record(digest="cd" * 32)])
+    assert R.problems(str(tmp_path)) == []
+
+
+def test_a_submission_changed_after_its_official_run_is_refused(tmp_path, capsys):
+    d = tree(tmp_path)
+    board(tmp_path, [record(digest=R.tree_sha256(d))])
+    (d / "decoder.py").write_bytes(b"X = 2\n")
+    assert R.main(["--root", str(tmp_path)]) == 1
+    assert "is not the one the official run evaluated" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("rec, needle", [
+    (record(commit=None), "no submission_commit"),
+    (record(commit="abc"), "no submission_commit"),
+    ({"submission_id": "alice-bp", "submission_commit": SHA}, "no submission_tree_sha256"),
+    ({**record(digest="cd" * 32), "submission_id": "bob"}, "does not match the file name"),
+])
+def test_an_unbound_result_is_refused(tmp_path, rec, needle):
+    b = tmp_path / "board" / "results"
+    b.mkdir(parents=True)
+    (b / "alice-bp.json").write_text(json.dumps(rec))
+    (tmp_path / "board" / "leaders.json").write_text('{"leaders": {}}')
+    assert any(needle in p for p in R.problems(str(tmp_path)))
+
+
+def test_a_leader_under_submissions_needs_its_directory_and_a_bound_result(tmp_path):
+    leaders = {"t|general": {"id": "gone", "submission": "submissions/gone"},
+               "u|general": {"id": "alice-bp", "submission": "submissions/alice-bp"},
+               "v|initial": {"id": "baseline-bplsd0", "submission": "baselines"}}
+    tree(tmp_path)
+    board(tmp_path, [], leaders)
+    found = R.problems(str(tmp_path))
+    assert any("submissions/gone, which is not on this tree" in p for p in found)
+    assert any("has no bound board/results/alice-bp.json" in p for p in found)
+    assert not any("baselines" in p for p in found)
+
+
+def test_the_repository_itself_passes():
+    assert R.problems(str(ROOT)) == []
+
+
+def test_preflight_runs_every_declared_task_from_the_official_plan():
+    text = (ROOT / ".github" / "workflows" / "preflight.yml").read_text()
+    assert "evaluator/official.py prepare" in text
+    assert 'for task in "${tasks[@]}"' in text
+    assert "sed -n" not in text
+
+
+def test_the_sweep_and_the_official_run_use_the_binding():
+    assert "check_result_bindings.py" in (ROOT / ".github" / "workflows" / "pr-checks.yml").read_text()
+    official = (ROOT / ".github" / "workflows" / "official.yml").read_text()
+    assert '--commit "$SHA"' in official
+    assert "check_validator_integrity.py --update" in official

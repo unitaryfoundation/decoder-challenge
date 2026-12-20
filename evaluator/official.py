@@ -1,26 +1,32 @@
 """Bookkeeping for an official run: what to run before it starts, and what to record after.
 
-    python evaluator/official.py prepare --candidate DIR --id ID --out PLAN.json
+    python evaluator/official.py prepare --candidate DIR --id ID --commit SHA --out PLAN.json
     python evaluator/official.py dnf     --results DIR --stage A|B           # prints a job matrix
     python evaluator/official.py publish --envelope ENV.json --plan PLAN.json --run-url URL
 
 - prepare reads the candidate's submission.json (already extracted with git
   archive onto the trusted checkout), checks the attempt cap against
   board/attempts.json, and writes the plan: decoder, training regime, the
-  tasks to run (every task the entry names) and the tasks it claims. A claim
-  is fixed here, before any shot is drawn.
+  tasks to run (every task the entry names) and the tasks it claims, plus the
+  pull-request commit it was extracted from and the tree digest of
+  submissions/<id>/ (verify/check_result_bindings.py). A claim is fixed here,
+  before any shot is drawn.
 - dnf lists the tasks whose claimant was DNF at a stage, as a job matrix for
   the rerun on the same inputs on a fresh runner.
-- publish writes board/results/<id>.json, appends the attempt to the public
-  ledger, and moves the reigning record of each task the entry won.
+- publish writes board/results/<id>.json, bound to the evaluated commit and
+  tree digest, appends the attempt to the public ledger, and moves the
+  reigning record of each task the entry won.
 """
 
 import argparse
 import json
 import pathlib
+import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "verify"))
+from check_result_bindings import tree_sha256  # noqa: E402  one digest for the run and the check on main
 BOARD = ROOT / "board"
 MAX_ATTEMPTS = 3
 
@@ -41,6 +47,8 @@ def load(path, default):
 
 
 def cmd_prepare(args):
+    if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
+        raise SystemExit("--commit must be a full 40-hex commit SHA")
     d = pathlib.Path(args.candidate) / "submissions" / args.id
     sub = json.loads((d / "submission.json").read_text())
     tasks = [t.split("@", 1)[0] for t in sub["task_ids"]]
@@ -59,7 +67,8 @@ def cmd_prepare(args):
                 raise SystemExit(f"{a} has used all {MAX_ATTEMPTS} significant-record attempts on {task}")
     plan = {"submission_id": args.id, "decoder": sub["decoder"], "training_regime": sub["training_regime"],
             "authors": sub["authors"], "baseline": bool(sub.get("baseline")), "tasks": tasks, "claims": claims,
-            "tracks": sorted({t.split(".", 1)[0] for t in tasks})}
+            "tracks": sorted({t.split(".", 1)[0] for t in tasks}),
+            "submission_commit": args.commit, "submission_tree_sha256": tree_sha256(d)}
     pathlib.Path(args.out).write_text(json.dumps(plan, indent=1) + "\n")
     print(json.dumps({"include": [{"task": t} for t in tasks]}))
 
@@ -99,6 +108,7 @@ def cmd_publish(args):
     results.mkdir(parents=True, exist_ok=True)
     rec = {"submission_id": sid, "decoder": plan["decoder"], "training_regime": plan["training_regime"],
            "authors": plan["authors"], "baseline": plan["baseline"], "run_url": args.run_url,
+           "submission_commit": plan["submission_commit"], "submission_tree_sha256": plan["submission_tree_sha256"],
            "valid": env.get("valid", True), "envelope": env}
     (results / f"{sid}.json").write_text(json.dumps(rec, indent=1) + "\n")
     won = [t for t, v in env.get("verdicts", {}).items() if v.get("significant_record") and t in plan["claims"]]
@@ -126,6 +136,7 @@ def main(argv=None):
     p = sub.add_parser("prepare")
     p.add_argument("--candidate", required=True)
     p.add_argument("--id", required=True)
+    p.add_argument("--commit", required=True, help="the pull-request commit the candidate was extracted from")
     p.add_argument("--out", required=True)
     p = sub.add_parser("dnf")
     p.add_argument("--results", required=True)

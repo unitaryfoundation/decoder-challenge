@@ -87,8 +87,9 @@ jobs:
       - id: plan
         env:
           SID: ${{ inputs.submission_id }}
+          SHA: ${{ inputs.commit_sha }}
         run: |
-          echo "matrix=$(python3 evaluator/official.py prepare --candidate candidate --id "$SID" --out candidate/plan.json)" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(python3 evaluator/official.py prepare --candidate candidate --id "$SID" --commit "$SHA" --out candidate/plan.json)" >> "$GITHUB_OUTPUT"
           cat candidate/plan.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -333,12 +334,21 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           python3 evaluator/official.py publish --envelope final/envelope.json --plan candidate/plan.json --run-url "$RUN_URL"
+          note=""
+          # board/leaders.json is pinned in the validator manifest: a moved record re-pins it here, so the
+          # results pull request passes check_validator_integrity.py and its manifest diff is reviewed with it.
+          if ! git diff --quiet -- board/leaders.json; then
+            python3 verify/check_validator_integrity.py --update
+            note=" A reigning record moved, so it also re-pins board/leaders.json in verify/validator_manifest.json."
+          fi
+          commit=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['submission_commit'])" candidate/plan.json)
+          tree=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['submission_tree_sha256'])" candidate/plan.json)
           branch="results/$SID-$GITHUB_RUN_ID"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
-          git add board/
+          git add board/ verify/validator_manifest.json
           git commit -m "Record the official result of $SID" -m "From $RUN_URL, for pull request $PR."
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
           gh pr create --base main --head "$branch" --title "Official result: $SID" \
-            --body "The official run $RUN_URL evaluated pull request #$PR. This adds its result envelope under board/results/, and updates the attempt ledger and reigning records if the run changed them."
+            --body "The official run $RUN_URL evaluated pull request #$PR at commit $commit (tree digest $tree of submissions/$SID/). This adds its result envelope under board/results/, and updates the attempt ledger and reigning records if the run changed them.$note Merge pull request #$PR at that commit, with submissions/$SID/ unchanged: the sweep on main checks the digest (verify/check_result_bindings.py)."
