@@ -411,7 +411,9 @@ def stage_a(claim, results):
     pvals, rows = {}, {}
     for task in family:
         r = results.get(task)
-        row = {"claimed": task in claim["tasks"]}
+        # Only the tasks the submission claims enter Holm with a real p-value: the plan's
+        # "tasks" are every task the entry is evaluated on, its "claims" the ones it claims.
+        row = {"claimed": task in claim.get("claims", [])}
         if not row["claimed"] or r is None:
             pvals[task] = row["p"] = 1.0
             rows[task] = row
@@ -483,13 +485,19 @@ def cmd_adjudicate(args):
             entry["stage_b"]["leader"] = b[task]["decoders"]["leader"]
         tasks[task] = entry
     out["tasks"] = tasks
-    if args.checks:
-        checks = json.loads(pathlib.Path(args.checks).read_text())
-        out["checks"] = checks
-        out["valid_tasks"] = {t: bool(checks["passed"] and not e["claimant"]["dnf"]
-                                      and e["claimant"]["pooled"]["failures"] < e["stage_a"]["all_zeros_failures"])
-                              for t, e in tasks.items()}
-        out["valid"] = any(out["valid_tasks"].values())
+    # Validity gates every record: an entry that fails the checks (or has none on record), is DNF,
+    # or is no better than all-zeros on a task can never become a significant record there.
+    cp = pathlib.Path(args.checks) if args.checks else None
+    checks = json.loads(cp.read_text()) if cp and cp.exists() else {"passed": False, "reason": "no checks on record"}
+    out["checks"] = checks
+    out["valid_tasks"] = {t: bool(checks.get("passed") and not e["claimant"]["dnf"]
+                                  and e["claimant"]["pooled"]["failures"] < e["stage_a"]["all_zeros_failures"])
+                          for t, e in tasks.items()}
+    out["valid"] = any(out["valid_tasks"].values())
+    for task, v in verdicts.items():
+        if v["significant_record"] and not out["valid_tasks"].get(task):
+            v["significant_record"] = False
+            v["reason"] = "not a valid entry on this task" if checks.get("passed") else "the validity checks failed"
     body = json.dumps(out, sort_keys=True, separators=(",", ":")).encode()
     out["envelope_sha256"] = sha256_bytes(body)
     write(args.out, "envelope.json", out)
