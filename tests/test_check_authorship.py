@@ -217,3 +217,24 @@ def test_explicit_paths_skip_the_diff(tmp_path):
     assert check_authorship.main(["--author", "bob", str(sub / "submission.json")]) == 0
     assert check_authorship.main(["--author", "carol", str(sub)]) == 1
 
+
+
+def test_a_bot_opened_results_pr_with_no_submission_passes(repo):
+    # The official run's results pull request is opened by github-actions[bot] and adds only board/.
+    write_file(repo, "board/results/x.json", "{}\n")
+    assert run(repo, "github-actions[bot]") == 0
+
+
+def test_a_bot_can_never_add_a_submission(repo, capsys):
+    write_submission(repo, "bob-bp", envelope(authors=["@github-actions"]))
+    assert run(repo, "github-actions[bot]", "--maintainers", MAINTAINERS) == 1
+    assert "do not include @github-actions[bot]" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("author", ["github actions[bot]", "[bot]", "a[bot]x", "bob[robot]"])
+def test_malformed_bot_logins_are_still_refused(repo, author):
+    assert run(repo, author) == 2
+
+
+def test_a_bot_is_never_a_maintainer(repo):
+    assert run(repo, "bob", "--maintainers", "github-actions[bot]") == 2

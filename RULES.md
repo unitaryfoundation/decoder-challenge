@@ -4,7 +4,7 @@
 
 ## Tasks
 
-Every circuit is a memory experiment from [`unitaryfoundation/qldpc-challenge`](https://github.com/unitaryfoundation/qldpc-challenge), read at the commit pinned in [`suite/suite.json`](suite/suite.json), with as many rounds as the code distance. Its noise is the board's uniform circuit-level recipe, rescaled to the task's physical error rate. Each built circuit must pass [`emlint`](https://pypi.org/project/emlint/) with no errors or warnings. [`suite/tasks/MANIFEST.json`](suite/tasks/MANIFEST.json) pins the SHA-256 of every upstream file, built circuit and detector error model.
+Every circuit is a memory experiment from [`unitaryfoundation/qldpc-challenge`](https://github.com/unitaryfoundation/qldpc-challenge), read at the commit pinned in [`suite/suite.json`](suite/suite.json), with as many rounds as the code distance. Its noise is the board's uniform circuit-level recipe, rescaled to the task's physical error rate. Each built circuit, and the detector error model shipped with it, must pass [`emlint`](https://pypi.org/project/emlint/) with no errors or warnings. [`suite/tasks/MANIFEST.json`](suite/tasks/MANIFEST.json) pins the SHA-256 of every upstream file, built circuit and detector error model, the emlint version, and the outcome of every emlint check on each circuit and model. emlint's full reports are published with each suite build.
 
 | Track | Role | Tasks |
 | --- | --- | --- |
