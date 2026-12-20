@@ -113,10 +113,24 @@ def is_record(entry, task):
     return bool(((entry["envelope"].get("verdicts") or {}).get(task) or {}).get("significant_record"))
 
 
+def replaces_instance_specific(entry, task):
+    """A general significant record that also replaced the instance_specific leader (RULES.md)."""
+    v = (entry["envelope"].get("verdicts") or {}).get(task) or {}
+    return bool(entry["training_regime"] == "general" and v.get("significant_record")
+                and v.get("replaces_instance_specific"))
+
+
+def in_regime(entry, task, regime):
+    """An entry is listed under its own regime, and a general record that replaced the
+    instance_specific leader is listed under instance_specific too."""
+    return entry["training_regime"] == regime or (regime == "instance_specific"
+                                                  and replaces_instance_specific(entry, task))
+
+
 def valid_rows(board, task, regime):
     """(entry, result) for valid entries on a task and regime, by pooled LFR."""
     rows = [(e, task_result(e, task)) for s, e in ((s, board["entries"][s]) for s in board["order"])
-            if e["training_regime"] == regime and is_valid(e, task)]
+            if in_regime(e, task, regime) and is_valid(e, task)]
     return sorted(rows, key=lambda er: er[1]["claimant"]["pooled"]["lfr"])
 
 

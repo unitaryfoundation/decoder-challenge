@@ -31,11 +31,12 @@ def write(tmp, rec):
     (d / "result.json").write_text(json.dumps(rec))
 
 
-def adjudicate(tmp, stage, tasks=(TASK,), claims=None, checks=True):
+def adjudicate(tmp, stage, tasks=(TASK,), claims=None, checks=True, regime=None):
     """Adjudicate a plan evaluated on `tasks` that claims `claims` (default: every task)."""
     claim = tmp / "claim.json"
     claim.write_text(json.dumps({"submission_id": "t", "tasks": list(tasks),
-                                 "claims": list(tasks if claims is None else claims)}))
+                                 "claims": list(tasks if claims is None else claims),
+                                 **({"training_regime": regime} if regime else {})}))
     argv = ["adjudicate", "--claim", str(claim), "--results", str(tmp), "--stage", stage, "--out", str(tmp)]
     if stage == "final" and checks is not None:
         (tmp / "checks.json").write_text(json.dumps({"passed": checks}))
@@ -133,3 +134,125 @@ def test_no_better_than_all_zeros_is_never_a_record(tmp_path):
     write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
     v = adjudicate(tmp_path, "final")["verdicts"][TASK]
     assert not v["significant_record"]
+
+
+def masked(tmp, task, stage, roles, shots=1000, dirsuffix="", **extra):
+    """A result with real failure masks: roles = {role: (n_fail_only_x, n_both, n_fail_only_y)} is awkward,
+    so roles maps a role to a boolean array of per-shot failures over both bases (2 * shots)."""
+    tids = [f"{task}-x-p0.004", f"{task}-z-p0.004"]
+    d = tmp / f"{task}.{stage}{dirsuffix}"
+    (d / "arrays").mkdir(parents=True)
+    rec = {"label": "draft", "task": task, "stage": stage, "regime": "general", "shots_per_basis": shots,
+           "cap_seconds": 100, "rerun_of_dnf": dirsuffix == "-rerun", "leader_is_only": dirsuffix == "-is",
+           "all_zeros_failures": 2 * shots, "arrays": {t: {} for t in tids}, "sealed": {"seeds": {}},
+           "environment": {}, "evaluator": {}, "claimant": "t", "leader": "baseline", "leader_is": "is-entry",
+           "decoders": {}}
+    rec.update(extra)
+    for role, fails in roles.items():
+        if fails is None:
+            rec["decoders"][role] = {"dnf": True}
+            continue
+        for i, tid in enumerate(tids):
+            np.save(d / "arrays" / f"{tid}.fail-{role}.npy",
+                    np.packbits(fails[i * shots:(i + 1) * shots], bitorder="little"))
+        rec["decoders"][role] = {"dnf": False, "pooled": {"failures": int(fails.sum()), "shots": 2 * shots}}
+    if "claimant" in roles and "leader" in roles and roles["claimant"] is not None and roles["leader"] is not None:
+        c, ld = roles["claimant"], roles["leader"]
+        rec["paired"] = {"wins": int((ld & ~c).sum()), "losses": int((c & ~ld).sum())}
+    (d / "result.json").write_text(json.dumps(rec))
+    return rec
+
+
+def fails(n, idx):
+    a = np.zeros(n, dtype=bool)
+    a[list(idx)] = True
+    return a
+
+
+N = 2000  # shots over both bases
+CL = fails(N, range(0, 900))            # the claimant fails on 900 shots
+LD = fails(N, range(0, 1000))           # the general leader on 1000, a superset: 100 wins, 0 losses
+STRONG_IS = fails(N, range(0, 880))     # an instance_specific leader the claimant does not beat
+WEAK_IS = fails(N, range(0, 1200))      # one it beats by 25%
+
+
+def test_general_record_with_a_shared_leader_replaces_both(tmp_path):
+    write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
+    v = adjudicate(tmp_path, "final", regime="general")["verdicts"][TASK]
+    assert v["significant_record"] and v["replaces_instance_specific"]
+
+
+def test_a_general_entry_that_fails_the_checks_replaces_neither_leader(tmp_path):
+    write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
+    v = adjudicate(tmp_path, "final", regime="general", checks=False)["verdicts"][TASK]
+    assert not v["significant_record"] and not v["replaces_instance_specific"]
+
+
+@pytest.mark.parametrize("is_leader, replaces", [(STRONG_IS, False), (WEAK_IS, True)])
+def test_separate_instance_specific_leader_is_replaced_only_if_beaten(tmp_path, is_leader, replaces):
+    for stage in ("A", "B"):
+        masked(tmp_path, TASK, stage, {"claimant": CL, "leader": LD})
+        masked(tmp_path, TASK, stage, {"leader_is": is_leader}, dirsuffix="-is")
+    a = adjudicate(tmp_path, "A", regime="general")
+    assert a["seed_b_tasks"] == [TASK]
+    assert a["seed_b_leader_is_tasks"] == ([TASK] if replaces else [])
+    v = adjudicate(tmp_path, "final", regime="general")["verdicts"][TASK]
+    assert v["significant_record"] and v["replaces_instance_specific"] is replaces
+
+
+def test_paired_is_is_recomputed_after_a_claimant_rerun(tmp_path):
+    masked(tmp_path, TASK, "A", {"claimant": None, "leader": LD})
+    masked(tmp_path, TASK, "A", {"claimant": CL}, dirsuffix="-rerun")
+    masked(tmp_path, TASK, "A", {"leader_is": WEAK_IS}, dirsuffix="-is")
+    r = evaluate.load_results(tmp_path, "A")[TASK]
+    assert r["rerun_of_dnf"] and r["paired"] == {"wins": 100, "losses": 0}
+    assert r["paired_is"] == {"wins": 300, "losses": 0}
+
+
+def test_leader_is_dnf_keeps_the_record_and_replaces_nothing(tmp_path):
+    for stage in ("A", "B"):
+        masked(tmp_path, TASK, stage, {"claimant": CL, "leader": LD})
+    masked(tmp_path, TASK, "A", {"leader_is": None}, dirsuffix="-is")
+    v = adjudicate(tmp_path, "final", regime="general")["verdicts"][TASK]
+    assert v["significant_record"] and not v["replaces_instance_specific"]
+    assert "DNF" in v["against_instance_specific"]["note"]
+
+
+def test_leader_is_dnf_on_seed_b_replaces_nothing(tmp_path):
+    for stage in ("A", "B"):
+        masked(tmp_path, TASK, stage, {"claimant": CL, "leader": LD})
+    masked(tmp_path, TASK, "A", {"leader_is": WEAK_IS}, dirsuffix="-is")
+    masked(tmp_path, TASK, "B", {"leader_is": None}, dirsuffix="-is")
+    v = adjudicate(tmp_path, "final", regime="general")["verdicts"][TASK]
+    assert v["significant_record"] and not v["replaces_instance_specific"]
+    assert "DNF" in v["against_instance_specific"]["reason"]
+
+
+def test_seed_b_without_a_leader_is_refused_not_a_crash(tmp_path):
+    write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    rb = result(TASK, "B", 450, 500, wins=100, losses=50)
+    del rb["decoders"]["leader"], rb["paired"]
+    write(tmp_path, rb)
+    v = adjudicate(tmp_path, "final")["verdicts"][TASK]
+    assert not v["significant_record"] and "reigning record" in v["reason"]
+
+
+def test_unclaimed_tasks_carry_no_instance_specific_verdict(tmp_path):
+    write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
+    verdicts = adjudicate(tmp_path, "final", regime="general")["verdicts"]
+    assert "replaces_instance_specific" in verdicts[TASK]
+    assert "replaces_instance_specific" not in verdicts["qldpc-memory.56-6-7"]
+
+
+def test_instance_specific_claim_never_touches_the_other_leader(tmp_path):
+    rec = result(TASK, "A", 900, 1000, wins=200, losses=100)
+    rec["regime"] = "instance_specific"
+    write(tmp_path, rec)
+    rb = result(TASK, "B", 450, 500, wins=100, losses=50)
+    rb["regime"] = "instance_specific"
+    write(tmp_path, rb)
+    v = adjudicate(tmp_path, "final", regime="instance_specific")["verdicts"][TASK]
+    assert v["significant_record"] and "replaces_instance_specific" not in v
