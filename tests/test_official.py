@@ -11,11 +11,11 @@ sys.path.insert(0, str(ROOT / "evaluator"))
 import official  # noqa: E402
 
 
-def candidate(tmp, claims, authors=("@alice",)):
+def candidate(tmp, claims, authors=("@alice",), regime="general"):
     d = tmp / "candidate" / "submissions" / "my-decoder"
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)
     (d / "submission.json").write_text(json.dumps({
-        "decoder": "dec:decoder", "training_regime": "general", "authors": list(authors),
+        "decoder": "dec:decoder", "training_regime": regime, "authors": list(authors),
         "task_ids": ["qldpc-memory.72-12-6@0.1.0", "qldpc-memory.56-6-7@0.1.0"], "claims": claims}))
     return tmp / "candidate"
 
@@ -25,7 +25,10 @@ def board(tmp_path, monkeypatch):
     b = tmp_path / "board"
     b.mkdir()
     (b / "leaders.json").write_text((ROOT / "board" / "leaders.json").read_text())
+    s = tmp_path / "suite.json"
+    s.write_text((ROOT / "suite" / "suite.json").read_text())
     monkeypatch.setattr(official, "BOARD", b)
+    monkeypatch.setattr(official, "SUITE", s)
     return b
 
 
@@ -34,15 +37,48 @@ def test_prepare_fixes_the_claim_and_lists_tasks(tmp_path, board, capsys):
     official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--out", str(tmp_path / "plan.json")])
     plan = json.loads((tmp_path / "plan.json").read_text())
     assert plan["claims"] == ["qldpc-memory.72-12-6"] and plan["tracks"] == ["qldpc-memory"]
+    assert plan["task_version"] == official.suite_version()
     assert len(json.loads(capsys.readouterr().out)["include"]) == 2
 
 
 def test_attempt_cap(tmp_path, board):
+    ver = official.suite_version()
     (board / "attempts.json").write_text(json.dumps({"attempts": [
-        {"authors": ["@Alice"], "claims": ["qldpc-memory.72-12-6"]}] * 3}))
+        {"task_version": ver, "authors": ["@Alice"], "claims": ["qldpc-memory.72-12-6"], "training_regime": "general"},
+        {"task_version": ver, "authors": ["@ALICE"], "claims": ["qldpc-memory.72-12-6"], "training_regime": "general"},
+        {"task_version": ver, "authors": ["@alice"], "claims": ["qldpc-memory.72-12-6"], "training_regime": "general"},
+    ]}))
     c = candidate(tmp_path, ["qldpc-memory.72-12-6"])
     with pytest.raises(SystemExit, match="all 3"):
         official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--out", str(tmp_path / "p.json")])
+
+
+def test_attempt_cap_is_shared_across_both_regimes(tmp_path, board):
+    ver = official.suite_version()
+    (board / "attempts.json").write_text(json.dumps({"attempts": [
+        {"task_version": ver, "authors": ["@Alice"], "claims": ["qldpc-memory.72-12-6"], "training_regime": "general"},
+        {"task_version": ver, "authors": ["@alice"], "claims": ["qldpc-memory.72-12-6"], "training_regime": "general"},
+        {"task_version": ver, "authors": ["@ALICE"], "claims": ["qldpc-memory.72-12-6"],
+         "training_regime": "instance_specific"},
+    ]}))
+    for regime in ("general", "instance_specific"):
+        c = candidate(tmp_path, ["qldpc-memory.72-12-6"], regime=regime)
+        with pytest.raises(SystemExit, match="all 3"):
+            official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--out", str(tmp_path / "p.json")])
+
+
+def test_version_bump_resets_the_attempt_cap(tmp_path, board):
+    old_ver = official.suite_version()
+    (board / "attempts.json").write_text(json.dumps({"attempts": [
+        {"task_version": old_ver, "authors": ["@Alice"], "claims": ["qldpc-memory.72-12-6"],
+         "training_regime": "general"}] * 3}))
+    suite_doc = json.loads(official.SUITE.read_text())
+    suite_doc["version"] = "0.1.0"
+    official.SUITE.write_text(json.dumps(suite_doc))
+    c = candidate(tmp_path, ["qldpc-memory.72-12-6"])
+    official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--out", str(tmp_path / "plan.json")])
+    plan = json.loads((tmp_path / "plan.json").read_text())
+    assert plan["task_version"] == "0.1.0"
 
 
 def test_claim_outside_the_entry_is_refused(tmp_path, board):
@@ -52,8 +88,8 @@ def test_claim_outside_the_entry_is_refused(tmp_path, board):
 
 
 def test_publish_records_the_attempt_and_moves_the_leader(tmp_path, board):
-    plan = {"submission_id": "my-decoder", "decoder": "dec:decoder", "training_regime": "general",
-            "authors": ["@alice"], "baseline": False, "claims": ["qldpc-memory.72-12-6"]}
+    plan = {"submission_id": "my-decoder", "task_version": "0.1.0-draft", "decoder": "dec:decoder",
+            "training_regime": "general", "authors": ["@alice"], "baseline": False, "claims": ["qldpc-memory.72-12-6"]}
     env = {"verdicts": {"qldpc-memory.72-12-6": {"significant_record": True},
                         "qldpc-memory.56-6-7": {"significant_record": False}}}
     (tmp_path / "plan.json").write_text(json.dumps(plan))
@@ -65,7 +101,9 @@ def test_publish_records_the_attempt_and_moves_the_leader(tmp_path, board):
     assert "qldpc-memory.72-12-6|instance_specific" not in leaders
     ledger = json.loads((board / "attempts.json").read_text())["attempts"]
     assert ledger[-1]["significant_records"] == ["qldpc-memory.72-12-6"]
-    assert (board / "results" / "my-decoder.json").exists()
+    assert ledger[-1]["task_version"] == "0.1.0-draft"
+    rec = json.loads((board / "results" / "my-decoder.json").read_text())
+    assert rec["task_version"] == "0.1.0-draft"
 
 
 def test_publish_moves_both_leaders_when_a_general_record_also_beat_instance_specific(tmp_path, board):

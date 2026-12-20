@@ -293,14 +293,12 @@ def cmd_task(args):
     s = suite()
     check_manifest()
     tids = [t["id"] for t in task_pair(args.task)]
-    shots = args.shots or s["shots_per_basis"]
-    cap = args.cap_seconds or s["cap_seconds"]
+    shots = args.shots or (s["shots_per_basis"].get(args.task) if isinstance(s["shots_per_basis"], dict)
+                           else s["shots_per_basis"])
+    cap = args.cap_seconds or (s["cap_seconds"].get(args.task) if isinstance(s["cap_seconds"], dict)
+                               else s["cap_seconds"])
     if not shots or not cap:
         raise SystemExit("the suite is not frozen: pass --shots and --cap-seconds (results are draft)")
-    if isinstance(shots, dict):
-        shots = shots[args.task]
-    if isinstance(cap, dict):
-        cap = cap[args.task]
     draft = args.draft_seed is not None or not s["frozen"]
     if args.leader_is_only and not args.inputs_from:
         raise SystemExit("--leader-is-only decodes the instance_specific leader on archived inputs: pass --inputs-from")
@@ -519,8 +517,10 @@ def cmd_adjudicate(args):
     claim = json.loads(pathlib.Path(args.claim).read_text())
     a = load_results(args.results, "A")
     rows = stage_a(claim, a)
-    out = {"label": "draft" if any(r["label"] == "draft" for r in a.values()) else "official",
-           "claim": claim, "family": ranked_tasks(), "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
+    s = suite()
+    out = {"label": "draft" if not s["frozen"] or any(r["label"] == "draft" for r in a.values()) else "official",
+           "task_version": s["version"], "claim": claim, "family": ranked_tasks(),
+           "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
     general = claim.get("training_regime") == "general"
     rows_is = stage_a(claim, a, leader="instance_specific") if general else {}
     if general:

@@ -55,7 +55,7 @@ The go/no-go check ([`runner/gonogo.py`](runner/gonogo.py)) runs a suite of host
 
 **Runner.** Official runs use GitHub Actions' `ubuntu-24.04` image, never `ubuntu-latest`, with one container at a time. The envelope records the CPU model, since one image label covers several.
 
-**Time cap.** Each task has a hard wall-clock cap covering compile and decode for both bases. It is 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, measured on the pinned runner (*pinned at freeze*). A run that does not decode every shot within the cap is **DNF**, and no partial run is ever scored. One image label covers several machines, so a DNF becomes final only after one rerun on the same inputs on a fresh runner.
+**Time cap.** Each task has a hard wall-clock cap covering compile and decode for both bases. It is 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, measured on the pinned runner (*pinned at freeze*). Until the freeze, [`suite/suite.json`](suite/suite.json) carries provisional draft values (a 9,000 s cap per task at `max_iter` 30, giving 8,300 shots per basis on `[[49,1,7]]`, 660 on `[[72,12,6]]`, 680 on `[[56,6,7]]` and 1,080 on `[[48,4,7]]`) so official runs can run end to end while every result stays labelled `draft`. A run that does not decode every shot within the cap is **DNF**, and no partial run is ever scored. One image label covers several machines, so a DNF becomes final only after one rerun on the same inputs on a fresh runner.
 
 ## What is ranked
 
@@ -100,7 +100,7 @@ Claims on one `(task, training_regime)` are judged one at a time. No official ru
 
 The evaluator re-runs the reigning record on every fresh seed of a claim, so no shot set is ever reused as a tuning target. Budgets come from the paired test's power. To detect a 5% relative reduction at one-sided 0.0025 with 80% power, a task needs about F ≈ 5,300 · r failures of the leader. Here r is the discordance ratio: the number of shots on which exactly one of two decoders fails, divided by F.
 
-At freeze, r is measured on each task between its two strongest pinned baselines (`freeze/d1.py`), and F, r and the minimum detectable effect are published. The minimum detectable effect is the smallest true reduction that becomes a significant record with 80% probability under all three conditions, roughly 6.3% at F = 5,300 · r. It is for information and never changes a verdict. Where the time cap cannot fit F, the board states the reduction the frozen budget can detect.
+At freeze, r is measured on each task between its two strongest pinned baselines (`freeze/d1.py`), and F, r and the minimum detectable effect are published. The minimum detectable effect is the smallest true reduction that becomes a significant record with 80% probability under all three conditions, roughly 6.3% at F = 5,300 · r. It is for information and never changes a verdict. Where the time cap cannot fit F, the board states the reduction the frozen budget can detect. Until freeze, the per-task budgets in [`suite/suite.json`](suite/suite.json) are provisional draft values sized to a ~9,000 s cap per task.
 
 ## Seeds
 
@@ -110,7 +110,7 @@ Seeds are drawn inside the trusted evaluator job. They never reach a pull reques
 
 All four are in [`baselines/baselines.py`](baselines/baselines.py):
 
-- **Serial BP+LSD-0 and serial BP+OSD-0** on every task: min-sum BP with scaling 0.625, priors from the detector error model, and an iteration count *pinned at freeze*.
+- **Serial BP+LSD-0 and serial BP+OSD-0** on every task: min-sum BP with scaling 0.625, priors from the detector error model, and an iteration count *pinned at freeze* (provisional draft value: 30).
 - **PyMatching and BeliefMatching** on the surface task.
 
 Before freeze, the freeze measurements check that no retuned baseline clears the 5% bar within the cap. That covers higher OSD or LSD order, more iterations and another scaling factor. Any that does becomes a pinned baseline, or the bar is revised.
