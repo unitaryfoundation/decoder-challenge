@@ -104,7 +104,7 @@ At freeze, r is measured on each task between its two strongest pinned baselines
 
 ## Seeds
 
-Seeds are drawn inside the trusted evaluator job. They never reach a pull request's workflow, the container's arguments or environment, logs or the host's process table. They are published once the result is final. Stim's samples can differ between Stim versions and between CPUs, so the envelope records the Stim version, the sampling call, the runner image and the CPU model. The official detection-event and observable arrays are archived with their SHA-256 hashes, so any result can be re-scored without resampling.
+Seeds are drawn inside the trusted evaluator job. They never reach a pull request's workflow, the container's arguments or environment, logs or the host's process table. They are published once the result is final. Stim's samples can differ between Stim versions and between CPUs, so the envelope records the Stim version, the sampling call, the runner image and the CPU model. The official detection-event and observable arrays, and each decoder's per-shot failure masks, are archived with their SHA-256 hashes in a GitHub release per official run, linked from the entry's result. So any result can be re-scored without resampling, with `python evaluator/evaluate.py rescore`.
 
 ## Baselines
 

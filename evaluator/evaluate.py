@@ -3,6 +3,7 @@
     python evaluator/evaluate.py checks     --submission DIR --decoder MOD:ATTR --regime general --out OUT
     python evaluator/evaluate.py task       --submission DIR --decoder MOD:ATTR --task T --stage A --out OUT
     python evaluator/evaluate.py adjudicate --claim CLAIM.json --results OUT --stage A|final --out OUT
+    python evaluator/evaluate.py rescore    --archive ARRAYS.tar.gz --envelope board/results/<id>.json
 
 Three steps, so an official run can spread tasks over jobs (one task per
 fresh runner) and judge them together:
@@ -22,18 +23,24 @@ fresh runner) and judge them together:
   seed B. At `final` it adds the seed-B replication test and the pooled 5%
   bar, and writes the result envelope with its SHA-256.
 
+rescore recomputes a published result from the run's archived arrays (see
+evaluator/official.py archive), with no new shots and no decoder run.
+
 `--draft-seed N` replaces the fresh seed with a fixed one, for development
 and the public preflight. Every result made that way is labelled draft.
 """
 
 import argparse
+import contextlib
 import hashlib
+import io
 import json
 import os
 import pathlib
 import platform
 import secrets
 import sys
+import tarfile
 import tempfile
 from importlib.metadata import version
 
@@ -604,6 +611,60 @@ def cmd_adjudicate(args):
     return 0
 
 
+def cmd_rescore(args):
+    """Recompute an official result from its archived arrays, without sampling or decoding again.
+
+    Every array must match the SHA-256 its result.json records. Each decoder's failures are recounted
+    from its per-shot failure mask, and the all-zeros failures from the observables. Then the
+    adjudication reruns on the archive and its verdicts, validity and envelope hash are compared with
+    the published envelope."""
+    src = pathlib.Path(args.archive)
+    with tempfile.TemporaryDirectory() as tmp:
+        if src.is_file():
+            with tarfile.open(src) as tar:
+                tar.extractall(tmp, filter="data")
+            results = pathlib.Path(tmp)
+        else:
+            results = src
+        env = json.loads(pathlib.Path(args.envelope).read_text())
+        env = env.get("envelope", env)  # a board/results/<id>.json record, or the envelope itself
+        problems = []
+        for p in sorted(results.glob("*/result.json")):
+            r = json.loads(p.read_text())
+            d, n = p.parent / "arrays", r["shots_per_basis"]
+            for tid, h in r["arrays"].items():
+                for kind in ("dets", "obs"):
+                    if sha_array(np.load(d / f"{tid}.{kind}.npy")) != h[f"{kind}_sha256"]:
+                        problems.append(f"{p.parent.name}: {tid}.{kind}.npy does not match its hash")
+            nobs = {t: stim.DetectorErrorModel(model_text(t)).num_observables for t in r["arrays"]}
+            zeros = sum(int(np.unpackbits(np.load(d / f"{t}.obs.npy"), axis=1, bitorder="little")[:, :nobs[t]]
+                            .any(axis=1).sum()) for t in r["arrays"])
+            if zeros != r["all_zeros_failures"]:
+                problems.append(f"{p.parent.name}: all-zeros failures {zeros}, recorded {r['all_zeros_failures']}")
+            for role, dec in r["decoders"].items():
+                for tid, b in (dec or {}).get("bases", {}).items():
+                    f = d / f"{tid}.fail-{role}.npy"
+                    if sha_array(np.load(f)) != b["mask_sha256"]:
+                        problems.append(f"{p.parent.name}: {f.name} does not match its hash")
+                    elif int(_mask(p.parent, tid, role, n).sum()) != b["failures"]:
+                        problems.append(f"{p.parent.name}: {role} failures on {tid} differ from the recorded count")
+        out = pathlib.Path(tmp) / "_rescored"
+        claim = pathlib.Path(tmp) / "_claim.json"
+        claim.write_text(json.dumps(env["claim"]))
+        with contextlib.redirect_stdout(io.StringIO()):
+            cmd_adjudicate(argparse.Namespace(claim=str(claim), results=str(results), stage="final",
+                                              checks=str(results / "checks.json"), out=str(out)))
+        again = json.loads((out / "envelope.json").read_text())
+    for key in ("verdicts", "valid_tasks", "valid"):
+        if again.get(key) != env.get(key):
+            problems.append(f"the rescored {key} differ from the published envelope")
+    report = {"problems": problems, "verdicts": {t: v["significant_record"] for t, v in again["verdicts"].items()},
+              "envelope_sha256": again["envelope_sha256"],
+              "envelope_sha256_matches": again["envelope_sha256"] == env.get("envelope_sha256")}
+    print(json.dumps(report, indent=1))
+    return 1 if problems else 0
+
+
 def write(out, name, rec):
     out = pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -643,8 +704,11 @@ def main(argv=None):
     p.add_argument("--stage", required=True, choices=["A", "final"])
     p.add_argument("--checks", help="the checks.json of the same run, recorded in the envelope")
     p.add_argument("--out", required=True)
+    p = sub.add_parser("rescore", help="recompute a published result from its archived arrays")
+    p.add_argument("--archive", required=True, help="the run's arrays archive (.tar.gz), or its extracted directory")
+    p.add_argument("--envelope", required=True, help="the published envelope, or board/results/<id>.json")
     args = ap.parse_args(argv)
-    return {"checks": cmd_checks, "task": cmd_task, "adjudicate": cmd_adjudicate}[args.cmd](args)
+    return {"checks": cmd_checks, "task": cmd_task, "adjudicate": cmd_adjudicate, "rescore": cmd_rescore}[args.cmd](args)
 
 
 if __name__ == "__main__":

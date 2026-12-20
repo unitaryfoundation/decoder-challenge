@@ -14,8 +14,9 @@ name: official
 #   decide-a   Holm over the four ranked tasks and the 5% bar: which tasks go on to seed B
 #   stage-b    the replication run, for those tasks only (and rerun-b for a DNF there)
 #   final      the significance rule and the hashed result envelope
-#   publish    a separate job with a write token: a pull request with the result, the
-#              attempt ledger and any new reigning record
+#   publish    a separate job with a write token: the run's arrays checked and archived in a
+#              release of their own, then a pull request with the result (linking that
+#              archive), the attempt ledger and any new reigning record
 #
 # Seeds are drawn inside the evaluator process and are never in arguments,
 # environment variables or logs; they are revealed in the final envelope.
@@ -325,14 +326,51 @@ jobs:
           pattern: results-final-*
           path: final
           merge-multiple: true
-      - name: open a pull request with the result
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: results-*
+          path: results
+          merge-multiple: true
+      # The Actions artifacts expire after 30 days, and serve only the run in flight. Every array the run
+      # saved is checked against its recorded SHA-256, packed into one reproducible archive, and attached
+      # to a release of its own, so the result can be re-scored later (evaluate.py rescore).
+      - name: archive the run's arrays in a release
+        id: archive
         env:
           GH_TOKEN: ${{ github.token }}
           SID: ${{ inputs.submission_id }}
           PR: ${{ inputs.pr_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          python3 evaluator/official.py publish --envelope final/envelope.json --plan candidate/plan.json --run-url "$RUN_URL"
+          name="arrays-$SID-$GITHUB_RUN_ID.tar.gz"
+          tag="official/$SID/$GITHUB_RUN_ID"
+          sha=$(python3 evaluator/official.py archive --results results --out "$RUNNER_TEMP/$name" \
+            | python3 -c "import json,sys; print(json.load(sys.stdin)['sha256'])")
+          # A rerun of this job rebuilds the same bytes (the archive is reproducible) and replaces the asset.
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --latest=false --title "Official run arrays: $SID (run $GITHUB_RUN_ID)" \
+              --notes "The detection events, observables and per-shot failure masks of the official run $RUN_URL (pull request #$PR). Archive SHA-256: $sha. Re-score with: python evaluator/evaluate.py rescore --archive $name --envelope board/results/$SID.json"
+          fi
+          # Read the asset back, so the link on the board is known to serve these exact bytes.
+          mkdir "$RUNNER_TEMP/readback"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$RUNNER_TEMP/readback"
+          echo "$sha  $RUNNER_TEMP/readback/$name" | sha256sum --check --strict
+          echo "url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/$name" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+      - name: open a pull request with the result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SID: ${{ inputs.submission_id }}
+          PR: ${{ inputs.pr_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARCHIVE_URL: ${{ steps.archive.outputs.url }}
+          ARCHIVE_SHA: ${{ steps.archive.outputs.sha256 }}
+        run: |
+          python3 evaluator/official.py publish --envelope final/envelope.json --plan candidate/plan.json --run-url "$RUN_URL" \
+            --archive-url "$ARCHIVE_URL" --archive-sha256 "$ARCHIVE_SHA"
           branch="results/$SID-$GITHUB_RUN_ID"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

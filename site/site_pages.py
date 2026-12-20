@@ -274,6 +274,12 @@ def entry_page(board, sid):
     P = _shell(sid, f"entries/{sid}.html", f"A <b>{esc(regime_label(e['training_regime']))}</b> decoder, evaluated in "
                f"{run}.", board["status"], rel)
     P.append("<main class=wrap>")
+    archive = e.get("arrays_archive") or {}
+    archive_href = run_href(archive.get("url"))
+    if archive_href:
+        P.append(f"<p>The run's detection events, observables and per-shot failure masks are archived "
+                 f"<a href='{archive_href}'>here</a> (SHA-256 <code>{esc(str(archive.get('sha256', '')))}</code>). "
+                 f"<code>python evaluator/evaluate.py rescore</code> recomputes this result from them.</p>")
     checks = env.get("checks") or {}
     if checks:
         P.append("<h2>Validity checks</h2><dl class=facts>"

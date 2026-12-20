@@ -2,7 +2,9 @@
 
     python evaluator/official.py prepare --candidate DIR --id ID --out PLAN.json
     python evaluator/official.py dnf     --results DIR --stage A|B           # prints a job matrix
-    python evaluator/official.py publish --envelope ENV.json --plan PLAN.json --run-url URL
+    python evaluator/official.py archive --results DIR --out ARCHIVE.tar.gz   # prints its SHA-256
+    python evaluator/official.py publish --envelope ENV.json --plan PLAN.json --run-url URL \
+        [--archive-url URL --archive-sha256 HEX]
 
 - prepare reads the candidate's submission.json (already extracted with git
   archive onto the trusted checkout), checks the attempt cap against
@@ -11,14 +13,27 @@
   is fixed here, before any shot is drawn.
 - dnf lists the tasks whose claimant was DNF at a stage, as a job matrix for
   the rerun on the same inputs on a fresh runner.
-- publish writes board/results/<id>.json, appends the attempt to the public
-  ledger, and moves the reigning record of each task the entry won.
+- archive checks every .npy array a run saved (detection events,
+  observables, per-shot failure masks) against the SHA-256 its result.json
+  records, and packs the run's results into one reproducible .tar.gz. The
+  publish job attaches it to a GitHub release per run, so a result can be
+  re-scored (evaluate.py rescore) long after the run's 30-day Actions
+  artifacts expire.
+- publish writes board/results/<id>.json, with a link to that archive,
+  appends the attempt to the public ledger, and moves the reigning record of
+  each task the entry won.
 """
 
 import argparse
+import ast
+import gzip
+import hashlib
+import io
 import json
 import pathlib
+import struct
 import sys
+import tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BOARD = ROOT / "board"
@@ -91,6 +106,63 @@ def cmd_leader_is(args):
     print(json.dumps({"include": out}))
 
 
+def npy_data_sha256(path):
+    """SHA-256 of the data of a C-ordered .npy file: what evaluate.py's sha_array hashes. Standard library only."""
+    raw = pathlib.Path(path).read_bytes()
+    if raw[:6] != b"\x93NUMPY":
+        raise ValueError(f"{path} is not an NPY file")
+    size, start = (struct.unpack("<H", raw[8:10])[0], 10) if raw[6] == 1 else (struct.unpack("<I", raw[8:12])[0], 12)
+    header = ast.literal_eval(raw[start:start + size].decode("latin1"))
+    if header.get("fortran_order"):
+        raise ValueError(f"{path} is Fortran-ordered")
+    return hashlib.sha256(raw[start + size:]).hexdigest()
+
+
+def expected_hashes(result):
+    """{array file name: recorded SHA-256} for one result.json."""
+    out = {}
+    for tid, h in result.get("arrays", {}).items():
+        out[f"{tid}.dets.npy"] = h["dets_sha256"]
+        out[f"{tid}.obs.npy"] = h["obs_sha256"]
+    for role, d in result.get("decoders", {}).items():
+        for tid, b in (d or {}).get("bases", {}).items():
+            out[f"{tid}.fail-{role}.npy"] = b["mask_sha256"]
+    return out
+
+
+def check_arrays(results):
+    """Every problem with the arrays under ``results``: a recorded array missing, or not matching its hash."""
+    problems, n = [], 0
+    for p in sorted(pathlib.Path(results).glob("*/result.json")):
+        r = json.loads(p.read_text())
+        for name, want in sorted(expected_hashes(r).items()):
+            f = p.parent / "arrays" / name
+            n += 1
+            if not f.exists():
+                problems.append(f"{f.relative_to(results)} is missing")
+            elif npy_data_sha256(f) != want:
+                problems.append(f"{f.relative_to(results)} does not match the SHA-256 in {p.relative_to(results)}")
+    return problems, n
+
+
+def cmd_archive(args):
+    results = pathlib.Path(args.results)
+    problems, n = check_arrays(results)
+    if problems:
+        raise SystemExit("the arrays do not match their recorded hashes:\n  " + "\n  ".join(problems))
+    buf = io.BytesIO()
+    # Reproducible: sorted members, no timestamps or owners, a fixed gzip header.
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for f in sorted(p for p in results.rglob("*") if p.is_file()):
+            info = tarfile.TarInfo(f.relative_to(results).as_posix())
+            data = f.read_bytes()
+            info.size, info.mode, info.mtime = len(data), 0o644, 0
+            tar.addfile(info, io.BytesIO(data))
+    packed = gzip.compress(buf.getvalue(), compresslevel=9, mtime=0)
+    pathlib.Path(args.out).write_bytes(packed)
+    print(json.dumps({"archive": str(args.out), "sha256": hashlib.sha256(packed).hexdigest(), "arrays_checked": n}))
+
+
 def cmd_publish(args):
     env = json.loads(pathlib.Path(args.envelope).read_text())
     plan = json.loads(pathlib.Path(args.plan).read_text())
@@ -100,6 +172,8 @@ def cmd_publish(args):
     rec = {"submission_id": sid, "decoder": plan["decoder"], "training_regime": plan["training_regime"],
            "authors": plan["authors"], "baseline": plan["baseline"], "run_url": args.run_url,
            "valid": env.get("valid", True), "envelope": env}
+    if args.archive_url:
+        rec["arrays_archive"] = {"url": args.archive_url, "sha256": args.archive_sha256}
     (results / f"{sid}.json").write_text(json.dumps(rec, indent=1) + "\n")
     won = [t for t, v in env.get("verdicts", {}).items() if v.get("significant_record") and t in plan["claims"]]
     if plan["claims"]:
@@ -137,8 +211,16 @@ def main(argv=None):
     p.add_argument("--envelope", required=True)
     p.add_argument("--plan", required=True)
     p.add_argument("--run-url", required=True)
+    p.add_argument("--archive-url", help="where the run's archived arrays live (the release asset)")
+    p.add_argument("--archive-sha256", help="the SHA-256 of that archive")
+    p = sub.add_parser("archive")
+    p.add_argument("--results", required=True)
+    p.add_argument("--out", required=True)
     args = ap.parse_args(argv)
-    {"prepare": cmd_prepare, "dnf": cmd_dnf, "leader-is": cmd_leader_is, "publish": cmd_publish}[args.cmd](args)
+    if args.cmd == "publish" and bool(args.archive_url) != bool(args.archive_sha256):
+        ap.error("--archive-url and --archive-sha256 go together")
+    {"prepare": cmd_prepare, "dnf": cmd_dnf, "leader-is": cmd_leader_is, "publish": cmd_publish,
+     "archive": cmd_archive}[args.cmd](args)
 
 
 if __name__ == "__main__":
