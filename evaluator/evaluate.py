@@ -12,9 +12,11 @@ fresh runner) and judge them together:
   check, determinism and shot permutation, and for `general` entries a smoke
   check on a model the suite does not contain.
 - task: one task and one stage. It draws a fresh seed inside this process,
-  samples both bases, runs the claimant in one container under the task's
-  cap, runs the reigning record on the same shots, and writes the task's
-  result. The detection events and observables are archived as .npy files
+  samples both bases, calibrates the task's cap on this runner, runs the
+  claimant in one container under that cap, and writes the task's result.
+  An official run decodes the reigning record on the same shots in a job of
+  its own (--leader-only, on the archived inputs), under its own runner's
+  cap; without --claimant-only, as in development, both run here. The detection events and observables are archived as .npy files
   with their SHA-256. The seed is written only to the sealed part of the
   result, never to arguments, the environment or the log.
 - adjudicate: the significance rule. At stage A it applies Holm–Bonferroni
@@ -57,6 +59,18 @@ REPLICATION_ALPHA = 0.05
 BAR = 0.05
 SMOKE_CAP_S = 600
 GATE_CAP_S = 900
+# The time cap is CAP_MULTIPLIER x the wall-clock serial BP+LSD-0 needs for the task's budget, measured
+# in the same job, on the same CPU, as the decoders it caps (calibrate_cap). Runners under one image
+# label differ by up to about 1.8x in speed, so a cap fixed in seconds would depend on the runner.
+CAP_MULTIPLIER = 10
+CALIBRATION = {"submission": str(ROOT / "baselines"), "decoder": "baselines:bplsd", "id": "calibration-bplsd0"}
+CALIBRATION_MIN_SHOTS = 100
+# An official job holds the image build, the sampling, the calibration and one decoder under the cap
+# (official.yml runs the claimant, the reigning record, a DNF rerun and the instance_specific leader
+# in jobs of their own), within the 350-minute job timeout. So the calibrated cap is held to at most
+# this multiple of the suite's nominal cap (1.5 x 9,000 s = 13,500 s), and a run where that bites is
+# flagged.
+CAP_CEILING = 1.5
 UNSEEN_SHOTS = 2000
 
 
@@ -76,15 +90,20 @@ def evaluator_version():
     return {f: sha256_bytes((ROOT / f).read_bytes()) for f in EVALUATOR_FILES if (ROOT / f).exists()}
 
 
-def environment(image):
+def environment_cpu():
+    """The CPU model name, from /proc/cpuinfo where there is one."""
     cpu = platform.processor() or platform.machine()
     try:
         for line in pathlib.Path("/proc/cpuinfo").read_text().splitlines():
             if line.startswith("model name"):
-                cpu = line.split(":", 1)[1].strip()
-                break
+                return line.split(":", 1)[1].strip()
     except OSError:
         pass
+    return cpu
+
+
+def environment(image):
+    cpu = environment_cpu()
     image_id = None
     if image != sandbox.UNSANDBOXED:
         image_id = sandbox._docker("image", "inspect", "-f", "{{.Id}}", image).stdout.strip() or None
@@ -92,6 +111,18 @@ def environment(image):
             "stim": stim.__version__, "numpy": version("numpy"),
             "runner_image": {k: os.environ.get(k) for k in ("ImageOS", "ImageVersion")},
             "image": image, "image_id": image_id}
+
+
+def task_version(name, s=None):
+    """A ranked task's version: its own `version` in suite.json when set, otherwise the suite's.
+
+    RULES.md counts attempts per task and task version, and a later change to one task becomes a new
+    version of that task alone, so its attempt counts reset and no other task's do."""
+    s = s or suite()
+    own = {t["version"] for t in s["tasks"] if t["id"].rsplit("-", 2)[0] == name and t.get("version")}
+    if len(own) > 1:
+        raise SystemExit(f"{name}: its two bases carry different versions in suite.json")
+    return own.pop() if own else s["version"]
 
 
 def task_pair(name):
@@ -167,6 +198,41 @@ class Runner:
 
 def model_text(tid):
     return (TASKS / f"{tid}.dem").read_text()
+
+
+def calibration_shots(shots):
+    """Shots per basis of the calibration decode: a tenth of the budget, at least CALIBRATION_MIN_SHOTS."""
+    return min(shots, max(CALIBRATION_MIN_SHOTS, -(-shots // 10)))
+
+
+def calibrate_cap(run, tids, dets, shots, nominal):
+    """The task's cap on this runner: CAP_MULTIPLIER x the serial BP+LSD-0 wall-clock for `shots` per basis.
+
+    Serial BP+LSD-0 (the pinned baseline, trusted code) decodes the first calibration_shots(shots) of
+    each basis in the same container. Its harness reports compile and decode times per basis; the rest
+    of its wall-clock is the fixed cost (container start, imports). The prediction for the full budget
+    is fixed + compile + decode per shot x shots. A calibration that fails is an evaluator error, never
+    a DNF of the entry."""
+    k = calibration_shots(shots)
+    r = decode_entry(run, CALIBRATION, tids, {t: dets[t][:k] for t in tids}, nominal * CAP_CEILING)
+    meta = r.get("self_reported") or {}
+    bases = [t.split("-")[-2] for t in tids]
+    try:
+        compile_s = sum(float(meta[f"{b}_compile_seconds"]) for b in bases)
+        decode_s = sum(float(meta[f"{b}_decode_seconds"]) for b in bases)
+    except (KeyError, TypeError, ValueError):
+        raise SystemExit(f"cap calibration failed: {r.get('error') or 'no timings from the baseline'}")
+    if r["preds"] is None or r["wall_seconds"] is None:
+        raise SystemExit(f"cap calibration failed: {r.get('error')}")
+    fixed = max(0.0, r["wall_seconds"] - compile_s - decode_s)
+    serial = fixed + compile_s + decode_s / k * shots
+    cap = CAP_MULTIPLIER * serial
+    clamped = cap > nominal * CAP_CEILING
+    return min(cap, nominal * CAP_CEILING), {
+        "decoder": CALIBRATION["decoder"], "shots_per_basis": k, "wall_seconds": r["wall_seconds"],
+        "compile_seconds": compile_s, "decode_seconds": decode_s, "fixed_seconds": fixed,
+        "predicted_serial_seconds": serial, "multiplier": CAP_MULTIPLIER, "nominal_cap_seconds": nominal,
+        "ceiling_seconds": nominal * CAP_CEILING, "clamped": clamped}
 
 
 # ---------------------------------------------------------------- checks
@@ -293,24 +359,39 @@ def cmd_task(args):
     s = suite()
     check_manifest()
     tids = [t["id"] for t in task_pair(args.task)]
-    shots = args.shots or s["shots_per_basis"]
-    cap = args.cap_seconds or s["cap_seconds"]
+    shots = args.shots or (s["shots_per_basis"].get(args.task) if isinstance(s["shots_per_basis"], dict)
+                           else s["shots_per_basis"])
+    cap = args.cap_seconds or (s["cap_seconds"].get(args.task) if isinstance(s["cap_seconds"], dict)
+                               else s["cap_seconds"])
     if not shots or not cap:
+        budgets = [k for k in ("shots_per_basis", "cap_seconds") if isinstance(s[k], dict)]
+        if budgets:
+            raise SystemExit(f"{args.task} has no budget in suite/suite.json ({', '.join(budgets)}): it is not a "
+                             "ranked task, or pass --shots and --cap-seconds for a draft run")
         raise SystemExit("the suite is not frozen: pass --shots and --cap-seconds (results are draft)")
-    if isinstance(shots, dict):
-        shots = shots[args.task]
-    if isinstance(cap, dict):
-        cap = cap[args.task]
     draft = args.draft_seed is not None or not s["frozen"]
     if args.leader_is_only and not args.inputs_from:
         raise SystemExit("--leader-is-only decodes the instance_specific leader on archived inputs: pass --inputs-from")
-    suffix = "-is" if args.leader_is_only else "-rerun" if args.inputs_from else ""
+    if args.leader_only and not args.inputs_from:
+        raise SystemExit("--leader-only decodes the reigning record on archived inputs: pass --inputs-from")
+    if sum(map(bool, (args.leader_only, args.leader_is_only, args.claimant_only))) > 1:
+        raise SystemExit("--claimant-only, --leader-only and --leader-is-only are exclusive")
+    # The claim's leaders are known before anything runs, so a bad invocation fails before calibration.
+    leader = leader_for(args.task, args.regime)
+    # A general entry that becomes a significant record also replaces the instance_specific
+    # leader when it beats that leader too. When the two regimes have different leaders, the
+    # instance_specific one is decoded on the same shots in its own job (--leader-is-only).
+    # When they share one (at first, the best baseline), the leader's decode serves both.
+    leader_is = leader_for(args.task, "instance_specific") if args.regime == "general" else None
+    if args.leader_is_only and (not leader_is or leader_is["id"] == leader["id"]):
+        raise SystemExit("--leader-is-only: the instance_specific leader is the claim's own leader")
+    suffix = "-is" if args.leader_is_only else "-leader" if args.leader_only else "-rerun" if args.inputs_from else ""
     out = pathlib.Path(args.out) / f"{args.task}.{args.stage}{suffix}"
     arrays = out / "arrays"
     arrays.mkdir(parents=True, exist_ok=True)
     seeds, dets, obs, nobs = {}, {}, {}, {}
     if args.inputs_from:
-        # A DNF rerun, or the instance_specific leader's decode: the same inputs, on a fresh runner.
+        # A DNF rerun, or a leader's decode: the same inputs, on a fresh runner.
         prev = json.loads((pathlib.Path(args.inputs_from) / "result.json").read_text())
         for tid in tids:
             dets[tid] = np.load(pathlib.Path(args.inputs_from) / "arrays" / f"{tid}.dets.npy")
@@ -327,34 +408,36 @@ def cmd_task(args):
         np.save(arrays / f"{tid}.dets.npy", dets[tid])
         np.save(arrays / f"{tid}.obs.npy", obs[tid])
     claimant = {"submission": args.submission, "decoder": args.decoder, "id": args.submission_id}
-    leader = leader_for(args.task, args.regime)
-    # A general entry that becomes a significant record also replaces the instance_specific
-    # leader when it beats that leader too. When the two regimes have different leaders, the
-    # instance_specific one is decoded on the same shots in its own job (--leader-is-only), so
-    # no job decodes more than two entries. When they share one (at first, the best baseline),
-    # the leader's decode serves both.
-    leader_is = leader_for(args.task, "instance_specific") if args.regime == "general" else None
     rec = {"label": "draft" if draft else "official", "task": args.task, "stage": args.stage,
            "regime": args.regime, "shots_per_basis": shots, "cap_seconds": cap,
-           "rerun_of_dnf": bool(args.inputs_from) and not args.leader_is_only,
-           "leader_is_only": bool(args.leader_is_only), "claimant": claimant["id"], "leader": leader["id"],
+           "rerun_of_dnf": bool(args.inputs_from) and not (args.leader_is_only or args.leader_only),
+           "leader_is_only": bool(args.leader_is_only), "leader_only": bool(args.leader_only), "claimant": claimant["id"], "leader": leader["id"],
            "leader_is": leader_is["id"] if leader_is else None,
            "arrays": {tid: {"dets_sha256": sha_array(dets[tid]), "obs_sha256": sha_array(obs[tid])} for tid in tids},
            "sampling": {tid: "compile_detector_sampler(seed=<sealed>).sample(%d, separate_observables=True, "
                              "bit_packed=True)" % shots for tid in tids},
            "decoders": {}}
     masks = {}
+    cpu = environment_cpu()
+    calibration = None
     with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as wd:
         run = Runner(args.image, wd)
+        if args.cap_seconds is None:
+            # Every job that decodes calibrates on its own CPU. The claimant, the reigning record, a
+            # DNF rerun and the instance_specific leader each run in a job of their own, so each
+            # gets its own runner's cap, and no job holds two decoders near the cap.
+            cap, calibration = calibrate_cap(run, tids, dets, shots, cap)
+            rec["cap_seconds"] = cap
         if args.leader_is_only:
-            if not leader_is or leader_is["id"] == leader["id"]:
-                raise SystemExit("--leader-is-only: the instance_specific leader is the claim's own leader")
             roles = [("leader_is", leader_is)]
+        elif args.leader_only:
+            roles = [("leader", leader)]
         else:
             roles = [("claimant", claimant)] + ([] if args.claimant_only else [("leader", leader)])
         for role, entry in roles:
             r = decode_entry(run, entry, tids, dets, cap)
-            d = {"id": entry["id"], "dnf": r["preds"] is None, "error": r["error"],
+            d = {"id": entry["id"], "dnf": r["preds"] is None, "error": r["error"], "cap_seconds": cap, "cpu_model": cpu,
+                 **({"cap_calibration": calibration} if calibration else {}),
                  "wall_seconds": r["wall_seconds"], "peak_memory_bytes": r["peak_memory_bytes"],
                  "self_reported": r.get("self_reported"), "bases": {}}
             if r["preds"] is not None:
@@ -380,10 +463,11 @@ def cmd_task(args):
     rec["environment"] = environment(args.image)
     rec["evaluator"] = evaluator_version()
     write(out, "result.json", rec)
-    if args.leader_is_only:
-        li = rec["decoders"]["leader_is"]
-        print(json.dumps({"task": args.task, "stage": args.stage, "leader_is_dnf": li["dnf"],
-                          "leader_is_failures": (li.get("pooled") or {}).get("failures")}))
+    if args.leader_is_only or args.leader_only:
+        role = "leader_is" if args.leader_is_only else "leader"
+        li = rec["decoders"][role]
+        print(json.dumps({"task": args.task, "stage": args.stage, f"{role}_dnf": li["dnf"],
+                          f"{role}_failures": (li.get("pooled") or {}).get("failures")}))
         return 0
     cl = rec["decoders"]["claimant"]
     print(json.dumps({"task": args.task, "stage": args.stage, "claimant_dnf": cl["dnf"],
@@ -397,31 +481,38 @@ def cmd_task(args):
 
 
 def load_results(results, stage):
-    """{task: result}. A DNF rerun on the same inputs replaces the first try's claimant and keeps its
-    leader; the instance_specific leader's own job (``-is``) adds that leader. Paired counts are
-    recomputed from the archived masks whenever either of these changed the record."""
-    first, reruns, extra = {}, {}, {}
+    """{task: result}. The reigning record's own job (``-leader``) adds that leader; a DNF rerun on the
+    same inputs replaces the first try's claimant; the instance_specific leader's own job (``-is``)
+    adds that leader. Paired counts are recomputed from the archived masks whenever any of these
+    changed the record."""
+    first, reruns, extra, leaders = {}, {}, {}, {}
     for p in sorted(pathlib.Path(results).glob(f"*.{stage}*/result.json")):
         r = json.loads(p.read_text())
         if r.get("leader_is_only"):
             extra[r["task"]] = r
+        elif r.get("leader_only"):
+            leaders[r["task"]] = r
         else:
             (reruns if r["rerun_of_dnf"] else first)[r["task"]] = r
     root = pathlib.Path(results)
     out = {}
     for task, base in first.items():
         merged = json.loads(json.dumps(base))
-        claimant_dir = root / f"{task}.{stage}"
-        rerun, is_run = reruns.get(task), extra.get(task)
-        if rerun is None and is_run is None:
+        claimant_dir = leader_dir = root / f"{task}.{stage}"
+        rerun, is_run, ld_run = reruns.get(task), extra.get(task), leaders.get(task)
+        if rerun is None and is_run is None and ld_run is None:
             out[task] = merged
             continue
+        if ld_run is not None:
+            merged["decoders"]["leader"] = ld_run["decoders"]["leader"]
+            leader_dir = root / f"{task}.{stage}-leader"
         if rerun is not None:
             merged["decoders"]["claimant"] = rerun["decoders"]["claimant"]
             merged["rerun_of_dnf"] = True
             claimant_dir = root / f"{task}.{stage}-rerun"
+        if rerun is not None or ld_run is not None:
             merged.pop("paired", None)
-            merged["paired"] = _paired(claimant_dir, root / f"{task}.{stage}", merged, "leader")
+            merged["paired"] = _paired(claimant_dir, leader_dir, merged, "leader")
         if is_run is not None:
             merged["decoders"]["leader_is"] = is_run["decoders"]["leader_is"]
             merged["paired_is"] = _paired(claimant_dir, root / f"{task}.{stage}-is", merged, "leader_is")
@@ -521,9 +612,11 @@ def cmd_adjudicate(args):
     claim = json.loads(pathlib.Path(args.claim).read_text())
     a = load_results(args.results, "A")
     rows = stage_a(claim, a)
+    s = suite()
     # Draft unless the suite is frozen: with no stage-A results (failed checks), `a` is empty.
-    draft = not suite()["frozen"] or any(r["label"] == "draft" for r in a.values())
-    out = {"label": "draft" if draft else "official",
+    draft = not s["frozen"] or any(r["label"] == "draft" for r in a.values())
+    out = {"label": "draft" if draft else "official", "task_version": s["version"],
+           "task_versions": {name: task_version(name, s) for name in ranked_tasks()},
            "claim": claim, "family": ranked_tasks(), "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
     general = claim.get("training_regime") == "general"
     rows_is = stage_a(claim, a, leader="instance_specific") if general else {}
@@ -574,6 +667,8 @@ def cmd_adjudicate(args):
             entry["derived"] = stats.derived(cl["pooled"]["failures"], cl["pooled"]["shots"], k, rounds)
         if task in b:
             entry["stage_b"] = {k: b[task][k] for k in ("arrays", "sealed", "environment")}
+            if "cap_seconds" in b[task]:
+                entry["stage_b"]["cap_seconds"] = b[task]["cap_seconds"]
             entry["stage_b"]["claimant"] = b[task]["decoders"].get("claimant")
             entry["stage_b"]["leader"] = b[task]["decoders"].get("leader")
             if b[task]["decoders"].get("leader_is"):
@@ -634,7 +729,10 @@ def main(argv=None):
     p.add_argument("--cap-seconds", type=float, help="the task's cap; draft only, until the suite is frozen")
     p.add_argument("--draft-seed", type=int, help="a fixed seed instead of a fresh one; the result is draft")
     p.add_argument("--inputs-from", help="rerun on the archived inputs of an earlier result (DNF confirmation)")
-    p.add_argument("--claimant-only", action="store_true", help="skip the leader (DNF reruns, preflight)")
+    p.add_argument("--claimant-only", action="store_true",
+                   help="skip the leader: it runs in a job of its own (--leader-only), or not at all (preflight)")
+    p.add_argument("--leader-only", action="store_true",
+                   help="decode only the reigning record, on the archived inputs of the claimant's job")
     p.add_argument("--leader-is-only", action="store_true",
                    help="decode only the instance_specific leader, on --inputs-from (a general claim's own job)")
     p = sub.add_parser("adjudicate")

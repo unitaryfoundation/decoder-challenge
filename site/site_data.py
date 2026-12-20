@@ -57,19 +57,29 @@ def _handles(authors):
     return {str(a).strip().lower() for a in authors or []}
 
 
-def attempts_used(attempts, sid, authors, task):
-    """Official attempts on ``task`` by any of ``authors``, up to and including ``sid``'s own ledger row.
+def attempts_used(attempts, sid, authors, task, version=None):
+    """Official attempts on ``(task, version)`` by ``authors``, up to and including ``sid``'s own ledger row.
 
     RULES.md: each author has at most three attempts per task and task
     version, shared across both regimes. Handles compare case-insensitively.
+    For a multi-author entry, returns the highest attempt count among its
+    authors (the count checked by the cap).
     """
-    mine, n = _handles(authors), 0
+    mine = _handles(authors)
+    if not mine:
+        return 0
+    counts = {h: 0 for h in mine}
     for a in attempts:
-        if task in (a.get("claims") or []) and mine & _handles(a.get("authors")):
-            n += 1
+        if ((a.get("task_versions") or {}).get(task) or a.get("task_version")) != version:
+            if a.get("submission_id") == sid:
+                break
+            continue
+        if task in (a.get("claims") or []):
+            for h in mine & _handles(a.get("authors")):
+                counts[h] += 1
         if a.get("submission_id") == sid:
             break
-    return n
+    return max(counts.values(), default=0)
 
 
 def load_board(root=ROOT):
@@ -78,6 +88,7 @@ def load_board(root=ROOT):
     manifest = _json(root / "suite" / "tasks" / "MANIFEST.json", {}).get("tasks", {})
     leaders = json.loads((root / "board" / "leaders.json").read_text())["leaders"]
     attempts = _json(root / "board" / "attempts.json", {}).get("attempts", [])
+    ledger_ver = {a.get("submission_id"): a.get("task_version") for a in attempts if a.get("submission_id")}
     tasks = {}
     for t in suite["tasks"]:
         name = t["id"].rsplit("-", 2)[0]
@@ -91,7 +102,10 @@ def load_board(root=ROOT):
         r = json.loads(p.read_text())
         sub = _json(root / "submissions" / r["submission_id"] / "submission.json", {})
         r["declared"] = sub if isinstance(sub, dict) else {}
-        r["attempts"] = {t: attempts_used(attempts, r["submission_id"], r.get("authors"), t)
+        ver = r.get("task_version") or (r.get("envelope") or {}).get("task_version") or ledger_ver.get(r["submission_id"])
+        r["task_version"] = ver
+        per = (r.get("envelope") or {}).get("task_versions") or {}
+        r["attempts"] = {t: attempts_used(attempts, r["submission_id"], r.get("authors"), t, per.get(t) or ver)
                          for t in (r["envelope"].get("tasks") or {})}
         entries[r["submission_id"]] = r
     order = [s for s in _results_order(root) if s in entries]
@@ -105,6 +119,26 @@ def task_result(entry, task):
     return (entry["envelope"].get("tasks") or {}).get(task)
 
 
+def result_label(entry, task=None):
+    """'draft' or 'official' from the result envelope (or stage A of ``task``), or None if unset."""
+    if task is not None:
+        lbl = ((task_result(entry, task) or {}).get("stage_a") or {}).get("label")
+        if lbl:
+            return lbl
+    return (entry.get("envelope") or {}).get("label")
+
+
+def is_draft(entry, task=None):
+    return result_label(entry, task) == "draft"
+
+
+def known_answer_gate(entry):
+    """The single-fault gate record from the entry's validity checks, or None."""
+    checks = ((entry.get("envelope") or {}).get("checks") or {}).get("checks") or {}
+    gate = checks.get("known_answer")
+    return gate if isinstance(gate, dict) else None
+
+
 def is_valid(entry, task):
     return bool((entry["envelope"].get("valid_tasks") or {}).get(task))
 
@@ -114,9 +148,10 @@ def is_record(entry, task):
 
 
 def replaces_instance_specific(entry, task):
-    """A general significant record that also replaced the instance_specific leader (RULES.md)."""
+    """A general significant record that also replaced the instance_specific leader (RULES.md).
+    A draft record never replaces a reigning record, so a draft entry never counts here."""
     v = (entry["envelope"].get("verdicts") or {}).get(task) or {}
-    return bool(entry["training_regime"] == "general" and v.get("significant_record")
+    return bool(entry["training_regime"] == "general" and not is_draft(entry) and v.get("significant_record")
                 and v.get("replaces_instance_specific"))
 
 
