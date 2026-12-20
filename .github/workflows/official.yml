@@ -7,12 +7,14 @@ name: official
 #
 #   prepare    check the commit, extract the submission, fix the claim, check the attempt cap
 #   checks     the validity checks that need no fresh shots
-#   stage-a    one task per fresh runner: fresh seeds, claimant and reigning record on the same shots
+#   stage-a    one task per fresh runner: fresh seeds, the claimant under that runner's calibrated cap
+#   leader-a   the reigning record on the same shots, in its own job under its own runner's cap, so no
+#              job holds two decoders near the cap (a hosted job lasts at most 6 hours)
 #   rerun-a    a DNF claimant, once more on the same inputs on a fresh runner
 #   is-a       for a general claim whose instance_specific leader is a different entry, that
 #              leader on the same inputs, in its own job (and is-b on seed B)
 #   decide-a   Holm over the four ranked tasks and the 5% bar: which tasks go on to seed B
-#   stage-b    the replication run, for those tasks only (and rerun-b for a DNF there)
+#   stage-b    the replication run, for those tasks only (and leader-b, and rerun-b for a DNF there)
 #   final      the significance rule and the hashed result envelope
 #   publish    a separate job with a write token: the run's arrays checked and archived in a
 #              release of their own, then a pull request with the result (linking that
@@ -153,7 +155,12 @@ jobs:
             stage-a|stage-b)
               stage=${JOB#stage-}; stage=$(echo "$stage" | tr a-z A-Z)
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
-                --regime "$reg" --task "$TASK" --stage "$stage" --out out ;;
+                --regime "$reg" --task "$TASK" --stage "$stage" --claimant-only --out out ;;
+            leader-a|leader-b)
+              stage=${JOB#leader-}; stage=$(echo "$stage" | tr a-z A-Z)
+              python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
+                --regime "$reg" --task "$TASK" --stage "$stage" --inputs-from "results/$TASK.$stage" \
+                --leader-only --out out ;;
             rerun-a|rerun-b)
               stage=${JOB#rerun-}; stage=$(echo "$stage" | tr a-z A-Z)
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
@@ -183,6 +190,15 @@ jobs:
   stage-a:
     needs: [prepare, checks]
     if: needs.checks.outputs.passed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps: *evaluator
+
+  leader-a:
+    needs: [prepare, stage-a]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -234,10 +250,11 @@ jobs:
 
   # A failed is-a job only means the instance_specific leader is not replaced (p = 1 there).
   decide-a:
-    needs: [prepare, checks, stage-a, rerun-a, is-a]
+    needs: [prepare, checks, stage-a, leader-a, rerun-a, is-a]
     if: >-
       always() && needs.checks.result == 'success'
       && (needs.stage-a.result == 'success' || (needs.stage-a.result == 'skipped' && needs.checks.outputs.passed != 'true'))
+      && needs.leader-a.result != 'failure'
       && needs.rerun-a.result != 'failure'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -247,6 +264,16 @@ jobs:
 
   stage-b:
     needs: [prepare, decide-a]
+    if: fromJSON(needs.decide-a.outputs.matrix).include[0] != null
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.decide-a.outputs.matrix) }}
+    steps: *evaluator
+
+  leader-b:
+    needs: [prepare, decide-a, stage-b]
     if: fromJSON(needs.decide-a.outputs.matrix).include[0] != null
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -298,8 +325,10 @@ jobs:
     steps: *evaluator
 
   final:
-    needs: [prepare, decide-a, stage-b, rerun-b, is-b]
-    if: always() && needs.decide-a.result == 'success' && needs.stage-b.result != 'failure' && needs.rerun-b.result != 'failure'
+    needs: [prepare, decide-a, stage-b, leader-b, rerun-b, is-b]
+    if: >-
+      always() && needs.decide-a.result == 'success' && needs.stage-b.result != 'failure'
+      && needs.leader-b.result != 'failure' && needs.rerun-b.result != 'failure'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps: *evaluator

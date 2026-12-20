@@ -10,8 +10,8 @@ submission declares is labelled as declared or self-reported.
 import html
 import json
 
-from site_data import (CODE_TEXT, REGIMES, TRACKS, in_regime, is_record, is_valid, leader, replaces_instance_specific,
-                       task_result, valid_rows)
+from site_data import (CODE_TEXT, REGIMES, TRACKS, in_regime, is_draft, is_record, is_valid, known_answer_gate, leader,
+                       replaces_instance_specific, task_result, valid_rows)
 from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, page_footer, \
     page_hero, safe_url
 
@@ -96,6 +96,8 @@ def chips(e, task):
     out = []
     if e.get("baseline"):
         out.append("<span class='lvl baseline'>baseline</span>")
+    if is_draft(e, task):
+        out.append("<span class='lvl draft'>draft</span>")
     if is_record(e, task):
         n = attempts_of(e, task)
         out.append(f"<span class='lvl significant_record'>significant record</span> "
@@ -213,6 +215,30 @@ def home_page(board):
                      f"<dt>Significant records</dt><dd>{split(n_sig)}</dd>"
                      "</dl></div>")
         P.append("</div>")
+    baselines = []
+    for sid in board["order"]:
+        e = board["entries"][sid]
+        gate = known_answer_gate(e) if e.get("baseline") else None
+        if gate and isinstance(gate.get("bases"), dict):
+            bases = gate["bases"]
+            fx = (bases.get("x") or {}).get("fraction_correct") or {}
+            fz = (bases.get("z") or {}).get("fraction_correct") or {}
+            status_cell = ("<span class='lvl valid'>passed</span>" if gate.get("passed")
+                           else "<span class='lvl invalid'>failed</span>")
+            if is_draft(e):
+                status_cell += " <span class='lvl draft'>draft</span>"
+            baselines.append([f"<a href='{entry_href(sid)}'>{esc(sid)}</a>",
+                              _pct(fx.get("no_flip")), _pct(fx.get("flip")),
+                              _pct(fz.get("no_flip")), _pct(fz.get("flip")), status_cell])
+    if baselines:
+        P.append("<h2>Pinned baselines: single-fault gate</h2>"
+                 "<p class=note>Pass rates on the [[25,1,5]] single-fault gate in both groups "
+                 "(faults that flip no observable, and faults that flip one or more), in both memory bases. "
+                 f"Every pinned baseline must clear {_pct(board['suite'].get('known_answer_bar', 0.98))} "
+                 "in both groups.</p>")
+        P.append(board_table([("Baseline", "Baseline", ""), ("X no-flip", "X no-flip", "num"),
+                              ("X flip", "X flip", "num"), ("Z no-flip", "Z no-flip", "num"),
+                              ("Z flip", "Z flip", "num"), ("Status", "Status", "")], baselines))
     recent = [board["entries"][s] for s in reversed(board["order"])][:8]
     P.append("<h2>Recently evaluated</h2>")
     if recent:
@@ -221,7 +247,10 @@ def home_page(board):
             ts = sorted((e["envelope"].get("tasks") or {}))
             recs = [t for t in ts if is_record(e, t)]
             task_links = ", ".join(f"<a href='{task_href(t)}'>{esc(t)}</a>" for t in ts)
-            rows.append([f"<a href='{entry_href(e['submission_id'])}'>{esc(e['submission_id'])}</a>",
+            sid_cell = f"<a href='{entry_href(e['submission_id'])}'>{esc(e['submission_id'])}</a>"
+            if is_draft(e):
+                sid_cell += " <span class='lvl draft'>draft</span>"
+            rows.append([sid_cell,
                          esc(regime_label(e['training_regime'])), task_links, esc(', '.join(recs) or '-'),
                          authors_compact([str(a) for a in e.get('authors', [])])])
         P.append(board_table([("Entry", "Entry", ""), ("Regime", "Regime", ""), ("Tasks", "Tasks", ""),
@@ -250,9 +279,10 @@ def task_page(board, name):
     shots, cap = board["suite"].get("shots_per_basis"), board["suite"].get("cap_seconds")
     shots = shots.get(name) if isinstance(shots, dict) else shots
     cap = cap.get(name) if isinstance(cap, dict) else cap
-    P.append(f"<dt>Shots per basis</dt><dd>{'pinned at freeze' if not shots else f'{shots:,}'}</dd>"
-             f"<dt>Time cap</dt><dd>{'pinned at freeze' if not cap else f'{cap:,.0f} s'} "
-             "(10&times; serial BP+LSD-0 on the pinned runner)</dd>"
+    draft_note = " (provisional, draft)" if board["status"] != "frozen" else ""
+    P.append(f"<dt>Shots per basis</dt><dd>{'pinned at freeze' if not shots else f'{shots:,}{draft_note}'}</dd>"
+             f"<dt>Time cap</dt><dd>{'pinned at freeze' if not cap else f'{cap:,.0f} s{draft_note}'} "
+             "(nominal; each official job calibrates 10&times; serial BP+LSD-0 on its own runner)</dd>"
              f"<dt>Source</dt><dd><a href='{REPO}/suite/suite.json'>suite/suite.json</a>, "
              f"<a href='{REPO}/suite/tasks/MANIFEST.json'>MANIFEST.json</a></dd></dl>")
     P.append("<h2>Board</h2><p class=note>Each entry is scored on its own fresh shots, so the order within a table "
@@ -263,6 +293,25 @@ def task_page(board, name):
     P.append(regime_tables(board, name, rel))
     P.append(_close(rel))
     return "\n".join(P)
+
+
+def _check_detail(name, v):
+    status = "passed" if v.get("passed") else "failed"
+    if v.get("reason"):
+        return f"{status}: {esc(v['reason'])}"
+    if name == "known_answer" and isinstance(v.get("bases"), dict) and v["bases"]:
+        parts = []
+        for b in sorted(v["bases"]):
+            info = v["bases"][b] if isinstance(v["bases"][b], dict) else {}
+            fc = info.get("fraction_correct") if isinstance(info.get("fraction_correct"), dict) else {}
+            seg = f"{esc(b.upper())} no-flip {_pct(fc.get('no_flip'))}, flip {_pct(fc.get('flip'))}"
+            if info.get("empty_syndrome_trivial") is False:
+                seg += " (empty syndrome failed)"
+            parts.append(seg)
+        bar = v.get("bar")
+        bar_s = f" (bar {_pct(bar)})" if isinstance(bar, (int, float)) else ""
+        return f"{status}{bar_s}: " + " &middot; ".join(parts)
+    return status
 
 
 def entry_page(board, sid):
@@ -283,15 +332,15 @@ def entry_page(board, sid):
     checks = env.get("checks") or {}
     if checks:
         P.append("<h2>Validity checks</h2><dl class=facts>"
-                 + "".join(f"<dt>{esc(k.replace('_', ' '))}</dt><dd>{'passed' if v.get('passed') else 'failed'}"
-                           f"{(': ' + esc(v['reason'])) if v.get('reason') else ''}</dd>"
+                 + "".join(f"<dt>{esc(k.replace('_', ' '))}</dt><dd>{_check_detail(k, v)}</dd>"
                            for k, v in checks.get("checks", {}).items()) + "</dl>")
     P.append("<h2>Results</h2>")
     for task, r in sorted((env.get("tasks") or {}).items()):
         cl = r["claimant"]
         P.append(f"<h3><a href='{task_href(task, rel)}'>{esc(task)}</a> {chips(e, task)}</h3>")
         if cl.get("dnf") or not cl.get("pooled"):
-            P.append(f"<p>DNF: {esc(cl.get('error') or 'no result')}</p>")
+            P.append(f"<p>DNF: {esc(cl.get('error') or 'no result')}</p>"
+                     "<dl class=facts>" + "".join(runner_facts(r)) + "</dl>")
             continue
         P.append(result_facts(env, task, r))
     dec = e.get("declared") or {}
@@ -327,6 +376,32 @@ def _pct(x):
     return "-" if x is None else f"{x:.1%}"
 
 
+def _cap(dec, fallback=None):
+    """A decoder's time cap and, when its own job calibrated it, how. Each decoder record carries the
+    calibration of the job that decoded it; ``fallback`` is the task-level one of older results."""
+    cap = dec.get("cap_seconds")
+    if not isinstance(cap, (int, float)):
+        return "-"
+    cal = dec.get("cap_calibration") or fallback
+    out = f"{cap:,.0f} s"
+    if isinstance(cal, dict) and isinstance(cal.get("predicted_serial_seconds"), (int, float)):
+        mult = cal.get("multiplier", 10)
+        out += (f", {mult:g}&times; serial BP+LSD-0 calibrated on this runner ({cal['predicted_serial_seconds']:,.0f} s "
+                f"predicted from {cal.get('shots_per_basis', 0):,} shots per basis)")
+        if cal.get("clamped"):
+            out += ", held to the ceiling"
+    return out
+
+
+def runner_facts(r):
+    """The claimant's time cap and runner CPU, as fact-list rows: shown for DNF results too."""
+    cl = r["claimant"]
+    sa = r.get("stage_a") or {}
+    cpu = cl.get("cpu_model") or (sa.get("environment") or {}).get("cpu_model") or "-"
+    return [f"<dt>Time cap</dt><dd>{_cap(cl, sa.get('cap_calibration'))}</dd>",
+            f"<dt>Runner CPU</dt><dd>{esc(str(cpu))}</dd>"]
+
+
 def result_facts(env, task, r):
     """The fact list of one task result: measured, derived, seed A, seed B and the verdict."""
     cl = r["claimant"]
@@ -345,6 +420,7 @@ def result_facts(env, task, r):
          f"<dt>Per basis</dt><dd>{per_basis(r).replace('<br>', ' &middot; ')}</dd>",
          f"<dt>Reigning record, same shots</dt><dd>{_counts(ld)}</dd>",
          f"<dt>Wall-clock</dt><dd>{wall}, measured by the evaluator</dd>",
+         *runner_facts(r),
          f"<dt>Peak memory</dt><dd>{mem}, measured by the evaluator</dd>",
          f"<dt>Self-reported</dt><dd class=selfrep>{selfrep}</dd>",
          f"<dt>&epsilon;<sub>r</sub></dt><dd>{rate(d.get('per_round_failure_rate'))}"
@@ -374,7 +450,9 @@ def result_facts(env, task, r):
         vi = v.get("against_instance_specific") or {}
         why = vi.get("reason") or vi.get("note")
         F.append("<dt>Instance-specific leader</dt><dd>"
-                 + ("replaced: the record also beat it" if v["replaces_instance_specific"] else "not replaced")
+                 + (("not replaced: the record beat it, but a draft record never replaces a reigning record"
+                     if env.get("label") == "draft" else "replaced: the record also beat it")
+                    if v["replaces_instance_specific"] else "not replaced")
                  + (f" (seeds A+B reduction {_pct(vi['reduction_pooled'])})" if vi.get("reduction_pooled") is not None else "")
                  + (f": {esc(why)}" if why else "") + "</dd>")
     F.append("</dl>")
@@ -419,12 +497,15 @@ def significant_records_page(board):
         cells = []
         for e, t in rows:
             v = e["envelope"]["verdicts"][t]
-            cells.append([f"<a href='{entry_href(e['submission_id'])}'>{esc(e['submission_id'])}</a>",
-                          f"<a href='{task_href(t)}'>{esc(t)}</a>", esc(regime_label(e['training_regime'])),
+            entry_cell = f"<a href='{entry_href(e['submission_id'])}'>{esc(e['submission_id'])}</a>"
+            if is_draft(e, t):
+                entry_cell += " <span class='lvl draft'>draft</span>"
+            cells.append([entry_cell, f"<a href='{task_href(t)}'>{esc(t)}</a>",
+                          esc(e.get("task_version") or "-"), esc(regime_label(e['training_regime'])),
                           _pct(v.get("reduction_pooled")), str(attempts_of(e, t)),
                           "yes" if replaces_instance_specific(e, t) else "-"])
-        P.append(board_table([("Entry", "Entry", ""), ("Task", "Task", ""), ("Regime", "Regime", ""),
-                              ("Reduction, seeds A+B", "Reduction, seeds A+B", "num"),
+        P.append(board_table([("Entry", "Entry", ""), ("Task", "Task", ""), ("Task version", "Task version", ""),
+                              ("Regime", "Regime", ""), ("Reduction, seeds A+B", "Reduction, seeds A+B", "num"),
                               ("Attempts", "Attempts", "num"),
                               ("Also instance-specific leader", "Also instance-specific leader", "")], cells))
     P.append(_close())
@@ -446,12 +527,14 @@ def attempts_page(board):
         for a in board["attempts"]:
             sid = str(a.get("submission_id", ""))
             name = f"<a href='{entry_href(sid)}'>{esc(sid)}</a>" if sid in board["entries"] else esc(sid)
-            rows.append([name, authors_compact([str(x) for x in a.get("authors") or []]), task_links(a.get("claims")),
+            label = " <span class='lvl draft'>draft</span>" if a.get("label") == "draft" else ""
+            rows.append([name + label, esc(a.get("task_version") or "-"),
+                         authors_compact([str(x) for x in a.get("authors") or []]), task_links(a.get("claims")),
                          esc(regime_label(str(a.get("training_regime", "")))), task_links(a.get("significant_records")),
                          run_link(a.get("run_url"))])
-        P.append(board_table([("Entry", "Entry", ""), ("Authors", "Authors", ""), ("Claimed", "Claimed", ""),
-                              ("Regime", "Regime", ""), ("Significant records", "Significant records", ""),
-                              ("Run", "Run", "")], rows))
+        P.append(board_table([("Entry", "Entry", ""), ("Task version", "Task version", ""), ("Authors", "Authors", ""),
+                              ("Claimed", "Claimed", ""), ("Regime", "Regime", ""),
+                              ("Significant records", "Significant records", ""), ("Run", "Run", "")], rows))
     P.append(_close())
     return "\n".join(P)
 
