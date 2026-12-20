@@ -81,6 +81,8 @@ jobs:
         run: docker build -t decoder-challenge-worker:local -f container/Dockerfile .
       - name: timing
         if: needs.plan.outputs.phase == 'timing'
+        # A step timeout inside the job's 350 minutes, so a slow job still has time to upload.
+        timeout-minutes: 330
         env:
           TASK: ${{ matrix.task }}
           DECODERS: ${{ matrix.decoders }}
@@ -88,6 +90,7 @@ jobs:
         run: python freeze/timing.py --task "$TASK" --decoders $DECODERS --tag "r$REPEAT" --out out
       - name: shard
         if: needs.plan.outputs.phase != 'timing'
+        timeout-minutes: 330
         env:
           PHASE: ${{ needs.plan.outputs.phase }}
           TASK: ${{ matrix.task }}
@@ -96,12 +99,18 @@ jobs:
           CHUNKS: ${{ matrix.chunks }}
         run: python freeze/d1.py "$PHASE" --task "$TASK" --basis "$BASIS" --max-iter "$MAX_ITER" --chunks "$CHUNKS" --out out
       - name: artifact name
+        if: ${{ !cancelled() }}
         id: n
         env:
           M: ${{ toJSON(matrix) }}
         run: echo "name=$(printf '%s' "$M" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        # A timing job that failed or hit its step timeout still uploads the receipts it
+        # finished (each one complete). A failed pilot or main shard uploads nothing: its
+        # receipt is written only at the end, so its arrays would be unreferenced.
+        if: ${{ !cancelled() && (success() || needs.plan.outputs.phase == 'timing') }}
         with:
+          if-no-files-found: ignore
           name: shard-${{ steps.n.outputs.name }}
           path: out/
           retention-days: 90

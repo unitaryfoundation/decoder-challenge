@@ -113,14 +113,19 @@ def main(argv=None):
     image_id = sandbox._docker("image", "inspect", "-f", "{{.Id}}", args.image).stdout.strip()
     rec = {"phase": "timing", "task": args.task, "tag": args.tag, "environment": common.environment(),
            "image": args.image, "image_id": image_id, "worker": common.suite()["worker"], "decoders": []}
+    out = pathlib.Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    receipt = out / f"timing-{args.task}{'-' + args.tag if args.tag else ''}.json"
     for d in args.decoders:
         r = time_decoder(tasks, d, args.image, args.target_seconds, args.max_shots, args.timeout_seconds)
         rec["decoders"].append(r)
         print(json.dumps({k: r.get(k) for k in ("decoder", "fixed_seconds", "seconds_per_shot", "lfr_pooled", "error")}),
               flush=True)
-    out = pathlib.Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    (out / f"timing-{args.task}{'-' + args.tag if args.tag else ''}.json").write_text(json.dumps(rec, indent=1) + "\n")
+        # Written after every decoder, so a job that hits its timeout keeps the decoders it finished.
+        # A temporary file and os.replace, so a kill mid-write never leaves a truncated receipt.
+        tmp = out / f".{receipt.name}.tmp"
+        tmp.write_text(json.dumps(rec, indent=1) + "\n")
+        os.replace(tmp, receipt)
 
 
 if __name__ == "__main__":
