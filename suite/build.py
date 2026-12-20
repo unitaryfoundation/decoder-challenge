@@ -86,9 +86,18 @@ def dem_text(dem):
     return "\n".join(lines) + "\n"
 
 
+def emlint_command():
+    """The pinned emlint: the one installed next to this Python, else the first on PATH.
+
+    The workflows run this script as .venv/bin/python without .venv/bin on PATH (a step's own
+    $GITHUB_PATH entry only applies to later steps), so a bare "emlint" is not found there."""
+    here = pathlib.Path(sys.executable).parent / "emlint"
+    return str(here) if here.is_file() else "emlint"
+
+
 def lint(path):
     """emlint must report no errors or warnings on the circuit and its derived model (RULES.md)."""
-    r = subprocess.run(["emlint", "check", "--circuit", "--severity", "warning", str(path)],
+    r = subprocess.run([emlint_command(), "check", "--circuit", "--severity", "warning", str(path)],
                        capture_output=True, text=True)
     if r.returncode != 0:
         raise SystemExit(f"emlint refused {path.name} (exit {r.returncode}):\n{r.stdout}{r.stderr}")
@@ -102,7 +111,7 @@ def build(board, check_lint=True):
     suite = json.loads((HERE / "suite.json").read_text())
     commit = suite["source"]["commit"]
     TASKS.mkdir(exist_ok=True)
-    emlint = subprocess.run(["emlint", "--version"], capture_output=True, text=True).stdout.strip() \
+    emlint = subprocess.run([emlint_command(), "--version"], capture_output=True, text=True).stdout.strip() \
         if check_lint else None
     manifest = {"source": suite["source"], "stim_version": stim.__version__, "emlint": emlint, "tasks": {}}
     for task in suite["tasks"]:
