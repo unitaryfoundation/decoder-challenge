@@ -31,9 +31,10 @@ def write(tmp, rec):
     (d / "result.json").write_text(json.dumps(rec))
 
 
-def adjudicate(tmp, stage, tasks=(TASK,)):
+def adjudicate(tmp, stage, tasks=(TASK,), regime=None):
     claim = tmp / "claim.json"
-    claim.write_text(json.dumps({"submission_id": "t", "tasks": list(tasks)}))
+    claim.write_text(json.dumps({"submission_id": "t", "tasks": list(tasks),
+                                 **({"training_regime": regime} if regime else {})}))
     evaluate.main(["adjudicate", "--claim", str(claim), "--results", str(tmp), "--stage", stage, "--out", str(tmp)])
     return json.loads((tmp / ("stage-a.json" if stage == "A" else "envelope.json")).read_text())
 
@@ -89,3 +90,44 @@ def test_contract_refuses_extra_files_and_missing_bases(tmp_path):
     assert contract.check_outputs(tmp_path, {"x": (5, 1), "z": (5, 1)})[1] == "no x_pred.npy"
     (tmp_path / "notes.txt").write_text("hi")
     assert "unexpected files" in contract.check_outputs(tmp_path, {"z": (5, 1)})[1]
+
+
+def with_is_leader(rec, leader_is_f, wins, losses):
+    """A general claim's result with a separate instance_specific leader decoded on the same shots."""
+    rec["leader"], rec["leader_is"] = "baseline", "is-entry"
+    rec["decoders"]["leader_is"] = {"dnf": False, "pooled": {"failures": leader_is_f, "shots": 2 * rec["shots_per_basis"]}}
+    rec["paired_is"] = {"wins": wins, "losses": losses}
+    return rec
+
+
+def test_general_record_with_a_shared_leader_replaces_both(tmp_path):
+    write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
+    v = adjudicate(tmp_path, "final", regime="general")["verdicts"][TASK]
+    assert v["significant_record"] and v["replaces_instance_specific"]
+
+
+def test_general_record_replaces_a_separate_instance_specific_leader_only_if_it_beats_it(tmp_path):
+    write(tmp_path, with_is_leader(result(TASK, "A", 900, 1000, wins=200, losses=100), 880, wins=110, losses=90))
+    write(tmp_path, with_is_leader(result(TASK, "B", 450, 500, wins=100, losses=50), 440, wins=55, losses=45))
+    v = adjudicate(tmp_path, "final", regime="general")["verdicts"][TASK]
+    assert v["significant_record"] and not v["replaces_instance_specific"]
+    for d in tmp_path.glob(f"{TASK}.*"):
+        for f in d.iterdir():
+            f.unlink()
+        d.rmdir()
+    write(tmp_path, with_is_leader(result(TASK, "A", 900, 1000, wins=200, losses=100), 1100, wins=300, losses=100))
+    write(tmp_path, with_is_leader(result(TASK, "B", 450, 500, wins=100, losses=50), 550, wins=150, losses=50))
+    v = adjudicate(tmp_path, "final", regime="general")["verdicts"][TASK]
+    assert v["significant_record"] and v["replaces_instance_specific"]
+
+
+def test_instance_specific_claim_never_touches_the_other_leader(tmp_path):
+    rec = result(TASK, "A", 900, 1000, wins=200, losses=100)
+    rec["regime"] = "instance_specific"
+    write(tmp_path, rec)
+    rb = result(TASK, "B", 450, 500, wins=100, losses=50)
+    rb["regime"] = "instance_specific"
+    write(tmp_path, rb)
+    v = adjudicate(tmp_path, "final", regime="instance_specific")["verdicts"][TASK]
+    assert v["significant_record"] and "replaces_instance_specific" not in v

@@ -93,8 +93,11 @@ def cmd_publish(args):
     if won:
         leaders = json.loads((BOARD / "leaders.json").read_text())
         for t in won:
-            leaders["leaders"][f"{t}|{plan['training_regime']}"] = {
-                "id": sid, "submission": f"submissions/{sid}", "decoder": plan["decoder"]}
+            new = {"id": sid, "submission": f"submissions/{sid}", "decoder": plan["decoder"]}
+            leaders["leaders"][f"{t}|{plan['training_regime']}"] = new
+            # A general record that also beat the instance_specific leader replaces it too.
+            if plan["training_regime"] == "general" and env["verdicts"][t].get("replaces_instance_specific"):
+                leaders["leaders"][f"{t}|instance_specific"] = dict(new)
         (BOARD / "leaders.json").write_text(json.dumps(leaders, indent=1) + "\n")
     print(json.dumps({"submission_id": sid, "significant_records": won}))
 

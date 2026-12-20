@@ -66,3 +66,16 @@ def test_publish_records_the_attempt_and_moves_the_leader(tmp_path, board):
     ledger = json.loads((board / "attempts.json").read_text())["attempts"]
     assert ledger[-1]["significant_records"] == ["qldpc-memory.72-12-6"]
     assert (board / "results" / "my-decoder.json").exists()
+
+
+def test_publish_moves_both_leaders_when_a_general_record_also_beat_instance_specific(tmp_path, board):
+    plan = {"submission_id": "my-decoder", "decoder": "dec:decoder", "training_regime": "general",
+            "authors": ["@alice"], "baseline": False, "claims": ["qldpc-memory.72-12-6"]}
+    env = {"verdicts": {"qldpc-memory.72-12-6": {"significant_record": True, "replaces_instance_specific": True}}}
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    (tmp_path / "env.json").write_text(json.dumps(env))
+    official.main(["publish", "--envelope", str(tmp_path / "env.json"), "--plan", str(tmp_path / "plan.json"),
+                   "--run-url", "https://example.org/run"])
+    leaders = json.loads((board / "leaders.json").read_text())["leaders"]
+    assert leaders["qldpc-memory.72-12-6|general"]["id"] == "my-decoder"
+    assert leaders["qldpc-memory.72-12-6|instance_specific"]["id"] == "my-decoder"
