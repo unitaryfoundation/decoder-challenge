@@ -138,10 +138,13 @@ def test_publish_links_the_archive(tmp_path, monkeypatch):
     (b / "leaders.json").write_text((ROOT / "board" / "leaders.json").read_text())
     monkeypatch.setattr(official, "BOARD", b)
     (tmp_path / "plan.json").write_text(json.dumps({"submission_id": "t", "decoder": "d:x", "authors": ["@a"],
-                                                    "training_regime": "general", "baseline": False, "claims": []}))
+                                                    "training_regime": "general", "baseline": False, "claims": [],
+                                                    "submission_commit": "ab" * 20,
+                                                    "submission_tree_sha256": "cd" * 32}))
     (tmp_path / "env.json").write_text(json.dumps({"verdicts": {}}))
     official.main(["publish", "--envelope", str(tmp_path / "env.json"), "--plan", str(tmp_path / "plan.json"),
                    "--run-url", "https://example.org/run", "--archive-url", "https://example.org/a.tar.gz",
                    "--archive-sha256", "ef" * 32])
     rec = json.loads((b / "results" / "t.json").read_text())
     assert rec["arrays_archive"] == {"url": "https://example.org/a.tar.gz", "sha256": "ef" * 32}
+    assert rec["submission_commit"] == "ab" * 20  # the archive link sits beside the binding, not instead of it

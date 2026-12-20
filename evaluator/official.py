@@ -1,6 +1,6 @@
 """Bookkeeping for an official run: what to run before it starts, and what to record after.
 
-    python evaluator/official.py prepare --candidate DIR --id ID --out PLAN.json
+    python evaluator/official.py prepare --candidate DIR --id ID --commit SHA --out PLAN.json
     python evaluator/official.py dnf     --results DIR --stage A|B           # prints a job matrix
     python evaluator/official.py archive --results DIR --out ARCHIVE.tar.gz   # prints its SHA-256
     python evaluator/official.py publish --envelope ENV.json --plan PLAN.json --run-url URL \
@@ -9,8 +9,10 @@
 - prepare reads the candidate's submission.json (already extracted with git
   archive onto the trusted checkout), checks the attempt cap against
   board/attempts.json, and writes the plan: decoder, training regime, the
-  tasks to run (every task the entry names) and the tasks it claims. A claim
-  is fixed here, before any shot is drawn.
+  tasks to run (every task the entry names) and the tasks it claims, plus the
+  pull-request commit it was extracted from and the tree digest of
+  submissions/<id>/ (verify/check_result_bindings.py). A claim is fixed here,
+  before any shot is drawn.
 - dnf lists the tasks whose claimant was DNF at a stage, as a job matrix for
   the rerun on the same inputs on a fresh runner.
 - archive checks every .npy array a run saved (detection events,
@@ -19,11 +21,11 @@
   publish job attaches it to a GitHub release per run, so a result can be
   re-scored (evaluate.py rescore) long after the run's 30-day Actions
   artifacts expire.
-- publish writes board/results/<id>.json, with a link to that archive,
-  appends the attempt to the public ledger, and moves the reigning record of
-  each task the entry won. Only an official result moves a reigning record: a
-  draft one (any run before the freeze) is recorded and shown, but the
-  leaders stay as they are.
+- publish writes board/results/<id>.json, bound to the evaluated commit and
+  tree digest and linking that archive, appends the attempt to the public
+  ledger, and moves the reigning record of each task the entry won. Only an
+  official result moves a reigning record: a draft one (any run before the
+  freeze) is recorded and shown, but the leaders stay as they are.
 """
 
 import argparse
@@ -33,11 +35,14 @@ import hashlib
 import io
 import json
 import pathlib
+import re
 import struct
 import sys
 import tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "verify"))
+from check_result_bindings import tree_sha256  # noqa: E402  one digest for the run and the check on main
 BOARD = ROOT / "board"
 SUITE = ROOT / "suite" / "suite.json"
 MAX_ATTEMPTS = 3
@@ -82,9 +87,15 @@ def load(path, default):
 
 
 def cmd_prepare(args):
+    if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
+        raise SystemExit("--commit must be a full 40-hex commit SHA")
     d = pathlib.Path(args.candidate) / "submissions" / args.id
     sub = json.loads((d / "submission.json").read_text())
     tasks = [t.split("@", 1)[0] for t in sub["task_ids"]]
+    if not tasks:
+        raise SystemExit("task_ids is empty: an entry names at least one task")
+    if len(set(tasks)) != len(tasks):
+        raise SystemExit("task_ids names a task twice")
     unknown = sorted(set(tasks) - set(ranked_tasks()))
     if unknown:
         raise SystemExit(f"unknown tasks: {unknown}")
@@ -111,7 +122,8 @@ def cmd_prepare(args):
     plan = {"submission_id": args.id, "task_version": version, "task_versions": versions, "decoder": sub["decoder"],
             "training_regime": sub["training_regime"], "authors": sub["authors"],
             "baseline": bool(sub.get("baseline")), "tasks": tasks, "claims": claims,
-            "tracks": sorted({t.split(".", 1)[0] for t in tasks})}
+            "tracks": sorted({t.split(".", 1)[0] for t in tasks}),
+            "submission_commit": args.commit, "submission_tree_sha256": tree_sha256(d)}
     pathlib.Path(args.out).write_text(json.dumps(plan, indent=1) + "\n")
     print(json.dumps({"include": [{"task": t} for t in tasks]}))
 
@@ -210,6 +222,7 @@ def cmd_publish(args):
     rec = {"submission_id": sid, "task_version": version, "decoder": plan["decoder"],
            "training_regime": plan["training_regime"], "authors": plan["authors"],
            "baseline": plan["baseline"], "run_url": args.run_url,
+           "submission_commit": plan["submission_commit"], "submission_tree_sha256": plan["submission_tree_sha256"],
            "valid": env.get("valid", True), "envelope": env}
     if args.archive_url:
         rec["arrays_archive"] = {"url": args.archive_url, "sha256": args.archive_sha256}
@@ -243,6 +256,7 @@ def main(argv=None):
     p = sub.add_parser("prepare")
     p.add_argument("--candidate", required=True)
     p.add_argument("--id", required=True)
+    p.add_argument("--commit", required=True, help="the pull-request commit the candidate was extracted from")
     p.add_argument("--out", required=True)
     p = sub.add_parser("dnf")
     p.add_argument("--results", required=True)
