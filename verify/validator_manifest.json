@@ -49,7 +49,7 @@
     "container/Dockerfile": "803892fc5f84233bb54504e623ab5e5ed4e5c0bb249e4e0c19e861ad982f5466",
     "container/requirements.in": "a838c13465300000692e43b58b5dbc6daa24c83e213a41990e2bcbf079eb0305",
     "container/requirements.txt": "46b3fb8592e6578e4861b320860ddf80718a5c7b9e3dc1f3ab4ec9abd6d698ea",
-    "hostile/hostile.py": "ff4caf1f10ef2d02d4bbf48a4cbb6c96aae2a7e30f5da600ce000da0e6a6d791",
+    "hostile/hostile.py": "b268c7a31c41d48d4c3f7476548cc451e97017f1bfaea4352c0bbb9837d9dce2",
     "hostile/jit.py": "67247b829c235bc4ba10593a6de15cc5e81b65d06032ec8ca7c05ccff4bb31d3",
     "site/build.py": "27d59df84f4c43a7c417c2a6c186cf42f69304543761f4b34239af5d56342191",
     "site/site_assets.py": "e1a704a97d5d63e005da40335d356c00cd77159bffe7877e496304bcc6a649ac",
