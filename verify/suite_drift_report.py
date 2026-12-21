@@ -116,7 +116,7 @@ def report(root, built_path, build_result, run_url=None):
     if schemas:
         parts.append("## Schemas\n\nThe vendored schemas differ from `schemas/PINS.json`:\n\n" + "\n".join(schemas))
     tail = ("Each entry needs a decision: find what changed (upstream, the runner, a dependency or the "
-            "tree) and fix it, or re-pin in a reviewed pull request.")
+            "tree) and fix it, or re-pin in a pull request whose manifest diff a maintainer reads before merging it.")
     if run_url:
         tail += f"\n\nRun: {run_url}"
     return "\n\n".join(parts) + "\n\n" + tail + "\n"

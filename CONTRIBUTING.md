@@ -6,13 +6,15 @@ Most contributions are submissions: see [`SUBMIT.md`](SUBMIT.md). This file cove
 
 Everything outside `submissions/` is trusted: it decides what the board accepts and how entries are ranked.
 
-- **Merging.** `.github/CODEOWNERS` names the maintainers, who are requested as reviewers and who merge. The branch rules on `main` require no approval: a maintainer merges a change to a trusted path once the required checks (`checks`, `tests`, `gonogo` and `build`) pass. Only maintainers change trusted paths, since only they can merge.
+- **Merging.** `.github/CODEOWNERS` names two maintainers, who are requested as reviewers. Merging needs write access, and every account with more than read access holds it: 8 accounts as of 21 December 2026, all with the admin role, so more people can merge than CODEOWNERS names. The ruleset on `main` requires no approval and no code-owner review, only the required checks (`checks`, `tests`, `gonogo` and `build`), and it lets the admin role bypass those checks when merging a pull request, so for those accounts the checks are a convention, not a gate. The author of a trusted change re-pins the manifest and can merge the change themselves, so a second person reads the manifest diff only when someone other than the author merges.
+- **Expected practice.** A maintainer merges a change to a trusted path only once the required checks pass, merges another person's trusted change only after reading its diff, and never merges a submission pull request that touches anything outside `submissions/`.
 - **No mixing.** A pull request may change trusted paths or add a submission, never both. The scope check refuses one that does.
 - **Checks run from `main`.** CI checks out the base branch as a trusted tree and runs every check from there against the pull request, so a pull request cannot change a check before it judges it.
 
-Run the tests before opening a pull request. They need the built suite:
+Run the tests before opening a pull request. They need the built suite. `uv pip` and `uv run` use an active virtual or conda environment before the checkout's `.venv`, so deactivate any other environment first (`deactivate`, `conda deactivate`), or clear it for this shell as the first line does, with `UV_PYTHON` and `UV_SYSTEM_PYTHON`, which point uv at another interpreter. A cleared environment's interpreter can stay first on `PATH`, so the commands that need its packages use `uv run python`, never a bare `python`:
 
 ```sh
+unset VIRTUAL_ENV CONDA_PREFIX UV_PYTHON UV_SYSTEM_PYTHON
 uv venv --python 3.12 .venv
 uv pip install --require-hashes \
   -r container/requirements.txt -r suite/requirements-build.txt -r tests/requirements.txt
@@ -37,7 +39,7 @@ A pull request that changes a pinned file re-pins the manifest in the same pull 
 python verify/check_validator_integrity.py --update
 ```
 
-The manifest diff shows exactly which trusted files changed, and the maintainer who merges reads that diff to accept them. A new file under a pinned directory must be pinned before it can run. Run `--update` after every edit, and commit the manifest if it changed.
+The manifest diff shows exactly which trusted files changed. A maintainer who merges another person's change reads that diff to accept those files; when the author merges their own change, no second person has read it (see "Merging" above). A new file under a pinned directory must be pinned before it can run. Run `--update` after every edit, and commit the manifest if it changed.
 
 The test requirements (`tests/requirements.in` and `tests/requirements.txt`), which `tests.yml` installs on the host runner, and every file under `freeze/`, which `measure.yml` runs there, are pinned too, and so is every file under `suite/` except the circuits, models and emlint reports `suite/build.py` writes into `suite/tasks/` (`suite/tasks/MANIFEST.json` stays pinned). Both are pinned recursively because a package planted beside `suite/build.py` or a freeze script, such as a `json/` directory, would be imported in place of the standard library's module. Neither `tests/conftest.py`, which the tests job runs from the pull request by design, nor the board's attempt ledger, which every results pull request updates, is pinned.
 
@@ -58,6 +60,8 @@ The freeze measurements in `freeze/` (timing, the pilot, the main run and the ba
 ## Results and reigning records
 
 An official result arrives as its own pull request that adds `board/results/<id>.json`. The official run's `publish` job opens it as `github-actions[bot]`, so its `pull_request` workflow runs wait for approval. A maintainer approves the waiting runs on the pull request, or closes and reopens it, before the required checks (`checks`, `tests`, `gonogo` and `build`) can report. Approved runs check the pull request merged with `main` as it was when the pull request was opened, against the pins of `main` today: if `main` has moved on since, approving them fails the validator integrity check, so close and reopen the pull request instead, which checks it against the current `main`. GitHub rebuilds the pull request's merge commit in the background, and runs started before it has use the old one: if they fail the same way, check that the pull request's merge commit is now on the current `main` (`gh api repos/<owner>/<repo>/pulls/<n> --jq .base.sha`), then close and reopen it once more. Running those workflows by hand with `workflow_dispatch` does not help: such runs do not count toward required status checks. A results pull request that moves a reigning record also changes `board/leaders.json`, and so re-pins the manifest. When a run moves a reigning record, merge the submission's pull request first, unchanged since the evaluated commit, then the results pull request ([`RULES.md`](RULES.md), "What a result is bound to"). Then close and reopen the results pull request rather than approving its waiting runs, which would check it without the submission on `main`. A deliberate rerun (the `rerun` input of `official.yml`) replaces a result whose submission is already merged, so there is nothing to merge first; the new record names the run it replaces in `previous_run_url` and `previous_envelope_sha256`, and the entry page links it.
+
+`TRACKS.md` has one paragraph on the two BP baselines' board records, and it names the official runs it describes. `test_the_bp_baseline_paragraph_matches_the_board_results` in `tests/test_tracks.py` checks its figures only while `board/results/baseline-bplsd0.json` and `board/results/baseline-bposd0.json` still carry those runs in `run_url`. A results pull request that replaces either record (a rerun, or the freeze rerunning every baseline) therefore passes `tests`, and the test reports a skip saying the paragraph describes superseded records. Never edit `TRACKS.md` on the bot's branch for it. Once the results pull request is merged, open a trusted pull request that either updates the paragraph to the new records (their runs, counts and leaders, and what they still show) so the test runs again, or removes the paragraph together with that test. Do the same when a skip shows up in any `tests` run.
 
 ## The board
 

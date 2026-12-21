@@ -45,6 +45,7 @@ An agent always passes `--agent-model` and `--agent-harness` to `new`, naming it
 4. **Verify locally.** `cli/decoder.py preflight <id>` does this. By hand: build the suite and the worker image as in `SUBMIT.md`, then:
 
    ```sh
+   unset VIRTUAL_ENV CONDA_PREFIX UV_PYTHON UV_SYSTEM_PYTHON  # uv run uses an active environment, or these uv settings, before the checkout's .venv
    out=$(mktemp -d)  # scratch output, outside the repository
    uv run python evaluator/evaluate.py checks --submission submissions/<id> \
      --decoder <module>:<attribute> --regime <regime> --out "$out/check"
@@ -70,7 +71,7 @@ After the official run starts, do not push to the pull request. The result is bo
 
 Only when the person you work for asks. Then:
 
-- run `python -m pytest -q tests` and `python3 site/build.py --out "$(mktemp -d)"` if the board changed;
+- run `uv run python -m pytest -q tests` (with the `unset` line above: another environment's interpreter can stay first on `PATH`, so never a bare `python`), and if the board changed, `out=$(mktemp -d) && python3 site/build.py --out "$out"`, which writes the board into that new scratch directory, outside the repository: open `$out/index.html`, and the build's last line names the directory too;
 - re-pin with `python verify/check_validator_integrity.py --update` and commit the manifest with the change;
 - run `verify/run_pr_checks.py` and `verify/check_prose.py` on the pull request description, as above.
 
