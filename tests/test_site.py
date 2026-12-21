@@ -238,7 +238,7 @@ def test_instance_specific_cards_and_tables(tmp_path):
     card = index[index.index(f"tasks/{QL}.html"):].split("</dl>")[0]
     assert "<dt>Leader, instance-specific</dt><dd>inst1</dd>" in card
     assert "<dt>Best LFR, instance-specific</dt><dd>5.00e-03</dd>" in card
-    assert "<dt>Leader, general</dt><dd>baseline-bplsd0</dd>" in card and "<dt>Best LFR, general</dt><dd>-</dd>" in card
+    assert "<dt>Leader, general</dt><dd>baseline-bposd0</dd>" in card and "<dt>Best LFR, general</dt><dd>-</dd>" in card
     assert "<dd>1 (0 general, 1 instance-specific)</dd>" in card
     task = read(tmp_path, f"tasks/{QL}.html")
     general, inst = task.split("<div class=regime>instance-specific</div>")
