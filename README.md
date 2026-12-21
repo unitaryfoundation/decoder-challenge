@@ -42,8 +42,10 @@ The pinned baselines are serial BP+LSD-0 and BP+OSD-0 on every task, and PyMatch
 
 ```sh
 # uv pip and uv run use an active virtual or conda environment before the .venv in this directory:
-# deactivate it first (deactivate, or conda deactivate), or clear it for this shell.
-unset VIRTUAL_ENV CONDA_PREFIX
+# deactivate it first (deactivate, or conda deactivate), or clear it for this shell, with the variables
+# that point uv at another interpreter. A cleared environment can stay first on PATH, so the commands
+# that need its packages use uv run python, never a bare python.
+unset VIRTUAL_ENV CONDA_PREFIX UV_PYTHON UV_SYSTEM_PYTHON
 uv venv --python 3.12 .venv
 uv pip install --require-hashes \
   -r container/requirements.txt -r suite/requirements-build.txt -r tests/requirements.txt

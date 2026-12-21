@@ -65,10 +65,10 @@ uv run cli/decoder.py check my-decoder               # the pull-request checks, 
 
 The `Makefile` wraps the same commands: `make setup`, `make preflight ID=<id>`, `make check ID=<id>`, `make targets`, `make test`, `make site`.
 
-What the CLI runs, by hand. `uv pip` and `uv run` use an active virtual or conda environment before the checkout's `.venv`, so deactivate any other environment first (`deactivate`, `conda deactivate`), or clear it for this shell as the first line does:
+What the CLI runs, by hand. `uv pip` and `uv run` use an active virtual or conda environment before the checkout's `.venv`, so deactivate any other environment first (`deactivate`, `conda deactivate`), or clear it for this shell as the first line does, with `UV_PYTHON` and `UV_SYSTEM_PYTHON`, which point uv at another interpreter. A cleared environment's interpreter can stay first on `PATH`, so the commands that need its packages use `uv run python`, never a bare `python`:
 
 ```sh
-unset VIRTUAL_ENV CONDA_PREFIX
+unset VIRTUAL_ENV CONDA_PREFIX UV_PYTHON UV_SYSTEM_PYTHON
 uv venv --python 3.12 .venv
 uv pip install --require-hashes -r container/requirements.txt -r suite/requirements-build.txt
 git clone --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge ../qldpc-challenge
