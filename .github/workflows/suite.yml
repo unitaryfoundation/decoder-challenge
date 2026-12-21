@@ -81,14 +81,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          TITLE: Suite or schema drift on the weekly check
         run: |
-          title="Suite or schema drift on the weekly check"
-          n=$(gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" --json number -q '.[0].number')
+          if [ ! -f "$RUNNER_TEMP/drift.md" ]; then
+            echo "::error::the drift report exited 1 but wrote no report"
+            exit 1
+          fi
+          n=$(gh issue list --repo "$REPO" --state open --limit 100 --search "\"$TITLE\" in:title" \
+            --json number,title -q '[.[] | select(.title == env.TITLE)][0].number // empty')
           if [ -n "$n" ]; then
             gh issue edit "$n" --repo "$REPO" --body-file "$RUNNER_TEMP/drift.md"
           else
-            gh issue create --repo "$REPO" --title "$title" --body-file "$RUNNER_TEMP/drift.md"
+            gh issue create --repo "$REPO" --title "$TITLE" --body-file "$RUNNER_TEMP/drift.md"
           fi
       - name: fail when the report could not be written
+        # exit 2 (a script error) or anything else that is not 0 (no drift) or 1 (drift)
         if: steps.drift.outputs.code != '0' && steps.drift.outputs.code != '1'
         run: exit 1

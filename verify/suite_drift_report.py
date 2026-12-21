@@ -12,8 +12,9 @@ the pinned qLDPC Code Challenge commit. It lists:
   pinned schema that is missing, and every schema without a pin.
 
 suite.yml opens or updates one issue with the report; nothing here changes a
-pin or opens a pull request. Exit 0 if nothing drifted, 1 if something did.
-Standard library only.
+pin or opens a pull request. Exit 0 if nothing drifted, 1 if something did,
+2 if the report could not be written (for example, suite/tasks/MANIFEST.json is
+missing or is not a JSON object). Standard library only.
 """
 
 import argparse
@@ -29,17 +30,28 @@ def _short(v):
 
 def suite_drift(built, pinned):
     """Every difference between the built and the pinned manifest, one line each."""
+    if not isinstance(built, dict):
+        return [f"- the built manifest is not a JSON object: `{_short(built)}`"]
+    if not isinstance(pinned, dict):
+        raise ValueError("suite/tasks/MANIFEST.json is not a JSON object")
     out = []
     for key in sorted((set(built) | set(pinned)) - {"tasks"}):
         if built.get(key) != pinned.get(key):
             out.append(f"- `{key}`: built `{_short(built.get(key))}`, pinned `{_short(pinned.get(key))}`")
     bt, pt = built.get("tasks") or {}, pinned.get("tasks") or {}
+    if not isinstance(pt, dict) or not all(isinstance(v, dict) for v in pt.values()):
+        raise ValueError("`tasks` in suite/tasks/MANIFEST.json is not an object of objects")
+    if not isinstance(bt, dict):
+        return out + [f"- `tasks`: built `{_short(bt)}` is not a JSON object"]
     for tid in sorted(set(bt) | set(pt)):
         if tid not in bt:
             out.append(f"- `{tid}`: pinned but not built")
             continue
         if tid not in pt:
             out.append(f"- `{tid}`: built but not pinned")
+            continue
+        if not isinstance(bt[tid], dict):
+            out.append(f"- `{tid}`: built `{_short(bt[tid])}` is not a JSON object")
             continue
         for k in sorted(set(bt[tid]) | set(pt[tid])):
             if bt[tid].get(k) != pt[tid].get(k):
@@ -55,6 +67,8 @@ def schema_drift(schemas):
         pins = json.loads(pins_path.read_text())
     except (OSError, ValueError) as e:
         return [f"- `schemas/PINS.json` could not be read: {e}"]
+    if not isinstance(pins, dict):
+        return [f"- `schemas/PINS.json` is not a JSON object: `{_short(pins)}`"]
     out = []
     for name, want in sorted(pins.items()):
         p = schemas / name
@@ -72,14 +86,19 @@ def schema_drift(schemas):
 def report(root, built_path, build_result, run_url=None):
     """The report's text, or None if nothing drifted."""
     suite = []
-    built = None
+    loaded = False
     if built_path is not None and built_path.is_file():
         try:
-            built = json.loads(built_path.read_text())
+            built, loaded = json.loads(built_path.read_text()), True
         except ValueError as e:
             suite.append(f"- the built manifest could not be read: {e}")
-    if built is not None:
-        suite += suite_drift(built, json.loads((root / "suite" / "tasks" / "MANIFEST.json").read_text()))
+    if loaded:
+        pinned_path = root / "suite" / "tasks" / "MANIFEST.json"
+        try:
+            pinned = json.loads(pinned_path.read_text())
+        except (OSError, ValueError) as e:
+            raise ValueError(f"suite/tasks/MANIFEST.json could not be read: {e}") from e
+        suite += suite_drift(built, pinned)
     elif not suite:
         suite.append("- the build left no manifest to compare")
     if build_result != "success" and not suite:
@@ -111,11 +130,15 @@ def main(argv=None):
     ap.add_argument("--run-url")
     ap.add_argument("--out")
     args = ap.parse_args(argv)
-    text = report(pathlib.Path(args.root), pathlib.Path(args.built) if args.built else None,
-                  args.build_result, args.run_url)
+    try:
+        text = report(pathlib.Path(args.root), pathlib.Path(args.built) if args.built else None,
+                      args.build_result, args.run_url)
+        if text and args.out:
+            pathlib.Path(args.out).write_text(text)
+    except Exception as e:  # any error is exit 2, never 1: suite.yml reads 1 as drift
+        print(f"::error::the drift report could not be written ({type(e).__name__}: {e})")
+        return 2
     print(text or "no suite or schema drift")
-    if text and args.out:
-        pathlib.Path(args.out).write_text(text)
     return 1 if text else 0
 
 

@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import textwrap
 
+import pytest
+
 import suite_drift_report as R
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -127,4 +129,99 @@ def test_only_the_scheduled_report_job_can_write_issues():
     assert "github.event_name == 'schedule'" in report.splitlines()[1]
     assert "\n  pull_request:\n  push:\n" in WORKFLOW
     for name in ("compare the suite and the schemas with their pins", "open or update the drift issue"):
-        assert "'" not in _step_script(name).replace("'.[0].number'", "")
+        assert "'" not in _step_script(name).replace(f"'{_issue_query()}'", "")
+
+
+def test_a_script_error_exits_2_not_1(tmp_path, capsys):
+    built = _tree(tmp_path)
+    (tmp_path / "suite" / "tasks" / "MANIFEST.json").unlink()
+    out = tmp_path / "r.md"
+    assert R.main(["--root", str(tmp_path), "--built", str(built), "--out", str(out)]) == 2
+    assert "::error::" in capsys.readouterr().out and not out.exists()
+    (tmp_path / "suite" / "tasks" / "MANIFEST.json").write_text("not json")
+    assert R.main(["--root", str(tmp_path), "--built", str(built), "--out", str(out)]) == 2
+    (tmp_path / "suite" / "tasks" / "MANIFEST.json").write_text("[1, 2]")
+    assert R.main(["--root", str(tmp_path), "--built", str(built), "--out", str(out)]) == 2
+    (tmp_path / "suite" / "tasks" / "MANIFEST.json").write_text('{"tasks": [1]}')
+    assert R.main(["--root", str(tmp_path), "--built", str(built), "--out", str(out)]) == 2
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("payload", ["[1, 2]", "3", "null", '"text"'])
+def test_a_built_manifest_that_is_not_an_object_is_drift(tmp_path, payload):
+    built = _tree(tmp_path)
+    built.write_text(payload)
+    out = tmp_path / "r.md"
+    assert R.main(["--root", str(tmp_path), "--built", str(built), "--out", str(out)]) == 1
+    assert "the built manifest is not a JSON object" in out.read_text()
+
+
+def test_non_object_tasks_in_the_built_manifest_are_drift(tmp_path):
+    built = _tree(tmp_path)
+    m = json.loads(built.read_text())
+    tid = sorted(m["tasks"])[0]
+    m["tasks"][tid] = [1]
+    built.write_text(json.dumps(m))
+    assert f"`{tid}`: built `[1]` is not a JSON object" in R.report(tmp_path, built, "success")
+    m["tasks"] = "none"
+    built.write_text(json.dumps(m))
+    assert "`tasks`: built `\"none\"` is not a JSON object" in R.report(tmp_path, built, "success")
+
+
+def test_pins_that_are_not_an_object_are_drift(tmp_path):
+    built = _tree(tmp_path)
+    (tmp_path / "schemas" / "PINS.json").write_text("[]")
+    out = tmp_path / "r.md"
+    assert R.main(["--root", str(tmp_path), "--built", str(built), "--out", str(out)]) == 1
+    assert "`schemas/PINS.json` is not a JSON object" in out.read_text()
+
+
+def test_the_workflow_step_reports_a_script_error_as_code_2(tmp_path):
+    root = tmp_path / "tree"
+    built = _tree(root)
+    (tmp_path / "built").mkdir()
+    shutil.copy(built, tmp_path / "built" / "built-MANIFEST.json")
+    (root / "suite" / "tasks" / "MANIFEST.json").write_text("[]")
+    assert _run_step(tmp_path, root) == {"code": "2"}
+    assert not (tmp_path / "drift.md").exists()
+
+
+def test_the_error_step_fails_on_anything_but_0_or_1():
+    lines = WORKFLOW.splitlines()
+    i = lines.index("      - name: fail when the report could not be written")
+    step = "\n".join(lines[i:i + 4])
+    assert "if: steps.drift.outputs.code != '0' && steps.drift.outputs.code != '1'" in step
+    assert "run: exit 1" in step
+
+
+def test_the_issue_step_needs_the_report_file():
+    script = _step_script("open or update the drift issue")
+    guard = 'if [ ! -f "$RUNNER_TEMP/drift.md" ]; then'
+    assert guard in script and script.index(guard) < script.index("gh issue")
+    assert "exit 1" in script.split(guard, 1)[1].split("fi", 1)[0]
+
+
+def _issue_query():
+    """The jq expression the issue step passes to `gh issue list -q`."""
+    script = _step_script("open or update the drift issue")
+    return script.split("-q '", 1)[1].split("'", 1)[0]
+
+
+def test_the_issue_step_selects_only_an_exact_title():
+    script = _step_script("open or update the drift issue")
+    assert "--json number,title" in script and "env.TITLE" in _issue_query()
+    assert '--title "$TITLE"' in script
+    title = "Suite or schema drift on the weekly check"
+    assert f"TITLE: {title}" in WORKFLOW
+    jq = shutil.which("jq")
+    if jq is None:
+        pytest.skip("jq is not installed")
+
+    def pick(issues):
+        r = subprocess.run([jq, "-r", _issue_query()], input=json.dumps(issues), text=True,
+                           capture_output=True, check=True, env=dict(os.environ, TITLE=title))
+        return r.stdout.strip()
+
+    assert pick([{"number": 7, "title": f"Re: {title} (old)"}, {"number": 9, "title": title}]) == "9"
+    assert pick([{"number": 7, "title": f"{title}, again"}]) == ""
+    assert pick([]) == ""
