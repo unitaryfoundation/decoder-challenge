@@ -18,11 +18,23 @@ Nothing secret is ever passed in: no seed, no observables, no token.
 the container's own start and finish times, and peak memory from the
 container's cgroup (memory.peak, polled while it runs). Neither depends on
 anything the submission reports.
+
+`remove_tree` and `work_dir` clean up after a run. What a worker leaves in
+/out belongs to UID 65534, so the evaluator's own user may be unable to remove
+it (a 0700 directory, a read-only file inside it). Cleanup fixes permissions,
+from a throwaway container as UID 65534 if it has to, and a cleanup failure is
+logged, never fatal.
 """
 
+import contextlib
 import datetime
+import os
 import pathlib
+import shutil
+import stat
 import subprocess
+import sys
+import tempfile
 import time
 
 IMAGE = "decoder-challenge-worker:local"
@@ -123,3 +135,82 @@ def run(*, timeout_s, **kw):
         _docker("rm", "-f", cid)
     return {"status": status, "exit": None if status == "timeout" else int(code), "stderr": stderr,
             "wall_seconds": wall, "peak_memory_bytes": peak}
+
+
+# ---------------------------------------------------------------- cleanup
+
+FIX_TIMEOUT_S = 120
+
+
+def _make_owner_writable(root):
+    """Give the owner rwx on every directory under root that this user owns; skip what it cannot.
+
+    Symbolic links are never followed or changed: a worker may plant one that points outside root.
+    """
+    def fix(path):
+        try:
+            st = os.lstat(path)
+            if stat.S_ISDIR(st.st_mode) and stat.S_IMODE(st.st_mode) & stat.S_IRWXU != stat.S_IRWXU:
+                os.chmod(path, stat.S_IMODE(st.st_mode) | stat.S_IRWXU)
+        except OSError:
+            pass
+
+    fix(root)
+    for dirpath, dirnames, _ in os.walk(root):
+        for name in dirnames:  # topdown: fixed before os.walk lists them
+            fix(os.path.join(dirpath, name))
+
+
+def _fix_in_container(path, image):
+    """chmod -R a+rwX the tree as UID 65534, the worker's user, so this user can remove what it left."""
+    if image == UNSANDBOXED:
+        return False
+    cmd = ["docker", "run", "--rm", "--network=none", "--read-only", "--user", "65534:65534",
+           "--cap-drop=ALL", "--security-opt=no-new-privileges",
+           "-v", f"{pathlib.Path(path).resolve()}:/work:rw", image, "chmod", "-R", "a+rwX", "/work"]
+    try:
+        # chmod exits non-zero on the files the evaluator owns; what matters is what it could fix.
+        subprocess.run(cmd, capture_output=True, text=True, timeout=FIX_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
+def _rmtree(path):
+    """One removal attempt after fixing what this user can fix. Returns the error, or None."""
+    _make_owner_writable(path)
+    try:
+        shutil.rmtree(path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        return e
+    return None
+
+
+def remove_tree(path, image=IMAGE):
+    """Remove path and everything under it. Returns True if it is gone.
+
+    First with the permissions this user can fix itself; then, if something is still in the way,
+    after a throwaway container running as UID 65534 opens up what the worker left. A failure is
+    logged to stderr and never raised: the run's result does not depend on its cleanup.
+    """
+    if not os.path.lexists(path):
+        return True
+    err = _rmtree(path)
+    if err is not None and _fix_in_container(path, image):
+        err = _rmtree(path)
+    if err is None:
+        return True
+    print(f"cleanup: could not remove {path}: {type(err).__name__}: {err}", file=sys.stderr)
+    return False
+
+
+@contextlib.contextmanager
+def work_dir(image=IMAGE, dir=None):
+    """A temporary directory, like tempfile.TemporaryDirectory, removed with remove_tree."""
+    path = tempfile.mkdtemp(dir=dir)
+    try:
+        yield path
+    finally:
+        remove_tree(path, image)

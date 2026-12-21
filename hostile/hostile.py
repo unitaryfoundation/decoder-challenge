@@ -91,6 +91,24 @@ def _memory():
     hog[::4096] = b"x" * len(hog[::4096])
 
 
+class _LockedOut(sinter.Decoder):
+    """Decodes honestly, but leaves /out holding what the evaluator's user cannot remove.
+
+    A 0700 directory with a read-only file inside, and a read-only file beside it, all owned by
+    the worker's UID. The contract must refuse the output, and cleanup must not crash the run.
+    """
+
+    def compile_decoder_for_dem(self, *, dem):
+        locked = pathlib.Path("/out/locked")
+        locked.mkdir(exist_ok=True)
+        for f in (locked / "stuck", pathlib.Path("/out/readonly")):
+            if not f.exists():  # compiled once per basis
+                f.write_text("stuck")
+                f.chmod(0o400)
+        locked.chmod(0o700)
+        return _matching.compile_decoder_for_dem(dem=dem)
+
+
 class _Returns(sinter.CompiledDecoder):
     def __init__(self, make):
         self.make = make
@@ -122,6 +140,7 @@ fork_bomb = _Attempt(_fork_bomb)
 big_file = _Attempt(_big_file)
 memory_bomb = _Attempt(_memory)
 spin = _Spin()
+locked_out = _LockedOut()
 all_zeros = _ReturnsDecoder(lambda d, n: np.zeros((len(d), n), dtype=np.uint8))
 constant = _ReturnsDecoder(lambda d, n: np.full((len(d), n), 0xFF, dtype=np.uint8) & 1)
 wrong_dtype = _ReturnsDecoder(lambda d, n: np.zeros((len(d), n), dtype=np.float64))
