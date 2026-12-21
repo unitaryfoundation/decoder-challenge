@@ -34,6 +34,25 @@ def test_honest_output_passes_and_meta_is_read(tmp_path):
     assert contract.read_meta(tmp_path) == {"z_decode_seconds": 0.5}
 
 
+def test_the_largest_meta_the_worker_writes_is_far_under_its_cap():
+    # runner/worker.py writes two timings for each of two bases; the longest floats repr to 24 characters.
+    worst = {f"{b}_{k}_seconds": -1.2345678901234567e-300 for b in ("x", "z") for k in ("compile", "decode")}
+    assert len(json.dumps(worst)) * 8 < contract.META_CAP_BYTES <= 64 * 1024
+
+
+def test_a_meta_json_over_its_own_cap_is_refused_and_not_read(tmp_path):
+    # Valid JSON of finite numbers, far under OUT_CAP_BYTES, but over meta.json's own cap: its contents
+    # would go into the result and onto the board.
+    honest(tmp_path)
+    big = {f"k{i}": i for i in range(contract.META_CAP_BYTES)}
+    (tmp_path / "meta.json").write_text(json.dumps(big))
+    size = (tmp_path / "meta.json").stat().st_size
+    assert contract.META_CAP_BYTES < size < contract.OUT_CAP_BYTES
+    assert contract.check_outputs(tmp_path, EXPECTED) == (
+        None, f"meta.json holds {size} bytes, over the {contract.META_CAP_BYTES}-byte cap")
+    assert contract.read_meta(tmp_path) == {}
+
+
 @pytest.mark.parametrize("name", ["meta.json", "z_pred.npy"])
 @pytest.mark.parametrize("to_host_file", [False, True])
 def test_a_symbolic_link_is_refused_and_never_followed(tmp_path, name, to_host_file):
