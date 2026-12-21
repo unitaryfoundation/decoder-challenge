@@ -67,6 +67,8 @@ TRUSTED = (
     "freeze/main_run.json",
     # The bibliography the site build reads for the references page.
     "refs.bib",
+    # The Makefile; see TRUSTED_GLOBS for the other names GNU make reads.
+    "Makefile",
 )
 
 # Everything under .github/ (workflows in either extension, local actions,
@@ -82,7 +84,15 @@ TRUSTED = (
 # suite/tasks/ (only suite/tasks/MANIFEST.json, above, is pinned there), and the
 # freeze scripts measure.yml runs on the host to produce the board's draft figures.
 TRUSTED_GLOBS = (".github/**", ".githooks/**", "schemas/**", "verify/**", "evaluator/**", "runner/**",
-                 "container/**", "hostile/**", "site/**", "baselines/**", "suite/*", "freeze/*.py")
+                 "container/**", "hostile/**", "site/**", "baselines/**", "suite/*", "freeze/*.py",
+                 # The contributor CLI, every file of it: .githooks/pre-push runs it, and a module beside
+                 # it is importable from it. With the makefiles, it runs on the machine of whoever checks
+                 # out a branch, so it is pinned like the hooks.
+                 "cli/**",
+                 # Every makefile GNU make reads, in its order: GNUmakefile, makefile, then Makefile. The
+                 # bracket makes each a pattern, matched case-sensitively against the directory listing,
+                 # so a case-insensitive file system does not report Makefile under the other names.
+                 "GNUmakefil[e]", "[m]akefile", "[M]akefile")
 # Never pinned: the manifest itself, and caches and compiled bytecode. A cache
 # in a local checkout is skipped, but bytecode Git tracks fails the check (see
 # tracked_bytecode), since Python would import it in place of the pinned source.

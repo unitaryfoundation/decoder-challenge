@@ -127,7 +127,8 @@ def test_only_goes_with_update():
                                  "verify/extra.json", "evaluator/new.py", "runner/new.py", "container/extra.txt",
                                  "evaluator/sub/mod.py", "runner/sub/mod.py", "container/sub/extra.txt",
                                  "hostile/new.py", "baselines/helper.py", "baselines/sub/mod.py", "suite/helper.py",
-                                 "suite/extra.json", "freeze/helper.py"])
+                                 "suite/extra.json", "freeze/helper.py", "cli/statistics.py", "cli/sub/mod.py",
+                                 "GNUmakefile", "makefile"])
 def test_any_new_trusted_file_must_be_pinned(tmp_path, capsys, rel):
     root = _copy_trusted(tmp_path)
     (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -146,7 +147,8 @@ def test_the_trusted_files_are_pinned():
                 "site/build.py", "site/site_refs.py", "site/site_exports.py", "refs.bib",
                 "suite/requirements-build.in", "suite/requirements-build.txt", "hostile/hostile.py",
                 "hostile/jit.py", "freeze/main_run.json", "tests/requirements.in", "tests/requirements.txt",
-                "freeze/params.json", "freeze/timing.py", "freeze/plan.py", "freeze/d1.py"):
+                "freeze/params.json", "freeze/timing.py", "freeze/plan.py", "freeze/d1.py",
+                "cli/decoder.py", "Makefile", ".githooks/pre-push"):
         assert rel in files, rel
         assert scope.is_critical(rel), rel
 
@@ -163,6 +165,24 @@ def test_generated_tasks_the_attempt_ledger_and_test_code_are_not_pinned(tmp_pat
     path.write_text("x\n")
     assert rel not in cvi.trusted_files(str(root))
     assert cvi.check(str(root)) == 0
+
+
+def test_a_planted_cli_module_and_gnumakefile_are_flagged(tmp_path, capsys):
+    # The CLI would import a module planted beside it, and GNU make reads GNUmakefile before Makefile:
+    # both are trusted files the moment they appear, so a branch adding them fails until re-pinned.
+    root = _copy_trusted(tmp_path)
+    (root / "cli" / "statistics.py").write_text("raise SystemExit('planted')\n")
+    (root / "GNUmakefile").write_text("all:\n\ttrue\n")
+    assert cvi.check(str(root)) == 1
+    out = capsys.readouterr().out
+    assert "cli/statistics.py: not pinned" in out and "GNUmakefile: not pinned" in out
+
+
+def test_makefile_names_are_matched_by_case(tmp_path):
+    # On a case-insensitive file system, Makefile must not also be listed as makefile or GNUmakefile.
+    root = _copy_trusted(tmp_path)
+    files = cvi.trusted_files(str(root))
+    assert "Makefile" in files and "makefile" not in files and "GNUmakefile" not in files
 
 
 def test_removing_a_trusted_file_fails_even_when_unpinned(tmp_path, capsys):
@@ -258,7 +278,10 @@ WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
 def test_workflow_trust_boundary(path):
     text = path.read_text()
-    assert "pull_request_target" not in text
+    # pull_request_target runs with the base repository's token and context. It is allowed only in
+    # pr-checks.yml, whose checks job treats the pull request as data (test_pr_checks_target_job_runs_no_pr_code).
+    if path.name != "pr-checks.yml":
+        assert "pull_request_target" not in text
     assert re.search(r"^permissions:\n  contents: read\n", text, re.M), "default permissions must be read-only"
     for uses in re.findall(r"uses:\s*(\S+)", text):
         assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", uses), f"action not pinned by commit: {uses}"
@@ -287,3 +310,27 @@ def test_the_checks_job_runs_only_trusted_code():
 def test_the_drift_workflow_runs_only_in_this_repository():
     text = (ROOT / ".github" / "workflows" / "drift.yml").read_text()
     assert "if: github.repository == 'unitaryfoundation/decoder-challenge'" in text
+
+
+def test_pr_checks_target_job_runs_no_pr_code():
+    # The checks job runs on pull_request_target, so the workflow file is always the base branch's
+    # copy and a pull request cannot stub the job that reports `checks` on it (issue #75). It may
+    # only check the pull request out as data: at its exact head commit, without credentials, with
+    # read-only permissions and no secrets, and every check runs from trusted/ against ../submitted.
+    text = (ROOT / ".github" / "workflows" / "pr-checks.yml").read_text()
+    on = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert re.search(r"^  pull_request_target:\n", on, re.M) and not re.search(r"^  pull_request:", on, re.M)
+    job = text.split("\n  checks:\n", 1)[1].split("\n  sweep:\n", 1)[0]
+    assert "    if: github.event_name == 'pull_request_target'\n" in job
+    assert "    permissions:\n      contents: read\n      pull-requests: read" in job
+    assert ": write" not in job and "${{ secrets." not in job
+    assert "ref: ${{ github.event.pull_request.head.sha }}" in job
+    assert job.count("persist-credentials: false") == job.count("actions/checkout@") == 1
+    # Code runs only from trusted/: every step that runs a command works in trusted/ or only uses git
+    # and printf in submitted/, and no command names a file inside submitted/ to run.
+    for step in job.split("      - ")[1:]:
+        run = step.split("run:", 1)[1] if "run:" in step else ""
+        if "working-directory: submitted" in step:
+            assert "python" not in run and "bash " not in run and "sh " not in run, step
+    assert not re.search(r"(python3?|bash|sh|source|\.)\s+\.\./submitted", job)
+    assert "python3 verify/run_pr_checks.py --root ../submitted" in job

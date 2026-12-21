@@ -50,6 +50,7 @@ CRITICAL_PREFIXES = (
     ".github/",
     ".githooks/",
     "baselines/",  # the pinned baselines every claim is tested against
+    "cli/",  # the contributor CLI the pre-push hook runs
     "board/",  # the reigning records
     "container/",  # the worker image and its hash-locked requirements
     "evaluator/",
@@ -65,6 +66,10 @@ CRITICAL_PREFIXES = (
 CRITICAL_FILES = {
     "conftest.py",  # pytest imports it before collecting any test
     "refs.bib",  # the bibliography the site build renders
+    # Every makefile GNU make reads, in its order: `make` runs the first one present.
+    "GNUmakefile",
+    "makefile",
+    "Makefile",
 }
 
 
