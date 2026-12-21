@@ -1,6 +1,6 @@
 # How to submit a decoder
 
-**Submissions are open on draft values.** The suite is not frozen yet: shot budgets, caps and the baselines' iteration count can still change, and every result is labelled `draft` until the freeze, as the status note at the top of [RULES.md](RULES.md) says. A draft significant record is shown on the board but never replaces a reigning record, and draft attempts do not count toward the attempt cap once the suite is frozen.
+**Submissions are open on draft values.** The suite is not frozen yet: shot budgets, caps and the baselines' iteration count can still change, and every result is labelled `draft` until the freeze, as the status note at the top of [RULES.md](RULES.md) says. A draft significant record is shown on the board but never replaces a reigning record, and draft attempts do not count toward the attempt cap once the suite is frozen. At the freeze, the maintainers rerun every merged draft entry on the frozen values at no cost to your attempts, so your entry gets a frozen result without a new pull request. Expect the qLDPC baselines to get stronger at the freeze ([issue #21](https://github.com/unitaryfoundation/decoder-challenge/issues/21)): a draft record against today's baselines may not be one against the frozen ones.
 
 The rules are in [RULES.md](RULES.md). This page is the practical part.
 
