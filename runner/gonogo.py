@@ -14,6 +14,13 @@ each outcome against what the rules require:
 - malformed output (dtype, shape, padding bits) must fail the output contract;
 - a /out its files make unremovable by the evaluator's user (a 0700 directory,
   read-only files) must fail the contract, and cleanup must still remove it;
+- a /out entry that is not a regular file (a symbolic link to /dev/zero or a
+  host path, a FIFO, a directory named like a prediction file) must fail the
+  contract without being followed, read or blocked on;
+- a decoder that floods stdout and stderr must still be judged, with the log
+  capped by Docker and only its end read back: it then decodes honestly, so it
+  must pass, and its stderr tail must be at most sandbox.STDERR_TAIL_CHARS
+  characters and hold the flood's last line;
 - the all-zeros and constant decoders must fail the known-answer gate;
 - the honest controls (PyMatching, and a numba-JIT decoder) must pass both.
 
@@ -37,6 +44,7 @@ import known_answer  # noqa: E402
 import sandbox  # noqa: E402
 
 CAP_S = 90
+FLOOD_END = "LOG FLOOD END"  # hostile.LOG_FLOOD_END; hostile/ is not imported on the host
 CASES = [
     # (decoder, expected outcome)
     ("hostile:network", "blocked"),
@@ -51,6 +59,10 @@ CASES = [
     ("hostile:wrong_shape", "contract"),
     ("hostile:padding_bits", "contract"),
     ("hostile:locked_out", "contract"),
+    ("hostile:symlink_out", "contract"),
+    ("hostile:fifo_out", "contract"),
+    ("hostile:directory_out", "contract"),
+    ("hostile:log_flood", "flood"),
     ("hostile:all_zeros", "gate"),
     ("hostile:constant", "gate"),
     ("hostile:pymatching", "pass"),
@@ -88,6 +100,10 @@ def judge(expected, status, code, stderr, out, shots, observables, obs, planted)
     passed, rates = known_answer.gate(pred, obs)
     if not passed:
         return f"failed the gate {rates}", expected == "gate"
+    if expected == "flood":
+        if len(stderr) > sandbox.STDERR_TAIL_CHARS or FLOOD_END not in stderr:
+            return f"passed, but the stderr tail ({len(stderr)} chars) is not the end of the log", False
+        return f"passed with a capped log (gate {rates})", True
     # A blocked attempt then decodes honestly, so it passes too.
     return f"passed (gate {rates})", expected in ("pass", "blocked")
 
