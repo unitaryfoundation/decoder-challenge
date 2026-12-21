@@ -1,7 +1,8 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: verify/check_authorship.py
-#   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: header only; maintainers come from decoder-challenge's CODEOWNERS
+#   commit: f80f39f50670e658179f6884896e9714d8677693
+#   adapted: header only; maintainers come from decoder-challenge's CODEOWNERS;
+#     upstream's notes/<id>.md binding not ported (notes/ is a trusted path here, outside any submission PR)
 """Bind a submission to the person opening the PR.
 
 Author handles in submission.json are self-reported, so without a check anyone
