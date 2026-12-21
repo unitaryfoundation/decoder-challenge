@@ -17,6 +17,8 @@ the manifest is the durable review signal for deliberate changes to that checkou
 
   python verify/check_validator_integrity.py             # verify; exit 1 on drift
   python verify/check_validator_integrity.py --update     # re-pin a reviewed change
+  python verify/check_validator_integrity.py --update --only board/leaders.json
+                                                          # re-pin these files, keep every other pin
   python verify/check_validator_integrity.py --root PATH  # check another tree
 """
 
@@ -86,6 +88,39 @@ def _sha256(root, filename):
 
 def current_hashes(root=_ROOT):
     return {fn: _sha256(root, fn) for fn in trusted_files(root) if os.path.isfile(os.path.join(root, fn))}
+
+
+def update_only(root, names):
+    """Re-pin only ``names``, keeping every other pin as it is, so drift elsewhere still fails the check.
+
+    The official run's publish job uses this after it moves a record: it changes board/leaders.json
+    and nothing else, so re-pinning the whole closure there could absorb a change on main."""
+    expected = trusted_files(root)
+    manifest_path = _manifest_path(root)
+    try:
+        with open(manifest_path) as f:
+            manifest = json.load(f)
+    except (OSError, ValueError) as e:
+        print(f"FAIL: could not read integrity manifest: {e}")
+        return 1
+    files = manifest.get("files") if isinstance(manifest, dict) else None
+    if not isinstance(files, dict):
+        print("FAIL: integrity manifest 'files' must be an object")
+        return 1
+    for fn in names:
+        if fn not in expected:
+            print(f"FAIL: {fn} is not a trusted file; --only re-pins trusted files only")
+            return 1
+        if not os.path.isfile(os.path.join(root, fn)):
+            print(f"FAIL: {fn} is missing from the tree")
+            return 1
+    for fn in names:
+        files[fn] = _sha256(root, fn)
+    with open(manifest_path, "w") as f:
+        json.dump(manifest, f, indent=2)
+        f.write("\n")
+    print(f"re-pinned {', '.join(names)} -> {os.path.relpath(manifest_path, root)}")
+    return 0
 
 
 def update(root=_ROOT):
@@ -186,8 +221,14 @@ def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=_ROOT, help="repository tree to check (default: this checkout)")
     ap.add_argument("--update", action="store_true", help="replace the manifest with hashes from the selected tree")
+    ap.add_argument("--only", nargs="+", metavar="PATH",
+                    help="with --update: re-pin only these repo-relative files and keep every other pin")
     args = ap.parse_args(argv)
     root = os.path.abspath(args.root)
+    if args.only and not args.update:
+        ap.error("--only goes with --update")
+    if args.only:
+        return update_only(root, args.only)
     return update(root) if args.update else check(root)
 
 
