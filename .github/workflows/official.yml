@@ -596,6 +596,6 @@ jobs:
             body="$body Because the record moved, merge pull request #$PR first and this one after it: board/leaders.json now points at submissions/$SID/, which must already be on main, and the checks of this pull request fail on the result bindings until then."
             body="$body Opened by github-actions[bot], so its required checks (checks, tests, gonogo, build) wait for a maintainer: merge pull request #$PR first, then close and reopen this pull request so they run against main with submissions/$SID/ on it. Do not approve the waiting workflow runs before that: they check the merge with main as it was, without the submission, and fail.$retry"
           else
-            body="$body Opened by github-actions[bot], so its required checks (checks, tests, gonogo, build) wait for a maintainer: approve the waiting workflow runs on this pull request, or close and reopen it. If main has moved on since this pull request was opened, close and reopen it: approved runs check the merge with main as it was then.$retry"
+            body="$body Opened by github-actions[bot] with the workflow token, so GitHub starts no checks run for it and holds tests, gonogo and build for approval: a maintainer closes and reopens this pull request, which runs all four required checks (checks, tests, gonogo, build) against the current main. Approving the waiting runs does not help: checks never runs that way.$retry"
           fi
           gh pr create --base main --head "$branch" --title "Official result: $SID" --body "$body"
