@@ -2,7 +2,13 @@
 
 An open, automatically evaluated leaderboard for quantum error-correction decoders. A submission is a decoder, a `sinter.Decoder` in pure Python. The evaluator runs it in an isolated container on fresh shots of pinned memory experiments, and ranks it by block logical failure rate, pooled over both memory bases.
 
-**[The board](https://unitaryfoundation.github.io/decoder-challenge/)** · **[Submit a decoder](SUBMIT.md)** · **[Rules](RULES.md)** · **[Guide for AI agents](AGENTS.md)** · [Contributing](CONTRIBUTING.md) · [FAQ](https://unitaryfoundation.github.io/decoder-challenge/faq.html)
+**[The board](https://unitaryfoundation.github.io/decoder-challenge/)** · **[Submit a decoder](SUBMIT.md)** · **[Rules](RULES.md)** · **[Guide for AI agents](AGENTS.md)** · [Tracks](TRACKS.md) · [Contributing](CONTRIBUTING.md) · [FAQ](https://unitaryfoundation.github.io/decoder-challenge/faq.html)
+
+[![tasks](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Funitaryfoundation.github.io%2Fdecoder-challenge%2Fstats.json&query=%24.tasks&label=tasks&color=blue)](https://unitaryfoundation.github.io/decoder-challenge/)
+[![submissions](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Funitaryfoundation.github.io%2Fdecoder-challenge%2Fstats.json&query=%24.submissions&label=submissions&color=blue)](https://unitaryfoundation.github.io/decoder-challenge/)
+[![significant records](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Funitaryfoundation.github.io%2Fdecoder-challenge%2Fstats.json&query=%24.significant_records&label=significant%20records&color=brightgreen)](https://unitaryfoundation.github.io/decoder-challenge/)
+
+The badges are rendered by shields.io from the live board's `stats.json`, so they follow every merged result without a committed image.
 
 This README summarizes the rules. [RULES.md](RULES.md) and the evaluator in `evaluator/` are binding.
 
@@ -22,7 +28,7 @@ Every circuit is a memory experiment from [`unitaryfoundation/qldpc-challenge`](
 
 The baseline figures are the block logical failure rates of each task's best pinned baseline in the main freeze run (`max_iter` 30, both bases pooled), recorded in [`freeze/main_run.json`](freeze/main_run.json). The draft time cap is 9,000 s per task. Each official job scales it to its own runner: the cap is 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, measured in the same job, on the same CPU. The minimum detectable effect of each task is published at freeze.
 
-The pinned baselines are serial BP+LSD-0 and BP+OSD-0 on every task, and PyMatching and BeliefMatching on the surface task ([`baselines/baselines.py`](baselines/baselines.py)).
+The pinned baselines are serial BP+LSD-0 and BP+OSD-0 on every task, and PyMatching and BeliefMatching on the surface task ([`baselines/baselines.py`](baselines/baselines.py)). [TRACKS.md](TRACKS.md) gives each task's circuit, noise, model size, budget and baselines in full.
 
 ## What counts
 
