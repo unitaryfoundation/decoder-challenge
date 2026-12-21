@@ -337,8 +337,12 @@ def test_pre_push_checks_each_pushed_commit_and_lets_deletions_through(monkeypat
 
 
 def test_check_commit_reads_the_pushed_commit_not_the_checkout(monkeypatch):
-    # A pushed commit other than HEAD is checked in a worktree of that commit, removed afterwards.
-    parent = cli.git("rev-parse", "HEAD~1")
+    # A pushed commit other than HEAD is checked in a worktree of that commit, removed afterwards. CI
+    # checks out one commit (no HEAD~1), so the test makes its own: HEAD's tree, a new commit, HEAD
+    # unmoved.
+    parent = cli.git("-c", "user.name=test", "-c", "user.email=test@localhost", "commit-tree", "HEAD^{tree}",
+                     "-p", "HEAD", "-m", "pushed, not checked out")
+    assert parent and parent != cli.git("rev-parse", "HEAD")
     seen = []
 
     def fake(out, root, base, body):
