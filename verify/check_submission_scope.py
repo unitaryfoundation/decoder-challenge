@@ -18,8 +18,8 @@ correction is a new submission with a new id. <id> is 1-128 characters of
 lowercase [a-z0-9-], starting with a letter or digit, so it is also a safe
 directory name.
 
-A PR that changes no submission is an ordinary code PR, reviewed as code, and
-passes this check.
+A PR that changes no submission is an ordinary trusted-code PR, which a maintainer
+merges once the required checks pass, and it passes this check.
 
 Stdlib only: it runs with plain python3 before any environment is installed.
 
@@ -227,7 +227,7 @@ def main(argv):
     critical = [f for f in files if is_critical(f)]
     if critical:
         print("Submission PR changes both untrusted submission data and trusted code.")
-        print("Split the PR: the trusted-code change is reviewed and merged on its own first.")
+        print("Split the PR: the trusted-code change goes in its own PR, merged first.")
         _print_list("Submission changes:", submissions)
         _print_list("Trusted-code changes:", critical)
         return 1

@@ -554,7 +554,7 @@ jobs:
             --archive-url "$ARCHIVE_URL" --archive-sha256 "$ARCHIVE_SHA"
           moved=false
           # board/leaders.json is pinned in the validator manifest: a moved record re-pins it here, so the
-          # results pull request passes check_validator_integrity.py and its manifest diff is reviewed with it.
+          # results pull request passes check_validator_integrity.py and its manifest diff shows the move to whoever merges it.
           # Only that file is re-pinned, and the whole pin is checked again after.
           if ! git diff --quiet -- board/leaders.json; then
             python3 verify/check_validator_integrity.py --update --only board/leaders.json
