@@ -1,6 +1,6 @@
 # Decoder Challenge rules, v0.1
 
-**Status: draft.** The suite is not frozen. Every value marked *pinned at freeze* is measured first, then fixed for the task version. Until the freeze, every result is labelled `draft` and nothing on the board is authoritative. A draft significant record is shown on the board but never replaces a reigning record. Draft attempts are logged under the draft suite version, so they do not count toward the attempt cap once the suite is frozen.
+**Status: draft.** The suite is not frozen. Every value marked *pinned at freeze* is measured first, then fixed for the task version. Until the freeze, every result is labelled `draft` and nothing on the board is authoritative. A draft significant record is shown on the board but never replaces a reigning record. Draft attempts are logged under the draft suite version, so they do not count toward the attempt cap once the suite is frozen. At the freeze, the maintainers rerun every merged draft entry on the frozen values, under the frozen suite version and at no cost to its authors' attempts, and its draft result stays on the board as history. The pinned baselines are expected to change at the freeze: the freeze measurements found stronger qLDPC decoders that fit the cap ([issue #21](https://github.com/unitaryfoundation/decoder-challenge/issues/21)), so a draft result is judged against baselines that are likely to be replaced.
 
 ## Tasks
 

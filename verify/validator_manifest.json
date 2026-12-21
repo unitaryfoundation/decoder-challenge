@@ -69,7 +69,7 @@
     "site/site_charts.py": "22ca24607b39aac55e4bea878d6f36fa4a2c31e61031252ef73615f0900bcdeb",
     "site/site_data.py": "1f853e5a248d639c07bd465715b3892ca0b3005a2640290c4b882ad53ef0d6ec",
     "site/site_exports.py": "ba98e08d70ec68e6ae64621ecfb144b438026967d6a5b93caeddc9ed36303509",
-    "site/site_pages.py": "d0709d976c1774bb84e1768461d4730e25c848b50d18971d4e88646110f7da53",
+    "site/site_pages.py": "026af8c84829964775b3fc85a9185f39bf93a17e08f87bb3b4188ae58be71c92",
     "site/site_refs.py": "704750424a4602fa3873a911b70d5d1093d061cd6f39043391c8fac76146d8d2",
     "site/site_render.py": "f3d3ebc5fa37304affbaec2271a6e62f6ff12d1ca80ed65e8f03bf42cdde2e71",
     "freeze/common.py": "dbfec25db8ccdcf841f65c00b4e8e6844c539bc8171289b4f1815e8728dd2e69",
