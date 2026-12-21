@@ -36,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 IMAGE = "decoder-challenge-worker:local"
 POLL_S = 0.25
@@ -161,16 +162,45 @@ def _make_owner_writable(root):
             fix(os.path.join(dirpath, name))
 
 
+def _open_for_traversal(root):
+    """Give o+rx to every directory under root that this user owns, root included; skip the rest.
+
+    The fix container runs as UID 65534, which must be able to enter root (a 0700 mkdtemp
+    directory, say) and every directory this user owns on the way down to what the worker left.
+    Symbolic links are never followed or changed.
+    """
+    uid = os.getuid()
+    want = stat.S_IROTH | stat.S_IXOTH
+
+    def fix(path):
+        try:
+            st = os.lstat(path)
+            if stat.S_ISDIR(st.st_mode) and st.st_uid == uid and stat.S_IMODE(st.st_mode) & want != want:
+                os.chmod(path, stat.S_IMODE(st.st_mode) | want)
+        except OSError:
+            pass
+
+    fix(root)
+    for dirpath, dirnames, _ in os.walk(root):
+        for name in dirnames:  # topdown: fixed before os.walk lists them
+            fix(os.path.join(dirpath, name))
+
+
 def _fix_in_container(path, image):
     """chmod -R a+rwX the tree as UID 65534, the worker's user, so this user can remove what it left."""
     if image == UNSANDBOXED:
         return False
-    cmd = ["docker", "run", "--rm", "--network=none", "--read-only", "--user", "65534:65534",
+    name = f"decoder-challenge-cleanup-{uuid.uuid4().hex}"
+    cmd = ["docker", "run", "--rm", "--name", name, "--network=none", "--read-only", "--user", "65534:65534",
            "--cap-drop=ALL", "--security-opt=no-new-privileges",
            "-v", f"{pathlib.Path(path).resolve()}:/work:rw", image, "chmod", "-R", "a+rwX", "/work"]
     try:
         # chmod exits non-zero on the files the evaluator owns; what matters is what it could fix.
         subprocess.run(cmd, capture_output=True, text=True, timeout=FIX_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        # The timeout kills only the docker client; the container would keep running.
+        _docker("rm", "-f", name)
+        return False
     except (OSError, subprocess.SubprocessError):
         return False
     return True
@@ -198,6 +228,8 @@ def remove_tree(path, image=IMAGE):
     if not os.path.lexists(path):
         return True
     err = _rmtree(path)
+    if err is not None:
+        _open_for_traversal(path)
     if err is not None and _fix_in_container(path, image):
         err = _rmtree(path)
     if err is None:

@@ -94,8 +94,9 @@ def _memory():
 class _LockedOut(sinter.Decoder):
     """Decodes honestly, but leaves /out holding what the evaluator's user cannot remove.
 
-    A 0700 directory with a read-only file inside, and a read-only file beside it, all owned by
-    the worker's UID. The contract must refuse the output, and cleanup must not crash the run.
+    A 0700 directory with a read-only file inside, a read-only file beside it, and a 0000
+    directory holding a file, all owned by the worker's UID. The contract must refuse the output,
+    and cleanup must not crash the run.
     """
 
     def compile_decoder_for_dem(self, *, dem):
@@ -106,6 +107,11 @@ class _LockedOut(sinter.Decoder):
                 f.write_text("stuck")
                 f.chmod(0o400)
         locked.chmod(0o700)
+        sealed = pathlib.Path("/out/sealed")
+        if not sealed.exists():  # once sealed, its contents cannot be checked: fill it, then seal it
+            sealed.mkdir()
+            (sealed / "inner").write_text("stuck")
+            sealed.chmod(0o000)
         return _matching.compile_decoder_for_dem(dem=dem)
 
 

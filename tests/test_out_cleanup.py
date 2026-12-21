@@ -137,6 +137,7 @@ def test_the_container_step_runs_as_the_worker_and_tolerates_no_docker(tmp_path,
     assert sandbox._fix_in_container(tmp_path, "img")
     cmd = seen[0]
     assert cmd[:3] == ["docker", "run", "--rm"]
+    assert cmd[cmd.index("--name") + 1].startswith("decoder-challenge-cleanup-")
     assert cmd[cmd.index("--user") + 1] == "65534:65534"
     for flag in ("--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges"):
         assert flag in cmd
@@ -149,3 +150,43 @@ def test_the_container_step_runs_as_the_worker_and_tolerates_no_docker(tmp_path,
     monkeypatch.setattr(subprocess, "run", no_docker)
     assert not sandbox._fix_in_container(tmp_path, "img")
     assert not sandbox._fix_in_container(tmp_path, sandbox.UNSANDBOXED)
+
+
+def test_each_container_step_gets_its_own_name_and_is_removed_on_timeout(tmp_path, monkeypatch):
+    names, removed = [], []
+
+    def hangs(cmd, **kw):
+        names.append(cmd[cmd.index("--name") + 1])
+        raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+
+    monkeypatch.setattr(subprocess, "run", hangs)
+    monkeypatch.setattr(sandbox, "_docker", lambda *a: removed.append(a))
+    assert not sandbox._fix_in_container(tmp_path, "img")
+    assert not sandbox._fix_in_container(tmp_path, "img")
+    assert len(set(names)) == 2
+    assert removed == [("rm", "-f", n) for n in names]
+
+
+@not_root
+def test_host_owned_directories_are_opened_for_the_worker_before_the_container_step(tmp_path, monkeypatch):
+    root = tmp_path / "work"
+    (root / "out" / "deeper").mkdir(parents=True)
+    for d in (root / "out" / "deeper", root / "out", root):
+        d.chmod(0o700)  # like tempfile.mkdtemp
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    outside.chmod(0o700)
+    (root / "out" / "link").symlink_to(outside, target_is_directory=True)
+    attempts, modes = iter([OSError("in the way"), None]), {}
+
+    def as_worker(path, image):
+        for d in (root, root / "out", root / "out" / "deeper", outside):
+            modes[d] = stat.S_IMODE(d.stat().st_mode)
+        return True
+
+    monkeypatch.setattr(sandbox, "_rmtree", lambda path: next(attempts))
+    monkeypatch.setattr(sandbox, "_fix_in_container", as_worker)
+    assert sandbox.remove_tree(root)
+    for d in (root, root / "out", root / "out" / "deeper"):
+        assert modes[d] & 0o005 == 0o005, d
+    assert modes[outside] == 0o700
