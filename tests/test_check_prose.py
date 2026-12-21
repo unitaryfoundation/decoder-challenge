@@ -395,6 +395,8 @@ def test_a_shortened_or_unstyled_placeholder_in_another_field_is_caught(tmp_path
     "Co-Authored-By: A Person <a.person@example.org>",
     "The LFR is p < 0.01 here and 3 > 2 there, with p<0.05 on the smaller code.",
     "The table uses <sub>subscripts</sub> and <code>inline code</code>.",
+    # A placeholder-only spec named mid-paragraph, as the description of #84 did, is not a field.
+    "Prose that names `submissions/<id>/` or a `<module>:<attribute>` decoder spec elsewhere still passes.",
 ])
 def test_a_filled_body_with_ordinary_angle_brackets_passes(tmp_path, extra):
     path = tmp_path / "body.md"
@@ -408,7 +410,8 @@ def test_a_trusted_change_body_naming_placeholders_in_code_passes(tmp_path):
     path.write_text(
         "The prose check now refuses a `<...>` span outside code. The **Local check** paragraph of a\n"
         "submission's description still names `submissions/<id>` in its commands, and `cli/decoder.py pr <id>`\n"
-        "fills each `**Label:**` field of `.github/pull_request_template.md`.\n")
+        "fills each `**Label:**` field of `.github/pull_request_template.md`. A label written as\n"
+        "`**Local check:**` or `Local checks:` is found, and `--decoder=<module>:<attribute>` in it is refused.\n")
     r = run("--files", "--body-file", path)
     assert r.returncode == 0, r.stdout
 

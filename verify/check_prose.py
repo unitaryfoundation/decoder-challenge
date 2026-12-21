@@ -176,11 +176,13 @@ SCAFFOLDING = (
 #     placeholder, unless it is an HTML tag GitHub renders, an autolink or an
 #     e-mail address. A comparison such as `a < b` has a space after `<`, and
 #     `p<0.01` starts with a digit, so neither is read as one.
-#   * code spans that hold nothing but placeholders, as the Decoder and Tasks
-#     fields do (`<module>:<attribute>`, `<track>.<code>`), or one placeholder
-#     worded as a phrase (`<what the decoder does>`). Prose that names a path or
-#     a flag with a placeholder in it (`submissions/<id>/`, `--decoder
-#     <module>:<attribute>`) or one bare word (`<id>`) is not refused.
+#   * inline code spans that hold nothing but placeholders: one worded as a
+#     phrase (`<what the decoder does>`) anywhere, and two or more joined, as
+#     the Decoder and Tasks fields have them (`<module>:<attribute>`,
+#     `<track>.<code>`), on a line that starts with a field label in any
+#     styling. Prose that names such a spec mid-paragraph, a path or a flag with
+#     a placeholder in it (`submissions/<id>/`, `--decoder <module>:<attribute>`),
+#     one bare word (`<id>`) or anything in a fenced block is not refused.
 #   * the Local check paragraph: any `<...>` in it, code or not, since its
 #     commands are filled with the entry's own id, decoder and regime. The
 #     label is found in any styling (`**Local check:**`, `__Local checks__:`,
@@ -206,10 +208,16 @@ AUTOLINK = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{1,31}:\S*\Z")
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\Z")
 # A code span made of placeholders alone, joined by `.`, `:`, `/` or `-`.
 PLACEHOLDER_ONLY = re.compile(r"\s*<[^<>]{1,300}>(?:\s*[.:/-]?\s*<[^<>]{1,300}>)*\s*\Z")
+PHRASE = re.compile(r"<[^<>]*[\s,][^<>]*>")
+# A line that opens with a field label: `**Decoder:**`, `**Decoder (entry point)**:`,
+# `__Tasks:__`, `Decoder:`, in a list item or not.
+FIELD_LINE = re.compile(r"[ \t]*(?:[-*+>][ \t]+)?(?:\*\*|__|\*|_)?[A-Z][A-Za-z0-9 ()/-]{0,40}(?:\*\*|__|\*|_)?[ \t]*:")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 BLANK_LINE = re.compile(r"\n[ \t]*\n")
-# The Local check label, in any of the styles Markdown renders as a label.
-LOCAL_CHECK_LABEL = re.compile(r"(?<![\w])(?:\*\*|__|\*|_)?[ \t]*[Ll]ocal[ \t]+[Cc]hecks?[ \t]*"
+# The Local check label, in any of the styles Markdown renders as a label. Not
+# right after a backtick or another emphasis marker, so prose that quotes the
+# label in code is not one.
+LOCAL_CHECK_LABEL = re.compile(r"(?<![\w`*])(?:\*\*|__|\*|_)?[ \t]*[Ll]ocal[ \t]+[Cc]hecks?[ \t]*"
                                r"(?:\*\*|__|\*|_)?[ \t]*:[ \t]*(?:\*\*|__|\*|_)?")
 # Where the Local check paragraph ends: a blank line, or the next bold label, as
 # `**Label:**`, `**Label**:` or the same with underscores.
@@ -223,11 +231,12 @@ CODE_MARK = "\x1a"
 
 
 def _code_spans(text):
-    """Split ``text`` into prose and code: (prose with each code span marked, [code span contents]).
+    """Split ``text`` into prose and inline code: (prose with each code span marked, [(line start, code)]).
 
-    Fenced blocks (``` or ~~~) and inline code spans, matched as CommonMark does: a run of n
-    backticks opens a span that the next run of exactly n backticks closes. Linear: each run's
-    closer is found from a table built in one backward pass."""
+    Fenced blocks (``` or ~~~) are dropped. Inline code spans are matched as CommonMark does: a run
+    of n backticks opens a span that the next run of exactly n backticks closes. Each span comes with
+    the start of its line, at most 200 characters, enough to tell a field label. Linear: each run's
+    closer is found from a table built in one backward pass, and the line start is carried forward."""
     lines, code, fenced = [], [], None
     for line in text.split("\n"):
         m = FENCE.match(line)
@@ -237,8 +246,6 @@ def _code_spans(text):
         elif fenced is not None:
             if line.strip().startswith(fenced[0] * len(fenced)) and not line.strip().strip(fenced[0]):
                 fenced = None
-            else:
-                code.append(line)
             lines.append("")
         else:
             lines.append(line)
@@ -249,7 +256,7 @@ def _code_spans(text):
         n = runs[i][1] - runs[i][0]
         closer[i] = last.get(n)
         last[n] = i
-    out, pos, i = [], 0, 0
+    out, pos, i, line_start = [], 0, 0, 0
     while i < len(runs):
         j = closer[i]
         if j is None:
@@ -257,7 +264,10 @@ def _code_spans(text):
             continue
         out.append(prose[pos:runs[i][0]])
         out.append(CODE_MARK)
-        code.append(prose[runs[i][1]:runs[j][0]])
+        newline = prose.rfind("\n", pos, runs[i][0])
+        if newline >= 0:
+            line_start = newline + 1
+        code.append((prose[line_start:min(runs[i][0], line_start + 200)], prose[runs[i][1]:runs[j][0]]))
         pos = runs[j][1]
         i = j + 1
     out.append(prose[pos:])
@@ -302,8 +312,9 @@ def unfilled_placeholders(text):
     # A backslash escape or an entity renders as the bracket itself.
     prose = html.unescape(prose.replace("\\<", "<").replace("\\>", ">"))
     found += _placeholders(prose)
-    for span in code:
-        if PLACEHOLDER_ONLY.match(span) and (span.count("<") > 1 or re.search(r"[\s,]", span.strip()[1:-1])):
+    for line_prefix, span in code:
+        if PLACEHOLDER_ONLY.match(span) and (PHRASE.search(span) or span.count("<") > 1
+                                             and FIELD_LINE.match(line_prefix)):
             found.append(span.strip())
     for paragraph in _local_check_paragraphs(text):
         found += _placeholders(html.unescape(paragraph))
