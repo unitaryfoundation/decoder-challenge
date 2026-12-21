@@ -1,7 +1,8 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: site/site_refs.py
 #   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: decoder page title and description; refs.bib is read from the build's root, not at import; otherwise unchanged
+#   adapted: decoder page title and description; refs.bib is read from the build's root, not at import;
+#     a bib url field links only through safe_url; otherwise unchanged
 """The bibliography: refs.bib parsed from the build's root, inline citations, and the references page."""
 
 import html
@@ -119,6 +120,17 @@ def cite(s, refs, rel=""):
     return html.escape(s)
 
 
+def _safe_bib_url(e):
+    """Return the entry's url field attribute-escaped, or None if it is absent or not an absolute HTTP(S) URL.
+
+    escape() alone would let ``url = {javascript:...}`` build into a live link.
+    """
+    try:
+        return safe_url(e["url"], allow_relative=False) if e.get("url") else None
+    except ValueError:
+        return None
+
+
 def ref_target(e):
     """Return the best canonical URL for a reference.
 
@@ -134,7 +146,7 @@ def ref_target(e):
         return f"https://arxiv.org/abs/{urllib.parse.quote(e['eprint'], safe='/.')}"
     if doi:
         return f"https://doi.org/{doi}"
-    if e.get("url"):
+    if _safe_bib_url(e):
         return e["url"]
     m = re.search(r"https?://[^\s}]+", e.get("howpublished", ""))
     if m:
@@ -174,9 +186,10 @@ def fmt_citation(e, extra=""):
         links.append(f'<a href="https://arxiv.org/abs/{html.escape(e["eprint"])}">arXiv:{html.escape(e["eprint"])}</a>')
     if e.get("doi"):
         links.append(f'<a href="https://doi.org/{html.escape(e["doi"])}">doi</a>')
-    if e.get("url") and not e.get("eprint") and not e.get("doi"):
+    url = _safe_bib_url(e)
+    if url and not e.get("eprint") and not e.get("doi"):
         host = re.sub(r"^https?://(www\.)?|/.*$", "", e["url"]) or "link"
-        links.append(f'<a href="{html.escape(e["url"])}">{html.escape(host)}</a>')
+        links.append(f'<a href="{url}">{html.escape(host)}</a>')
     out = [f'<div class=ref id="{html.escape(e["key"])}">']
     tgt = ref_target(e)
     key_html = html.escape(e["key"])
