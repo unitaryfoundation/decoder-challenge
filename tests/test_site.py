@@ -906,3 +906,24 @@ def test_md_to_html_links_only_to_absolute_web_urls():
     for md in ("[a](mailto:x@y)", "[a](ftp://x)", "[a](/abs)", "[a](rel.md)", "[a](https:no-host)"):
         out = site_render.md_to_html(md)
         assert "<a " not in out and "[a](" in out, md
+
+
+@pytest.mark.parametrize("md, html_out", [
+    ("[**](https://e.com/a**)", '<p><a href="https://e.com/a**" rel="nofollow noopener noreferrer ugc">**</a></p>'),
+    ("**a `b** c`", "<p>**a <code>b** c</code></p>"),
+    ("**x** `**y**` [**z**](https://e.com/?a=1&b=2)",
+     '<p><b>x</b> <code>**y**</code> <a href="https://e.com/?a=1&amp;b=2" rel="nofollow noopener noreferrer ugc"><b>z</b></a></p>'),
+    ('[t](https://e.com/"onmouseover=x)', '<p><a href="https://e.com/&quot;onmouseover=x" rel="nofollow noopener noreferrer ugc">t</a></p>'),
+    ("[t](javascript:alert(1))", "<p>[t](javascript:alert(1))</p>"),
+])
+def test_inline_markdown_is_well_nested(md, html_out):
+    import site_render
+    got = site_render.md_to_html(md)
+    assert got == html_out
+    stack = []
+    for close, tag in re.findall(r"<(/?)([a-z]+)[^>]*>", got):
+        if close:
+            assert stack and stack.pop() == tag, got
+        else:
+            stack.append(tag)
+    assert not stack

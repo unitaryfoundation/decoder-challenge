@@ -1,7 +1,10 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: verify/check_prose.py
-#   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: decoder-challenge's top-level directories and file types; decoder-challenge on the public list; the `synth submit` footer rule dropped; weights left out of the added lines
+#   commit: f80f39f50670e658179f6884896e9714d8677693
+#   adapted: decoder-challenge's top-level directories and file types; decoder-challenge on the public list; the `synth submit` footer rule dropped; weights left out of the added lines;
+#     the unfilled-template rule matches this repository's pull request template; upstream's fieldnote binding on
+#     modify and delete, its shared frontmatter parser and its starter/ directory not ported (fieldnotes/ is a
+#     trusted path here, so a code owner reviews any change to it, and there is no starter/)
 """Check that a PR body and its notes only point at things a reader can open.
 
 The board's durable value is the evidence trail, and an evidence trail that cites
@@ -25,7 +28,8 @@ Also refuses naming a unitaryfoundation repository that is not listed in
 PUBLIC_REPOSITORIES (a reader of this public repository may not be able to
 open it), in the PR body and notes and, on a pull request, in every line the
 change adds and every commit message it carries; leftover tool
-scaffolding (HTML comments, unticked checklist boxes, TODO markers); session
+scaffolding (HTML comments, unticked checklist boxes, TODO markers, the pull
+request template's unfilled placeholders); session
 URLs; and a note `notes/<id>.md` whose
 `<id>` names no `submissions/<id>/` entry in the tree.
 
@@ -151,6 +155,16 @@ SCAFFOLDING = (
     ("HTML comment left in the text", re.compile(r"<!--")),
     ("unticked checklist box", re.compile(r"^\s*[-*]\s*\[ \]", re.M)),
     ("TODO/FIXME placeholder", re.compile(r"\b(TODO|FIXME|TBD)\b")),
+    # The placeholders of .github/pull_request_template.md, matched exactly so
+    # that prose naming a placeholder elsewhere (`submissions/<id>/`, a
+    # `<module>:<attribute>` decoder spec in a command) is not refused.
+    ("unfilled pull request template placeholder", re.compile(
+        r"\*\*Decoder:\*\*\s*`<module>:<attribute>`"
+        r"|`general` or `instance_specific`, and why"
+        r"|`<track>\.<code>` for each task"
+        r"|<what the decoder does, in a sentence or two>"
+        r"|--regime <regime> --out out` passed"
+        r"|<none, or the model and tool")),
 )
 
 # Backticked span, or a bare slash-separated token.

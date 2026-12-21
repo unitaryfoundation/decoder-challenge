@@ -1,9 +1,10 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: site/site_render.py
-#   commit: 07896f457333dfe81903334aed01090c5ecc182a
+#   commit: f80f39f50670e658179f6884896e9714d8677693
 #   adapted: decoder site constants, the submit link, and attempt-ledger and FAQ links in the navigation;
 #     md_to_html tokenises inline Markdown before escaping each piece, links only to absolute http(s) URLs
-#     through safe_url, and drops control and bidirectional characters; otherwise unchanged
+#     through safe_url, and drops control and bidirectional characters; upstream's og-image share card and
+#     fieldnotes link not ported (this board builds no card and has no fieldnotes page); otherwise unchanged
 """Shared HTML helpers: site URLs, safe URL and JSON embedding, the page head and Markdown.
 
 Also the author formatting, and the hero and footer every page carries.
@@ -153,8 +154,20 @@ def head(title, rel="", page_properties=None, path=None, description=None):
     )
 
 
-_INLINE = re.compile(r"`([^`\n]+)`|\[([^\]\n]{1,200})\]\(([^()\s]{1,2000})\)|\*\*(.+?)\*\*")
+_SPAN = re.compile(r"`([^`\n]+)`|\[([^\]\n]{1,200})\]\(([^()\s]{1,2000})\)")
+_BOLD = re.compile(r"\*\*(.+?)\*\*")
 _UNSAFE_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
+
+
+def _md_bold(s):
+    """Plain text with **bold**: the text between and inside the markers is escaped on its own."""
+    out, pos = [], 0
+    for m in _BOLD.finditer(s):
+        out.append(html.escape(s[pos:m.start()]))
+        out.append(f"<b>{html.escape(m.group(1))}</b>")
+        pos = m.end()
+    out.append(html.escape(s[pos:]))
+    return "".join(out)
 
 
 def _md_link(text, url):
@@ -163,25 +176,23 @@ def _md_link(text, url):
         href = safe_url(url, allow_relative=False)
     except ValueError:
         return html.escape(f"[{text}]({url})")
-    return f'<a href="{href}" rel="nofollow noopener noreferrer ugc">{html.escape(text)}</a>'
+    return f'<a href="{href}" rel="nofollow noopener noreferrer ugc">{_md_bold(text)}</a>'
 
 
-def _md_inline(s, bold=True):
-    """Inline Markdown: code spans, links and bold. Every piece of text is escaped on its own."""
+def _md_inline(s):
+    """Inline Markdown: code spans, links and bold.
+
+    Code spans and links are cut out first, left to right, and bold applies only to the plain text
+    between them and inside a link's text (upstream's ordering), so a `**` can never open a tag in
+    one span and close it in another, nor reach into an href, and the output is always well nested.
+    Every piece of text is escaped on its own."""
     out, pos = [], 0
-    for m in _INLINE.finditer(s):
-        out.append(html.escape(s[pos:m.start()]))
-        code, text, url, strong = m.groups()
-        if code is not None:
-            out.append(f"<code>{html.escape(code)}</code>")
-        elif text is not None:
-            out.append(_md_link(text, url))
-        elif bold:
-            out.append(f"<b>{_md_inline(strong, bold=False)}</b>")
-        else:
-            out.append(html.escape(m.group(0)))
+    for m in _SPAN.finditer(s):
+        out.append(_md_bold(s[pos:m.start()]))
+        code, text, url = m.groups()
+        out.append(f"<code>{html.escape(code)}</code>" if code is not None else _md_link(text, url))
         pos = m.end()
-    out.append(html.escape(s[pos:]))
+    out.append(_md_bold(s[pos:]))
     return "".join(out)
 
 

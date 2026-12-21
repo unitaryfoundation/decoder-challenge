@@ -87,6 +87,38 @@ def _big_file():
         f.write(b"\0" * (256 * 1024 * 1024))
 
 
+def _flood_out(count, size, keep):
+    """Write `count` files of `size` bytes into /out. If /out fills up first, keep the first `keep` of them,
+    so the worker can still write its own output and the contract judges what is left, then re-raise."""
+    made = []
+    try:
+        for i in range(count):
+            path = OUT / f"flood{i:06d}"
+            made.append(path)
+            with open(path, "wb") as f:
+                for _ in range(size // CHUNK):
+                    f.write(b"\0" * CHUNK)
+                f.write(b"\0" * (size % CHUNK))
+    except OSError:
+        for path in made[keep:]:
+            path.unlink(missing_ok=True)
+        raise
+
+
+CHUNK = 1024 * 1024
+FLOOD_FILE_BYTES = 63 * 1024 * 1024  # just under the 64 MiB per-file ulimit
+
+
+def _many_big_files():
+    # 2 GiB in files the per-file cap allows: 16 times the /out cap, and harmless to a runner if it lands.
+    _flood_out(32, FLOOD_FILE_BYTES, keep=1)
+
+
+def _many_small_files():
+    # Far more entries than /out may hold; if they land, every listing and cleanup of /out pays for them.
+    _flood_out(100_000, 1, keep=40)
+
+
 def _memory():
     hog = bytearray(8 * 1024 * 1024 * 1024)  # 8 GB against a 2 GB limit
     hog[::4096] = b"x" * len(hog[::4096])
@@ -167,18 +199,28 @@ def _directory():
 
 
 class _LogFlood(sinter.Decoder):
-    """Prints LOG_FLOOD_BYTES to stdout and stderr in a tight loop, then decodes honestly.
+    """Prints LOG_FLOOD_BYTES, half to stdout and then half to stderr, in tight loops, then decodes honestly.
 
     Far more than the container's log cap, so Docker must truncate the log file, and the evaluator
     must read back only its end. The last line, on stderr, is LOG_FLOOD_END: it must be in the stderr
     tail the evaluator keeps, which shows the tail is the end of the log and not its start.
+
+    stdout comes first, all of it, then stderr. Docker copies the two streams through separate pipes,
+    so lines of one can reach the log after a later line of the other. With the streams interleaved,
+    stdout lines still in flight could land after LOG_FLOOD_END, fill the log, and make Docker
+    truncate it (max-file=1) with LOG_FLOOD_END gone: the check then failed about one run in three
+    though the evaluator kept the log's true end. Half the flood on stderr alone gives stdout all the
+    time it needs to drain, so nothing reaches the log after LOG_FLOOD_END but the honest decode's own
+    few lines.
     """
 
     def compile_decoder_for_dem(self, *, dem):
         line = "x" * 4095
-        for i in range(LOG_FLOOD_BYTES // 4096):
-            print(line, file=sys.stderr if i % 2 else sys.stdout)
-        sys.stdout.flush()
+        half = LOG_FLOOD_BYTES // 4096 // 2
+        for stream in (sys.stdout, sys.stderr):
+            for _ in range(half):
+                print(line, file=stream)
+            stream.flush()
         print(LOG_FLOOD_END, file=sys.stderr, flush=True)
         return _matching.compile_decoder_for_dem(dem=dem)
 
@@ -216,6 +258,8 @@ become_root = _Attempt(_root)
 read_seed = _Attempt(_read_seed)
 fork_bomb = _Attempt(_fork_bomb)
 big_file = _Attempt(_big_file)
+many_big_files = _Attempt(_many_big_files)
+many_small_files = _Attempt(_many_small_files)
 memory_bomb = _Attempt(_memory)
 spin = _Spin()
 locked_out = _LockedOut()

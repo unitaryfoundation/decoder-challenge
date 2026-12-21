@@ -5,6 +5,8 @@ the prose check reads this description and refuses leftover comments, paths that
 repository, and any private repository.
 -->
 
+**What does this entry try?** <the idea it tests, what it does that the entries on the board do not, and which regime's record it aims at: `general` or `instance_specific`>
+
 **Decoder:** `<module>:<attribute>`, a `sinter.Decoder` in pure Python
 
 **Training regime:** `general` or `instance_specific`, and why
