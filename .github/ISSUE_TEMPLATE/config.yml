@@ -1,0 +1,10 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/unitaryfoundation/decoder-challenge/security/advisories/new
+    about: >-
+      A way around the checks, the sandbox or the evaluator, or a leak of the evaluation seeds or the
+      official shots. Report it privately here, never in a public issue or pull request.
+  - name: How to submit a decoder
+    url: https://github.com/unitaryfoundation/decoder-challenge/blob/main/SUBMIT.md
+    about: Read SUBMIT.md and RULES.md before you open a submission pull request.
