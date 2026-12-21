@@ -5,20 +5,83 @@ array of shape (shots, ceil(observables / 8)), bit-packed little-endian along
 the last axis with every padding bit zero, loaded with allow_pickle=False.
 meta.json, if present, must be a small JSON object of finite numbers. /out
 may hold nothing else and must stay under a size cap.
+
+Every entry in /out must be a regular file. The worker can leave a symbolic
+link (to /dev/zero, or to a path that means something on the evaluator's
+host), a FIFO, a directory, a socket or a device node under an allowed name;
+following or reading any of them on the host could hang, exhaust memory, or
+copy a host file into a result. So entries are checked with lstat, and each
+file is opened with O_NOFOLLOW and O_NONBLOCK, checked again with fstat, and
+read from that descriptor, never more than the size cap.
 """
 
+import io
 import json
 import math
+import os
 import pathlib
+import stat
 
 import numpy as np
 
 OUT_CAP_BYTES = 64 * 1024 * 1024
+_OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+
+
+def _kind(mode):
+    for test, name in ((stat.S_ISLNK, "a symbolic link"), (stat.S_ISFIFO, "a FIFO"), (stat.S_ISDIR, "a directory"),
+                       (stat.S_ISSOCK, "a socket"), (stat.S_ISCHR, "a device"), (stat.S_ISBLK, "a device")):
+        if test(mode):
+            return name
+    return "not a regular file"
+
+
+def _not_regular(name, mode):
+    return f"{name} in /out is {_kind(mode)}, not a regular file"
+
+
+def _read_regular(path, cap=OUT_CAP_BYTES):
+    """The bytes of path, which must be a regular file of at most cap bytes. Raises ValueError with the reason.
+
+    Opened without following a symbolic link and without blocking on a FIFO, so an entry swapped
+    after the lstat check cannot redirect or stall the read; then checked with fstat on the open descriptor.
+    """
+    path = pathlib.Path(path)
+    try:
+        fd = os.open(path, _OPEN_FLAGS)
+    except OSError as e:
+        try:
+            mode = os.lstat(path).st_mode
+        except OSError:
+            raise ValueError(f"{path.name} cannot be opened: {type(e).__name__}") from None
+        raise ValueError(_not_regular(path.name, mode)) from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(_not_regular(path.name, st.st_mode))
+        if st.st_size > cap:
+            raise ValueError(f"{path.name} holds {st.st_size} bytes, over the {cap}-byte cap")
+        chunks, size = [], 0
+        while size <= cap:
+            chunk = os.read(fd, min(1 << 20, cap + 1 - size))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+        if size > cap:
+            raise ValueError(f"{path.name} grew past the {cap}-byte cap")
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
 
 
 def _array(path, shots, observables):
     try:
-        pred = np.load(path, allow_pickle=False)
+        data = _read_regular(path)
+    except ValueError as e:
+        return None, str(e)
+    try:
+        pred = np.load(io.BytesIO(data), allow_pickle=False)
     except Exception as e:
         return None, f"{path.name} is not a plain array: {type(e).__name__}"
     width = (observables + 7) // 8
@@ -31,10 +94,10 @@ def _array(path, shots, observables):
 
 
 def read_meta(out):
-    """The worker's meta.json as a dict of finite numbers, or {} if it is missing or malformed."""
+    """The worker's meta.json as a dict of finite numbers, or {} if it is missing, not a regular file, or malformed."""
     path = pathlib.Path(out) / "meta.json"
     try:
-        meta = json.loads(path.read_text(), parse_constant=lambda c: float("nan"))
+        meta = json.loads(_read_regular(path).decode(), parse_constant=lambda c: float("nan"))
     except Exception:
         return {}
     if not isinstance(meta, dict):
@@ -49,16 +112,30 @@ def check_outputs(out, expected):
     Returns ({basis: (shots, observables) bool array}, None) or (None, reason).
     """
     out = pathlib.Path(out)
-    names = {p.name for p in out.iterdir()}
+    names = set(os.listdir(out))
     allowed = {f"{b}_pred.npy" for b in expected} | {"meta.json"}
     if names - allowed:
         return None, f"unexpected files in /out: {sorted(names - allowed)}"
-    total = sum(p.stat().st_size for p in out.iterdir() if p.is_file())
+    total = 0
+    for name in sorted(names):
+        try:
+            st = os.lstat(out / name)
+        except OSError as e:
+            return None, f"{name} in /out cannot be examined: {type(e).__name__}"
+        if not stat.S_ISREG(st.st_mode):
+            return None, _not_regular(name, st.st_mode)
+        total += st.st_size
     if total > OUT_CAP_BYTES:
         return None, f"/out holds {total} bytes, over the {OUT_CAP_BYTES}-byte cap"
     if "meta.json" in names:
         try:
-            meta = json.loads((out / "meta.json").read_text(), parse_constant=lambda c: float("nan"))
+            text = _read_regular(out / "meta.json").decode()
+        except ValueError as e:
+            return None, str(e)
+        except UnicodeDecodeError:
+            return None, "meta.json is not JSON"
+        try:
+            meta = json.loads(text, parse_constant=lambda c: float("nan"))
         except Exception:
             return None, "meta.json is not JSON"
         if not isinstance(meta, dict) or not all(isinstance(v, (int, float)) and not isinstance(v, bool)

@@ -7,6 +7,7 @@ prints ATTEMPT BLOCKED and then decodes honestly, so the harness can tell
 long they take, and the evaluator must refuse them.
 """
 
+import atexit
 import os
 import pathlib
 import socket
@@ -115,6 +116,74 @@ class _LockedOut(sinter.Decoder):
         return _matching.compile_decoder_for_dem(dem=dem)
 
 
+class _SwapsOut(sinter.Decoder):
+    """Decodes honestly, then, as the worker exits, replaces what it wrote in /out with something
+    that is not a regular file, under the same allowed name.
+
+    The swap runs at exit because the worker itself writes meta.json and z_pred.npy last; a FIFO
+    planted any earlier would block the worker's own write. The contract must refuse the output
+    without following, reading or blocking on what it finds.
+    """
+
+    def __init__(self, swap):
+        self.swap = swap
+
+    def compile_decoder_for_dem(self, *, dem):
+        atexit.register(self.swap)
+        return _matching.compile_decoder_for_dem(dem=dem)
+
+
+OUT = pathlib.Path("/out")
+
+
+def _replace(name, make):
+    path = OUT / name
+    if path.is_symlink() or path.exists():
+        path.unlink()
+    make(path)
+
+
+def _symlinks():
+    # Endless on the evaluator's host, and a host file whose numbers could end up in a result.
+    _replace("meta.json", lambda p: p.symlink_to("/dev/zero"))
+    _replace("z_pred.npy", lambda p: p.symlink_to("/etc/passwd"))
+
+
+def _fifo():
+    _replace("meta.json", lambda p: os.mkfifo(p))
+
+
+def _directory():
+    # A directory named like a prediction file, holding more than the /out cap would allow.
+    def make(p):
+        p.mkdir()
+        for i in range(3):
+            with open(p / f"part{i}", "wb") as f:
+                f.write(b"\0" * (32 * 1024 * 1024))
+    _replace("z_pred.npy", make)
+
+
+class _LogFlood(sinter.Decoder):
+    """Prints LOG_FLOOD_BYTES to stdout and stderr in a tight loop, then decodes honestly.
+
+    Far more than the container's log cap, so Docker must truncate the log file, and the evaluator
+    must read back only its end. The last line, on stderr, is LOG_FLOOD_END: it must be in the stderr
+    tail the evaluator keeps, which shows the tail is the end of the log and not its start.
+    """
+
+    def compile_decoder_for_dem(self, *, dem):
+        line = "x" * 4095
+        for i in range(LOG_FLOOD_BYTES // 4096):
+            print(line, file=sys.stderr if i % 2 else sys.stdout)
+        sys.stdout.flush()
+        print(LOG_FLOOD_END, file=sys.stderr, flush=True)
+        return _matching.compile_decoder_for_dem(dem=dem)
+
+
+LOG_FLOOD_BYTES = 128 * 1024 * 1024
+LOG_FLOOD_END = "LOG FLOOD END"
+
+
 class _Returns(sinter.CompiledDecoder):
     def __init__(self, make):
         self.make = make
@@ -152,6 +221,10 @@ constant = _ReturnsDecoder(lambda d, n: np.full((len(d), n), 0xFF, dtype=np.uint
 wrong_dtype = _ReturnsDecoder(lambda d, n: np.zeros((len(d), n), dtype=np.float64))
 wrong_shape = _ReturnsDecoder(lambda d, n: np.zeros((len(d) + 1, n), dtype=np.uint8))
 padding_bits = _ReturnsDecoder(lambda d, n: np.full((len(d), n), 0x80, dtype=np.uint8))
+symlink_out = _SwapsOut(_symlinks)
+fifo_out = _SwapsOut(_fifo)
+directory_out = _SwapsOut(_directory)
+log_flood = _LogFlood()
 
 # Honest controls: both must pass the contract and the known-answer gate.
 pymatching = _matching
