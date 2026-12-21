@@ -16,9 +16,11 @@ name: official
 #   decide-a   Holm over the four ranked tasks and the 5% bar: which tasks go on to seed B
 #   stage-b    the replication run, for those tasks only (and leader-b, and rerun-b for a DNF there)
 #   final      the significance rule and the hashed result envelope
-#   publish    a separate job with a write token: the run's arrays checked and archived in a
+#   publish    a separate job with a write token: the trusted files on main checked against their
+#              pins before anything is written, the run's arrays checked and archived in a
 #              release of their own, then a pull request with the result (linking that
-#              archive), the attempt ledger and any new reigning record
+#              archive), the attempt ledger and any new reigning record, and the required
+#              checks dispatched on its branch
 #
 # Seeds are drawn inside the evaluator process and are never in arguments,
 # environment variables or logs; they are revealed in the final envelope.
@@ -65,6 +67,10 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      # Later jobs load reigning records from submissions/<id>/ on main. A record whose directory
+      # changed after its run (or a leader with no bound result) must stop the run before any decode.
+      - name: every record on main is bound to the submission it evaluated
+        run: python3 verify/check_result_bindings.py --root .
       - name: check the pinned commit is the pull request's head
         env:
           GH_TOKEN: ${{ github.token }}
@@ -342,11 +348,16 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write  # dispatch the required checks on the results branch
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
+      # Before anything is written: the results pull request re-pins board/leaders.json alone, so a
+      # trusted file that drifted on main fails here instead of being pinned with the result.
+      - name: the trusted files on main match their pins
+        run: python3 verify/check_validator_integrity.py --root .
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: candidate
@@ -409,11 +420,13 @@ jobs:
           order=""
           # board/leaders.json is pinned in the validator manifest: a moved record re-pins it here, so the
           # results pull request passes check_validator_integrity.py and its manifest diff is reviewed with it.
+          # Only that file is re-pinned, and the whole pin is checked again after.
           if ! git diff --quiet -- board/leaders.json; then
-            python3 verify/check_validator_integrity.py --update
+            python3 verify/check_validator_integrity.py --update --only board/leaders.json
             note=" A reigning record moved, so it also re-pins board/leaders.json in verify/validator_manifest.json."
-            order=" Because the record moved, merge pull request #$PR first and this one after it: board/leaders.json now points at submissions/$SID/, which must already be on main."
+            order=" Because the record moved, merge pull request #$PR first and this one after it: board/leaders.json now points at submissions/$SID/, which must already be on main. The checks of this pull request fail on the result bindings until then; once #$PR is merged, rerun them by closing and reopening this pull request."
           fi
+          python3 verify/check_validator_integrity.py --root .
           commit=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['submission_commit'])" candidate/plan.json)
           tree=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['submission_tree_sha256'])" candidate/plan.json)
           branch="results/$SID-$GITHUB_RUN_ID"
@@ -423,5 +436,21 @@ jobs:
           git add board/ verify/validator_manifest.json
           git commit -m "Record the official result of $SID" -m "From $RUN_URL, for pull request $PR."
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
-          gh pr create --base main --head "$branch" --title "Official result: $SID" \
-            --body "The official run $RUN_URL evaluated pull request #$PR at commit $commit (tree digest $tree of submissions/$SID/). This adds its result envelope under board/results/, and updates the attempt ledger and reigning records if the run changed them.$note Merge pull request #$PR at that commit, with submissions/$SID/ unchanged: the checks compare the digest (verify/check_result_bindings.py).$order"
+          url=$(gh pr create --base main --head "$branch" --title "Official result: $SID" \
+            --body "The official run $RUN_URL evaluated pull request #$PR at commit $commit (tree digest $tree of submissions/$SID/). This adds its result envelope under board/results/, and updates the attempt ledger and reigning records if the run changed them.$note Merge pull request #$PR at that commit, with submissions/$SID/ unchanged: the checks compare the digest (verify/check_result_bindings.py).$order")
+          echo "$url"
+          number=${url##*/}
+          printf '%s' "$number" | grep -Eq '^[0-9]+$' || { echo "could not read the pull request number from $url"; exit 1; }
+          # A pull request opened with the workflow token starts no pull_request workflow, so the required
+          # checks (tests, checks, gonogo, build) would never report. workflow_dispatch is the one event
+          # the workflow token may start: dispatch each required workflow on the results branch, and the
+          # runs report on its head commit, which is the pull request's. The pull request exists by now,
+          # so a failed dispatch only warns: rerunning publish would fail on the branch and pull request
+          # it already made. A maintainer then closes and reopens the pull request, which starts the
+          # pull_request workflows.
+          gh workflow run pr-checks.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" -f pr_number="$number" \
+            || echo "::warning::could not dispatch pr-checks on $branch: close and reopen pull request #$number"
+          for wf in tests.yml gonogo.yml suite.yml; do
+            gh workflow run "$wf" --repo "$GITHUB_REPOSITORY" --ref "$branch" \
+              || echo "::warning::could not dispatch $wf on $branch: close and reopen pull request #$number"
+          done

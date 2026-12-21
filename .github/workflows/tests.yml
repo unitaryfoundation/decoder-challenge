@@ -2,11 +2,14 @@ name: tests
 
 # Unit tests, then a draft evaluator run in the hardened container on the
 # pinned runner: the validity checks and one task at a few hundred shots.
-# Read-only token, no secrets, fixed public seeds.
+# Read-only token, no secrets, fixed public seeds. The official run's publish
+# job dispatches it on a results branch, whose pull request (opened with the
+# workflow token) starts no pull_request workflow.
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -20,7 +20,7 @@ Surface-code models have their errors decomposed into edges, so matching decoder
 
 A directory `submissions/<id>/` with:
 
-- a pure-Python module exposing a [`sinter.Decoder`](https://github.com/quantumlib/Stim/tree/main/glue/sample), which implements `compile_decoder_for_dem`;
+- a pure-Python module exposing a [`sinter.Decoder`](https://github.com/quantumlib/Stim/tree/main/glue/sample), which implements `compile_decoder_for_dem`. Helper modules may sit beside it. Each module is at most 1 MB, and all of them together at most 2 MB;
 - optional weights of at most 10 MB in total, as `.npz` or `.safetensors` (no pickles, no binaries). The PR checks read each file's structure: arrays must have a plain numeric or bool dtype, and an `.npz` may decompress to at most 200 MB;
 - `submission.json`, which names the decoder, its authors and its training regime (below).
 

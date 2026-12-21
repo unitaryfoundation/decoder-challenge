@@ -27,15 +27,32 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 
 
+# A GitHub login: 1-39 letters, digits or single hyphens, not starting or ending with a hyphen.
+LOGIN = re.compile(r"@([A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38})")
+
+
 def maintainers(codeowners_path):
-    """GitHub logins named in CODEOWNERS: the only accounts that may add baselines."""
-    logins = []
+    """The owners of the catch-all `*` line of CODEOWNERS: the only accounts that may add baselines.
+
+    Only that line counts (the last one, if there are several, as later lines take precedence in
+    CODEOWNERS), so an owner of one path, such as `/docs/ @someone`, is not a maintainer. A team
+    (`@org/team`) or an email address cannot be resolved to logins without the API, so it makes
+    nobody a maintainer: name each maintainer on the `*` line. A token that is not a valid login
+    (`@a-`) is skipped too, rather than handed to the authorship check, which would refuse it.
+    """
+    owners = None
     for line in pathlib.Path(codeowners_path).read_text().splitlines():
-        line = line.split("#", 1)[0].strip()
-        for tok in line.split()[1:]:
-            m = re.fullmatch(r"@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))", tok)
-            if m and m.group(1).lower() not in logins:
-                logins.append(m.group(1).lower())
+        tokens = line.split("#", 1)[0].split()
+        if tokens and tokens[0] == "*":
+            owners = tokens[1:]
+    logins = []
+    for tok in owners or []:
+        m = LOGIN.fullmatch(tok)
+        if not m:
+            print(f"note: CODEOWNERS owner {tok!r} is not a person's GitHub login; it adds no maintainer",
+                  file=sys.stderr)
+        elif m.group(1).lower() not in logins:
+            logins.append(m.group(1).lower())
     return logins
 
 
