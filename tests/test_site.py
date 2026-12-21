@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import pathlib
+import re
 import shutil
 import sys
 import xml.etree.ElementTree as ET
@@ -106,7 +107,8 @@ def read(tmp_path, rel):
     return (tmp_path / "out" / rel).read_text()
 
 
-EXPORTS = ("index.html", "rules.html", "references.html", "attempts.html", "significant-records.html", "404.html",
+EXPORTS = ("index.html", "rules.html", "faq.html", "references.html", "attempts.html", "significant-records.html",
+           "404.html",
            "style.css", "favicon.svg", "leaderboard.json", "leaderboard.csv", "stats.json", "feed.xml",
            "sitemap.xml", "robots.txt", "llms.txt", ".nojekyll")
 
@@ -209,8 +211,9 @@ def test_instance_specific_cards_and_tables(tmp_path):
     index = read(tmp_path, "index.html")
     card = index[index.index(f"tasks/{QL}.html"):].split("</dl>")[0]
     assert "<dt>Leader, instance-specific</dt><dd>inst1</dd>" in card
-    assert "<dt>Best LFR, instance-specific</dt><dd>5.00e-03</dd>" in card
-    assert "<dt>Leader, general</dt><dd>baseline-bplsd0</dd>" in card and "<dt>Best LFR, general</dt><dd>-</dd>" in card
+    assert "<dt>Best LFR, instance-specific</dt><dd>0.50%</dd>" in card
+    assert "<dt>Leader, general</dt><dd>BP+LSD-0 (baseline)</dd>" in card
+    assert "<dt>Best LFR, general</dt><dd>-</dd>" in card
     assert "<dd>1 (0 general, 1 instance-specific)</dd>" in card
     task = read(tmp_path, f"tasks/{QL}.html")
     general, inst = task.split("<div class=regime>instance-specific</div>")
@@ -336,7 +339,7 @@ def test_a_general_record_that_replaced_the_instance_specific_leader_is_shown_un
     build.build(tmp_path / "out", root=root)
     index = read(tmp_path, "index.html")
     card = index[index.index(f"tasks/{QL}.html"):].split("</dl>")[0]
-    assert "<dt>Best LFR, instance-specific</dt><dd>5.00e-03</dd>" in card
+    assert "<dt>Best LFR, instance-specific</dt><dd>0.50%</dd>" in card
     assert "<dd>1 (1 general, 1 instance-specific)</dd>" in card
     task = read(tmp_path, f"tasks/{QL}.html")
     general, inst = task.split("<div class=regime>instance-specific</div>")
@@ -366,7 +369,8 @@ def test_draft_results_show_draft_chips_and_provisional_budgets(tmp_path):
     write_ledger(root, [("draft1", ["@a"], [SURF], [SURF])])
     build.build(tmp_path / "out", root=root)
     task = read(tmp_path, f"tasks/{SURF}.html")
-    assert "9,400 (provisional, draft)" in task and "9,000 s (provisional, draft)" in task
+    assert "9,400 <span class='lvl draft'>draft</span>" in task
+    assert "9,000 s (2.5 h) <span class='lvl draft'>draft</span>" in task
     assert "lvl draft'>draft<" in task
     assert "lvl draft'>draft<" in read(tmp_path, "index.html")
     assert "lvl draft'>draft<" in read(tmp_path, "entries/draft1.html")
@@ -516,3 +520,101 @@ def test_the_ledger_marks_draft_attempts_and_the_gate_note_reads_the_suite_bar(t
     build.build(tmp_path / "out", root=root)
     assert "Every pinned baseline must clear 97.0% in both groups" in read(tmp_path, "index.html")
     assert "baseline-bplsd0</a> <span class='lvl draft'>draft</span>" in read(tmp_path, "attempts.html")
+
+
+def card(index, task):
+    return index[index.index(f"tasks/{task}.html"):].split("</dl>")[0]
+
+
+def test_cards_name_the_leader_by_method_and_share_one_row_when_the_regimes_agree(tmp_path):
+    root = tree(tmp_path)
+    build.build(tmp_path / "out", root=root)
+    index = read(tmp_path, "index.html")
+    ql, surf = card(index, QL), card(index, SURF)
+    assert "<dt>Leader, both regimes</dt><dd>BP+LSD-0 (baseline)</dd>" in ql and "Leader, general" not in ql
+    assert "<dt>Leader, both regimes</dt><dd>BeliefMatching (baseline)</dd>" in surf
+    assert "<dt>Best LFR on the board</dt><dd>-</dd>" in ql
+    assert "<dt>Code</dt><dd>72 physical qubits, 12 logical, distance 6</dd>" in ql
+    assert "Model (Z)" not in index and "mech." not in index
+    task = read(tmp_path, f"tasks/{QL}.html")
+    assert "Reigning record: <b>BP+LSD-0 (baseline)</b>" in task
+
+
+def test_a_draft_best_lfr_on_a_card_is_labelled_draft(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "draft1", {QL: task_result(QL, pooled(12))}, extra_env={"label": "draft"})
+    build.build(tmp_path / "out", root=root)
+    ql = card(read(tmp_path, "index.html"), QL)
+    assert "<dt>Best LFR on the board</dt><dd>0.60% <span class='lvl draft'>draft</span></dd>" in ql
+
+
+def test_cards_and_task_pages_show_the_freeze_runs_baselines_as_draft(tmp_path):
+    root = tree(tmp_path)
+    (root / "freeze").mkdir()
+    shutil.copy(ROOT / "freeze" / "main_run.json", root / "freeze" / "main_run.json")
+    build.build(tmp_path / "out", root=root)
+    index = read(tmp_path, "index.html")
+    chip = "<span class='lvl draft'>draft</span>"
+    assert f"<dt>Best baseline</dt><dd>BP+OSD-0, LFR 4.79% (main freeze run) {chip}</dd>" in card(index, QL)
+    assert f"<dt>Best baseline</dt><dd>BeliefMatching, LFR 0.46% (main freeze run) {chip}</dd>" in card(index, SURF)
+    assert f"<dt>Shots per basis</dt><dd>530 {chip}</dd>" in card(index, QL)
+    assert f"<dt>Time cap</dt><dd>9,000 s (2.5 h) {chip}</dd>" in card(index, QL)
+    task = read(tmp_path, f"tasks/{QL}.html")
+    assert "BP+OSD-0, LFR 4.79%" in task and "/actions/runs/50594975794'" in task
+    assert "Minimum detectable effect" in task
+
+
+def test_the_freeze_runs_figures_are_left_out_when_the_file_is_missing_or_malformed(tmp_path):
+    root = tree(tmp_path)
+    build.build(tmp_path / "out", root=root)
+    assert "Best baseline" not in read(tmp_path, "index.html")
+    (root / "freeze").mkdir()
+    (root / "freeze" / "main_run.json").write_text('{"best_baseline": {"%s": {"baseline": "bposd0"}}}' % QL)
+    build.build(tmp_path / "out", root=root)
+    assert "Best baseline" not in read(tmp_path, "index.html")
+    (root / "freeze" / "main_run.json").write_text("[1, 2]")
+    build.build(tmp_path / "out", root=root)
+    assert "Best baseline" not in read(tmp_path, "index.html")
+
+
+def test_a_frozen_suite_drops_the_draft_chip_on_budgets(tmp_path):
+    root = tree(tmp_path)
+    suite = json.loads((root / "suite" / "suite.json").read_text())
+    suite["frozen"] = True
+    (root / "suite" / "suite.json").write_text(json.dumps(suite))
+    build.build(tmp_path / "out", root=root)
+    ql = card(read(tmp_path, "index.html"), QL)
+    assert "<dt>Shots per basis</dt><dd>530</dd>" in ql and "<dt>Time cap</dt><dd>9,000 s (2.5 h)</dd>" in ql
+
+
+def _anchors(md):
+    """GitHub's heading anchors in a Markdown file."""
+    out = set()
+    for line in md.splitlines():
+        if line.startswith("#"):
+            text = line.lstrip("#").strip().lower()
+            out.add("".join(c for c in text if c.isalnum() or c in " -_").replace(" ", "-"))
+    return out
+
+
+def test_the_participate_block_links_each_step_to_submit_md(tmp_path):
+    root = tree(tmp_path)
+    build.build(tmp_path / "out", root=root)
+    index = read(tmp_path, "index.html")
+    block = index[index.index("<section class=participate>"):index.index("</section>")]
+    links = re.findall(r"SUBMIT\.md#([a-z0-9-]+)", block)
+    assert len(links) == 3 and set(links) <= _anchors((ROOT / "SUBMIT.md").read_text())
+    assert "faq.html" in block
+
+
+def test_the_faq_is_built_and_linked_from_every_page(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))})
+    build.build(tmp_path / "out", root=root)
+    faq = read(tmp_path, "faq.html")
+    assert faq.count("<div class=faq>") >= 6 and "What does DNF mean?" in faq
+    for page, rel in (("index.html", ""), ("rules.html", ""), (f"tasks/{SURF}.html", "../"), ("entries/e1.html", "../")):
+        assert f'<a href="{rel}faq.html">FAQ</a>' in read(tmp_path, page), page
+    locs = [u.text for u in ET.fromstring(read(tmp_path, "sitemap.xml")).iter(
+        "{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+    assert any(loc.endswith("/faq.html") for loc in locs)

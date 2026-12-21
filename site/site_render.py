@@ -1,7 +1,8 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: site/site_render.py
 #   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: decoder site constants, the submit link and an attempt-ledger link in the navigation; otherwise unchanged
+#   adapted: decoder site constants, the submit link, and attempt-ledger and FAQ links in the navigation;
+#     otherwise unchanged
 """Shared HTML helpers: site URLs, safe URL and JSON embedding, the page head and Markdown.
 
 Also the author formatting, and the hero and footer every page carries.
@@ -273,6 +274,7 @@ def page_hero(title, lead, rel=""):
         f'<a href="{rel}significant-records.html">Significant records</a>'
         f'<a href="{rel}attempts.html">Attempt ledger</a>'
         f'<a href="{rel}rules.html">Rules</a>'
+        f'<a href="{rel}faq.html">FAQ</a>'
         f'<a href="{rel}references.html">References</a>'
         f'<a href="{REPO_ROOT}">{GH_ICON}GitHub</a>'
         "</nav>"
@@ -292,6 +294,7 @@ def page_footer(rel=""):
         f'<a href="{REPO_ROOT}">{GH_ICON}GitHub</a>'
         f'<a href="{REPO}/SUBMIT.md">Submit</a>'
         f'<a href="{rel}rules.html">Rules</a>'
+        f'<a href="{rel}faq.html">FAQ</a>'
         f'<a href="{rel}leaderboard.json">leaderboard.json</a>'
         f'<a href="{rel}leaderboard.csv">leaderboard.csv</a>'
         f'<a href="{rel}references.html">References</a>'

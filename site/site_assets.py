@@ -1065,6 +1065,10 @@ dl.facts dt{{font-weight:700}}
 .taskgrid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}}
 .taskcard{{border:1px solid #e5e5e5;border-radius:10px;padding:14px}}
 .taskcard h3{{margin:0 0 6px;font-size:16px}}
+.participate{{border:1px solid #e5e5e5;border-radius:10px;padding:4px 18px 10px;margin:18px 0}}
+.participate h2{{margin-top:10px}}
+.steps{{margin:8px 0;padding-left:22px;line-height:1.6}}
+.steps li{{margin:4px 0}}
 .cells summary{{cursor:pointer;font-weight:700;margin:10px 0}}
 .chart{{max-width:640px}}
 .chart .ax{{stroke:#999;stroke-width:1}}

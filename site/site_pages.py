@@ -10,8 +10,9 @@ submission declares is labelled as declared or self-reported.
 import html
 import json
 
-from site_data import (CODE_TEXT, REGIMES, TRACKS, in_regime, is_draft, is_record, is_valid, known_answer_gate, leader,
-                       replaces_instance_specific, task_result, valid_rows)
+from site_data import (CODE_TEXT, REGIMES, TRACKS, draft_baseline, in_regime, is_draft, is_record, is_valid,
+                       known_answer_gate, leader, leader_name, replaces_instance_specific, task_budget, task_result,
+                       valid_rows)
 from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, page_footer, \
     page_hero, safe_url
 
@@ -145,7 +146,7 @@ def leader_line(board, task, regime, rel=""):
     lead, initial = leader(board, task, regime)
     if not lead:
         return "<p class=leader>No reigning record.</p>"
-    name = esc(lead["id"])
+    name = esc(leader_name(lead))
     e = board["entries"].get(lead["id"])
     if e:
         name = f"<a href='{entry_href(lead['id'], rel)}'>{name}</a>"
@@ -169,9 +170,82 @@ def regime_tables(board, task, rel=""):
     return "".join(P)
 
 
-def best_lfr(board, task, regime):
-    rows = valid_rows(board, task, regime)
-    return rows[0][1]["claimant"]["pooled"]["lfr"] if rows else None
+DRAFT_CHIP = "<span class='lvl draft'>draft</span>"
+
+
+def pct(x):
+    """A rate as a percentage with two decimals, or '-'."""
+    return "-" if x is None else f"{x:.2%}"
+
+
+def code_size(code):
+    """The code's size in words: physical qubits, logical qubits and distance."""
+    n, k, d = code.split("-")
+    return f"{esc(n)} physical qubits, {esc(k)} logical, distance {esc(d)}"
+
+
+def cap_text(cap):
+    hours = cap / 3600
+    return f"{cap:,.0f} s" + (f" ({hours:.3g} h)" if hours >= 1 else "")
+
+
+def draft_figures(board, name, card=True):
+    """Fact-list rows for the task's draft figures: the freeze run's best baseline, shots per basis and the cap."""
+    chip = f" {DRAFT_CHIP}" if board["status"] != "frozen" else ""
+    rows = []
+    base = draft_baseline(board, name)
+    if base:
+        method, lfr = base
+        run = (board.get("main_run") or {}).get("run")
+        where = "main freeze run" if card or not isinstance(run, int) else (
+            f"main freeze run, <a href='{REPO_ROOT}/actions/runs/{run}'>run {run}</a>")
+        rows.append(f"<dt>Best baseline</dt><dd>{esc(method)}, LFR {pct(lfr)} ({where}) {DRAFT_CHIP}</dd>")
+    shots, cap = task_budget(board, name)
+    rows.append(f"<dt>Shots per basis</dt><dd>{'pinned at freeze' if not shots else f'{shots:,}{chip}'}</dd>")
+    rows.append(f"<dt>Time cap</dt><dd>{'pinned at freeze' if not cap else f'{cap_text(cap)}{chip}'}"
+                + ("" if card else " (nominal; each official job calibrates 10&times; serial BP+LSD-0 on its own "
+                   "runner)") + "</dd>")
+    return rows
+
+
+def leader_rows(board, name):
+    """The card's leader and best-LFR rows: one pair when both regimes share the leader and the
+    instance-specific regime has no entries of its own, otherwise a pair per regime."""
+    leads = {r: leader(board, name, r)[0] or {} for r in REGIMES}
+
+    def best(regime):
+        rows = valid_rows(board, name, regime)
+        if not rows:
+            return "-"
+        e, r = rows[0]
+        return pct(r["claimant"]["pooled"]["lfr"]) + (f" {DRAFT_CHIP}" if is_draft(e, name) else "")
+
+    if leads["general"].get("id") == leads["instance_specific"].get("id") \
+            and not valid_rows(board, name, "instance_specific"):
+        return [f"<dt>Leader, both regimes</dt><dd>{esc(leader_name(leads['general']) or '-')}</dd>",
+                f"<dt>Best LFR on the board</dt><dd>{best('general')}</dd>"]
+    rows = []
+    for regime in REGIMES:
+        lab = regime_label(regime)
+        rows.append(f"<dt>Leader, {lab}</dt><dd>{esc(leader_name(leads[regime]) or '-')}</dd>"
+                    f"<dt>Best LFR, {lab}</dt><dd>{best(regime)}</dd>")
+    return rows
+
+
+def participate_block(status):
+    """Three steps for a newcomer, each linking to its part of SUBMIT.md."""
+    steps = [("Write a decoder.", "A <code>sinter.Decoder</code> in pure Python, with optional weights of at most "
+              "10 MB. It runs on one CPU with no network.", "1-write-the-decoder"),
+             ("Test it locally.", "Build the suite and the worker image, run the validity checks, then decode one "
+              "task against the reigning record.", "2-test-it-locally"),
+             ("Open a pull request.", "Add one directory, <code>submissions/&lt;id&gt;/</code>, and nothing else. "
+              "When the checks pass, a maintainer starts the official run.", "3-open-a-pull-request")]
+    items = "".join(f"<li><b>{t}</b> {d} <a href='{REPO}/SUBMIT.md#{a}'>How</a></li>" for t, d, a in steps)
+    note = ("" if status == "frozen" else "<p class=note>The suite is not frozen yet, so every result is labelled "
+            f"draft. <a href='{REPO}/SUBMIT.md'>SUBMIT.md</a> says when submissions open.</p>")
+    return (f"<section class=participate><h2>Participate</h2><ol class=steps>{items}</ol>{note}"
+            f"<p class=note>Questions: <a href='faq.html'>FAQ</a> &middot; <a href='rules.html'>rules</a>.</p>"
+            "</section>")
 
 
 def home_page(board):
@@ -181,17 +255,14 @@ def home_page(board):
                "memory experiments, and ranked by block logical failure rate, pooled over both memory bases.",
                status, "")
     P.append("<main class=wrap>")
+    P.append(participate_block(status))
     for track, desc in TRACKS.items():
         P.append(f"<h2>{esc(track)}</h2><p>{esc(desc)}</p><div class=taskgrid>")
         for name, t in board["tasks"].items():
             if t["track"] != track:
                 continue
-            per_regime, n_valid, n_sig = [], {}, {}
+            n_valid, n_sig = {}, {}
             for regime in REGIMES:
-                lab = regime_label(regime)
-                lead = esc((leader(board, name, regime)[0] or {}).get("id", "-"))
-                per_regime.append(f"<dt>Leader, {lab}</dt><dd>{lead}</dd>"
-                                  f"<dt>Best LFR, {lab}</dt><dd>{rate(best_lfr(board, name, regime))}</dd>")
                 es = [e for e in board["entries"].values() if in_regime(e, name, regime)]
                 n_valid[regime] = {e["submission_id"] for e in es if is_valid(e, name)}
                 n_sig[regime] = {e["submission_id"] for e in es if is_record(e, name)}
@@ -201,16 +272,14 @@ def home_page(board):
                 # instance_specific record is listed under both regimes.
                 return f"{len(set().union(*n.values()))} ({', '.join(f'{len(n[r])} {regime_label(r)}' for r in REGIMES)})"
 
-            b = t["bases"].get("Z", {})
-            model = (f"{b['detectors']} det., {b['mechanisms']:,} mech." if isinstance(b.get("mechanisms"), int) else "-")
             P.append("<div class=taskcard>"
                      f"<h3><a href='{task_href(name)}'>{code_name(t['code'])} at p = {esc(t['p'])}</a></h3>"
                      f"<p>{esc(CODE_TEXT.get(t['code'], ''))} {esc(t['code'].split('-')[2])} rounds, X and Z "
                      "memory.</p>"
                      "<dl class=facts>"
                      f"<dt>Role</dt><dd>{'reference' if t['role'] == 'reference' else 'ranked'}</dd>"
-                     f"<dt>Model (Z)</dt><dd>{model}</dd>"
-                     + "".join(per_regime) +
+                     f"<dt>Code</dt><dd>{code_size(t['code'])}</dd>"
+                     + "".join(draft_figures(board, name)) + "".join(leader_rows(board, name)) +
                      f"<dt>Valid entries</dt><dd>{split(n_valid)}</dd>"
                      f"<dt>Significant records</dt><dd>{split(n_sig)}</dd>"
                      "</dl></div>")
@@ -276,13 +345,9 @@ def task_page(board, name):
         P.append(f"<dt>{basis} memory</dt><dd><code>{esc(b['id'])}</code>"
                  + (f": {b['detectors']} detectors, {b['observables']} observables, {b['mechanisms']:,} mechanisms"
                     if "mechanisms" in b else "") + "</dd>")
-    shots, cap = board["suite"].get("shots_per_basis"), board["suite"].get("cap_seconds")
-    shots = shots.get(name) if isinstance(shots, dict) else shots
-    cap = cap.get(name) if isinstance(cap, dict) else cap
-    draft_note = " (provisional, draft)" if board["status"] != "frozen" else ""
-    P.append(f"<dt>Shots per basis</dt><dd>{'pinned at freeze' if not shots else f'{shots:,}{draft_note}'}</dd>"
-             f"<dt>Time cap</dt><dd>{'pinned at freeze' if not cap else f'{cap:,.0f} s{draft_note}'} "
-             "(nominal; each official job calibrates 10&times; serial BP+LSD-0 on its own runner)</dd>"
+    P.append("".join(draft_figures(board, name, card=False))
+             + f"<dt>Minimum detectable effect</dt><dd>published at freeze (<a href='{REPO}/RULES.md#shot-budgets'>"
+             "RULES.md</a>)</dd>"
              f"<dt>Source</dt><dd><a href='{REPO}/suite/suite.json'>suite/suite.json</a>, "
              f"<a href='{REPO}/suite/tasks/MANIFEST.json'>MANIFEST.json</a></dd></dl>")
     P.append("<h2>Board</h2><p class=note>Each entry is scored on its own fresh shots, so the order within a table "
@@ -535,6 +600,84 @@ def attempts_page(board):
         P.append(board_table([("Entry", "Entry", ""), ("Task version", "Task version", ""), ("Authors", "Authors", ""),
                               ("Claimed", "Claimed", ""), ("Regime", "Regime", ""),
                               ("Significant records", "Significant records", ""), ("Run", "Run", "")], rows))
+    P.append(_close())
+    return "\n".join(P)
+
+
+FAQ = [
+    ("What is a decoder, and what is the logical failure rate?",
+     "An error-correcting code spreads a few logical qubits over many physical ones and measures parity checks "
+     "on them, round after round. The checks whose outcome changes are the detection events. A decoder reads the "
+     "detection events of one shot and predicts, for each logical observable, whether it was flipped. A shot fails "
+     "when any of those predictions is wrong. The block logical failure rate (LFR) is the fraction of shots that "
+     "fail, pooled over the X and Z memory bases. It is the only ranked number. Here a decoder is a "
+     f"<code>sinter.Decoder</code> in pure Python (<a href='{REPO}/SUBMIT.md'>SUBMIT.md</a>)."),
+    ("Which codes and noise levels are used, and why?",
+     "Every task is a memory experiment from the QEC Challenge board "
+     "(<a href='https://github.com/unitaryfoundation/qldpc-challenge'>qldpc-challenge</a>), read at a pinned "
+     "commit, with as many rounds as the code distance. The qLDPC track, the flagship, has three codes with "
+     "different constructions: a [[72,12,6]] bivariate bicycle code, a [[56,6,7]] two-block group-algebra code and a "
+     "[[48,4,7]] generalized bicycle code with a one-flag syndrome circuit. The [[49,1,7]] rotated surface code is a "
+     "ranked reference: correlated matching is close to optimal there, so records are expected to be rare. The "
+     "noise is the board's uniform circuit-level recipe, rescaled to each task's physical error rate. Larger codes, "
+     "such as [[144,12,12]], are candidates for v0.2."),
+    ("What is the difference between general and instance-specific?",
+     "A <code>general</code> decoder works from the detector error model alone. An <code>instance_specific</code> "
+     "decoder was tuned or trained on these tasks. Each submission declares one, and the two are ranked "
+     "separately. v0.1 checks the declaration with a code review and a smoke check on an unseen model. A "
+     "<code>general</code> record also replaces the instance-specific leader if it beats that leader under the "
+     "same rule; an instance-specific record never replaces the general leader."),
+    ("Why does a record need a significance test?",
+     "Each entry is scored on its own fresh shots, and the LFR of a few hundred or a few thousand shots varies by "
+     "chance. A lower point estimate is therefore not enough to replace the reigning record. A significant record "
+     "must beat the reigning record in a paired test on the same shots (seed A), with the family-wise error held at "
+     "0.01 over the four ranked tasks, cut the LFR by at least 5%, and then replicate on a second set of fresh "
+     f"shots (seed B). <a href='rules.html'>Rules</a> gives the details."),
+    ("What does the minimum detectable effect mean?",
+     "It is the smallest true reduction in LFR that becomes a significant record with 80% probability under the "
+     "full rule. It depends on the shot budget, which the time cap limits, and on how differently two decoders "
+     "fail. It is for information and never changes a verdict. Where the cap cannot fit the full budget, the "
+     "board states the reduction the frozen budget can detect; the values are published at freeze."),
+    ("What does DNF mean?",
+     "Did not finish: the decoder did not decode every shot within the task's time cap. No partial run is ever "
+     "scored. The cap is 10&times; the wall-clock of serial BP+LSD-0 on the task's shot budget, calibrated in the "
+     "same job on the same CPU, so a slow runner does not count against you. A DNF becomes final only after one "
+     "rerun on the same inputs on a fresh runner."),
+    ("What can my decoder use?",
+     "Pure Python, the packages in the pinned image (among them <code>stim</code>, <code>sinter</code>, "
+     "<code>pymatching</code>, <code>ldpc</code>, <code>numpy</code>, <code>scipy</code>, <code>numba</code> and "
+     "<code>relay-bp</code>), and optional weights of at most 10 MB as <code>.npz</code> or "
+     "<code>.safetensors</code>. It runs on one CPU, with no network and a read-only file system. Custom images, "
+     "native builds and GPUs are out of scope for v0.1. It must give the same predictions for the same shots, "
+     "whatever their order."),
+    ("What happens after I open a pull request?",
+     "The checks run without secrets: the trust-boundary checks, and a preflight that runs your decoder for a few "
+     "shots on every task you list. When they pass, a maintainer starts the official run on your pull request's "
+     "commit. Its result arrives as a separate pull request that adds your entry to the board. Do not push to "
+     "your pull request after the official run starts: the result is bound to the evaluated commit."),
+    ("How many attempts do I get?",
+     "Each author has at most three official significant-record attempts per task and task version, shared "
+     "across both regimes, failed attempts included. Every attempt and its outcome is in the public "
+     "<a href='attempts.html'>attempt ledger</a>. An entry that claims no record is listed without using an "
+     "attempt."),
+    ("Can an AI agent help?",
+     "Yes. Name the model in <code>provenance.agent_model</code> and the tool in "
+     "<code>provenance.agent_harness</code>, never as an author; the authors are the people responsible. "
+     f"<a href='{REPO}/AGENTS.md'>AGENTS.md</a> is the guide for an agent working on your behalf."),
+    ("Are the results final?",
+     "Not yet. Until the v0.1 suite is frozen, shot budgets, caps, the baselines' iteration count and the "
+     "significance bar can still change, every result is labelled draft, and a draft record never replaces a "
+     "reigning record."),
+]
+
+
+def faq_page(board):
+    P = _shell("FAQ", "faq.html", "Common questions about the decoders, the tasks and how entries are judged. "
+               f"<a href='{REPO}/RULES.md'>RULES.md</a> is binding where they differ.", board["status"], "",
+               description="How the Decoder Challenge evaluates, ranks and records quantum error-correction decoders.")
+    P.append("<main class=wrap>")
+    for q, a in FAQ:
+        P.append(f"<div class=faq><h3>{esc(q)}</h3><p>{a}</p></div>")
     P.append(_close())
     return "\n".join(P)
 
