@@ -1,7 +1,8 @@
 name: tests
 
 # Unit tests, then a draft evaluator run in the hardened container on the
-# pinned runner: the validity checks and one task at a few hundred shots.
+# pinned runner: the validity checks and one task at a few hundred shots, then
+# one task at a few shots under the cap calibrated in the container.
 # Read-only token, no secrets, fixed public seeds.
 on:
   pull_request:
@@ -48,6 +49,20 @@ jobs:
             --shots 200 --cap-seconds 1800 --draft-seed 1 --out smoke
           echo '{"submission_id": "baseline-bposd0", "tasks": ["qldpc-memory.48-4-7"], "claims": ["qldpc-memory.48-4-7"]}' > smoke/claim.json
           python evaluator/evaluate.py adjudicate --claim smoke/claim.json --results smoke --stage A --out smoke
+      - name: evaluator smoke run with the calibrated cap (draft)
+        run: |
+          # No --cap-seconds: the job calibrates the cap the way an official job does, by running serial
+          # BP+LSD-0 in the worker container and reading the per-basis timings its harness reports.
+          python evaluator/evaluate.py task --submission baselines --submission-id baseline-bposd0 \
+            --decoder baselines:bposd --regime general --task qldpc-memory.48-4-7 --stage A \
+            --shots 20 --draft-seed 2 --claimant-only --out smoke-calibrated
+          python -c 'import json, sys
+          c = json.load(open(sys.argv[1]))["decoders"]["claimant"]
+          cal = c["cap_calibration"]
+          print(json.dumps(cal, indent=1))
+          assert not c["dnf"], c["error"]
+          assert cal["decode_seconds"] > 0 and cal["shots_per_basis"] == 20 and c["cap_seconds"] > 0' \
+            smoke-calibrated/qldpc-memory.48-4-7.A/result.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -55,3 +70,4 @@ jobs:
           path: |
             smoke/*.json
             smoke/*/result.json
+            smoke-calibrated/*/result.json

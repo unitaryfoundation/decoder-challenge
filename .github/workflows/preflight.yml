@@ -79,7 +79,10 @@ jobs:
           .venv/bin/python evaluator/evaluate.py checks --submission "$sub" --decoder "$dec" --regime "$reg" \
             --tracks "${tracks[@]}" --out ../preflight
           # A few shots on each task, so a decoder that breaks on one code fails here, not in an official run.
-          # The claimant alone: the reigning record is not needed to see it run.
+          # The claimant alone: the reigning record is not needed to see it run. A crash or a broken output
+          # fails preflight. A timeout only warns: the fixed 900 s here is not the official cap, which is
+          # calibrated per runner for the full budget (about 9,000 s), so a long compile step that is legal
+          # in an official run would otherwise fail here.
           failed=0
           for task in "${tasks[@]}"; do
             echo "::group::$task"
@@ -88,6 +91,11 @@ jobs:
               --claimant-only --out ../preflight || { failed=1; echo "::endgroup::"; continue; }
             .venv/bin/python -c 'import json, sys
           c = json.load(open(sys.argv[1]))["decoders"]["claimant"]
+          if c["dnf"] and c.get("timed_out"):
+              print("::warning::" + sys.argv[2] + ": no result within the preflight cap of 900 s for 50 shots per basis. "
+                    "This is not a failure: an official run caps compile and decode for the full budget at 10x serial "
+                    "BP+LSD-0 on its runner. Check the decoder fits that cap.")
+              sys.exit(0)
           sys.exit(sys.argv[2] + ": the decoder did not finish: " + str(c["error"]) if c["dnf"] else 0)' \
               "../preflight/$task.A/result.json" "$task" || failed=1
             echo "::endgroup::"

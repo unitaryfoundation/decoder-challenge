@@ -45,26 +45,60 @@ def dets(shots):
     return {t: np.zeros((shots, 1), np.uint8) for t in TIDS}
 
 
-def test_calibration_uses_a_tenth_of_the_budget_and_at_least_100_shots():
-    assert evaluate.calibration_shots(660) == 100
-    assert evaluate.calibration_shots(8_300) == 830
-    assert evaluate.calibration_shots(1_001) == 101
+def test_calibration_uses_a_tenth_of_the_budget_and_at_least_300_shots():
+    assert evaluate.CALIBRATION_MIN_SHOTS == 300
+    assert evaluate.calibration_shots(660) == 300
+    assert evaluate.calibration_shots(9_400) == 940
+    assert evaluate.calibration_shots(3_001) == 301
+    assert evaluate.calibration_shots(200) == 200
     assert evaluate.calibration_shots(40) == 40
 
 
 def test_the_cap_is_ten_times_the_predicted_serial_wall_clock():
     run = FakeRunner(per_shot=0.5, compile_s=2.0, fixed=1.0)
-    cap, cal = evaluate.calibrate_cap(run, TIDS, dets(1_000), 1_000, nominal=20_000)
-    # fixed 1 + compile 2 x 2 + decode 0.5 s x 1,000 shots x 2 bases
-    assert cal["predicted_serial_seconds"] == pytest.approx(1 + 4 + 1_000)
-    assert cap == pytest.approx(10 * 1_005)
-    assert run.calls == [{"decoder": "baselines:bplsd", "shots": {"x": 100, "z": 100}, "cap": 30_000}]
-    assert cal["shots_per_basis"] == 100 and cal["clamped"] is False
+    cap, cal = evaluate.calibrate_cap(run, TIDS, dets(5_000), 5_000, nominal=100_000)
+    # fixed 1 + compile 2 x 2 + decode 0.5 s x 5,000 shots x 2 bases
+    assert cal["predicted_serial_seconds"] == pytest.approx(1 + 4 + 5_000)
+    assert cap == pytest.approx(10 * 5_005)
+    # The calibration decode's own timeout is the serial time at the ceiling, not the ceiling.
+    assert run.calls == [{"decoder": "baselines:bplsd", "shots": {"x": 500, "z": 500}, "cap": 15_000}]
+    assert cal["shots_per_basis"] == 500 and cal["clamped"] is False
+
+
+def test_the_calibration_decode_times_out_near_the_nominal_serial_time():
+    # 9,000 s nominal cap: the serial time it stands for is 900 s, and the calibration may take 1.5x that.
+    assert evaluate.calibration_timeout(9_000) == pytest.approx(1_350)
+    run = FakeRunner()
+    evaluate.calibrate_cap(run, TIDS, dets(530), 530, nominal=9_000)
+    assert run.calls[0]["cap"] == pytest.approx(1_350) and run.calls[0]["shots"] == {"x": 300, "z": 300}
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0, float("nan"), float("inf")])
+def test_a_baseline_reporting_no_decode_time_is_an_evaluator_error(bad):
+    class Broken(FakeRunner):
+        def run(self, *a, **k):
+            r = super().run(*a, **k)
+            r["self_reported"]["z_decode_seconds"] = bad
+            return r
+
+    with pytest.raises(SystemExit, match="every decode time must be positive"):
+        evaluate.calibrate_cap(Broken(), TIDS, dets(1_000), 1_000, nominal=9_000)
+
+
+def test_a_negative_compile_time_is_an_evaluator_error():
+    class Broken(FakeRunner):
+        def run(self, *a, **k):
+            r = super().run(*a, **k)
+            r["self_reported"]["x_compile_seconds"] = -5.0
+            return r
+
+    with pytest.raises(SystemExit, match="cap calibration failed"):
+        evaluate.calibrate_cap(Broken(), TIDS, dets(1_000), 1_000, nominal=9_000)
 
 
 def test_a_slower_runner_gets_a_proportionally_longer_cap():
-    fast, _ = evaluate.calibrate_cap(FakeRunner(slowdown=1.0), TIDS, dets(1_000), 1_000, nominal=20_000)
-    slow, _ = evaluate.calibrate_cap(FakeRunner(slowdown=1.8), TIDS, dets(1_000), 1_000, nominal=20_000)
+    fast, _ = evaluate.calibrate_cap(FakeRunner(slowdown=1.0), TIDS, dets(1_000), 1_000, nominal=100_000)
+    slow, _ = evaluate.calibrate_cap(FakeRunner(slowdown=1.8), TIDS, dets(1_000), 1_000, nominal=100_000)
     assert slow / fast == pytest.approx(1.8)
 
 
@@ -72,7 +106,7 @@ def test_an_entry_at_9x_bplsd_finishes_on_every_runner():
     """The issue's criterion: under 10x serial BP+LSD-0 on one runner is under the cap on any other."""
     for slowdown in (0.8, 1.0, 1.4, 1.8):
         run = FakeRunner(slowdown=slowdown)
-        cap, cal = evaluate.calibrate_cap(run, TIDS, dets(1_000), 1_000, nominal=20_000)
+        cap, cal = evaluate.calibrate_cap(run, TIDS, dets(1_000), 1_000, nominal=100_000)
         entry_wall = 9 * cal["predicted_serial_seconds"]
         assert entry_wall < cap
 
@@ -108,7 +142,7 @@ def test_cmd_task_calibrates_unless_a_cap_is_given(tmp_path, monkeypatch):
     # Without --claimant-only (development): the calibration, then the claimant and the reigning record
     # (here also BP+LSD-0) in one job, under one cap. Official runs split them (see the test below).
     assert [c["decoder"] for c in runs[-1].calls] == ["baselines:bplsd", "d:x", "baselines:bplsd"]
-    assert runs[-1].calls[0]["shots"] == {"x": 100, "z": 100}
+    assert runs[-1].calls[0]["shots"] == {"x": 200, "z": 200}
     assert runs[-1].calls[1]["cap"] == runs[-1].calls[2]["cap"] == rec_cap(tmp_path)
     cal = rec["decoders"]["claimant"]["cap_calibration"]
     assert "cap_calibration" not in rec and rec["decoders"]["leader"]["cap_calibration"] == cal
@@ -192,3 +226,20 @@ def test_a_task_without_a_budget_names_the_task(tmp_path, monkeypatch):
     argv = [a if a != TASK else "surface-memory.25-1-5" for a in base if a not in ("--shots", "200")]
     with pytest.raises(SystemExit, match="surface-memory.25-1-5 has no budget in suite/suite.json"):
         evaluate.main(argv + ["--stage", "A", "--out", str(tmp_path)])
+
+
+@pytest.mark.parametrize("status, timed_out", [("timeout", True), ("exited", False)])
+def test_a_dnf_records_whether_the_decoder_timed_out(tmp_path, monkeypatch, status, timed_out):
+    # Preflight warns on a timeout under its short fixed cap, and fails on any other DNF.
+    runs = []
+    base = _task_env(monkeypatch, runs)
+
+    def dnf(self, submission, decoder, models, dets, cap_s):
+        return {"status": status, "preds": None, "error": "no result" if timed_out else "exit 1: boom",
+                "wall_seconds": cap_s, "peak_memory_bytes": 1, "self_reported": None}
+
+    monkeypatch.setattr(FakeRunner, "run", dnf)
+    evaluate.main(base + ["--stage", "A", "--draft-seed", "1", "--claimant-only", "--cap-seconds", "900",
+                          "--out", str(tmp_path)])
+    cl = json.loads((tmp_path / f"{TASK}.A" / "result.json").read_text())["decoders"]["claimant"]
+    assert cl["dnf"] and cl["timed_out"] is timed_out
