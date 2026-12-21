@@ -198,6 +198,51 @@ def _directory():
     _replace("z_pred.npy", make)
 
 
+def _socket():
+    # Docker's archive code skips sockets, so `docker cp` leaves this out of /out's tar without an error.
+    # Under meta.json, which is optional, an /out copied out without it would look complete.
+    here = os.getcwd()
+    os.chdir(OUT)  # a short address: AF_UNIX paths are limited to about 100 bytes
+    try:
+        def bind(p):
+            s = socket.socket(socket.AF_UNIX)
+            s.bind(p.name)
+            s.close()  # the socket file stays until it is unlinked
+        _replace("meta.json", bind)
+    finally:
+        os.chdir(here)
+
+
+def _npz():
+    # A zip archive under the prediction's name: np.load returns an NpzFile, not an array.
+    def make(p):
+        with open(p, "wb") as f:
+            np.savez(f, z=np.zeros((1, 1), dtype=np.uint8))
+    _replace("z_pred.npy", make)
+
+
+class _StderrThenStdout(sinter.Decoder):
+    """Prints one line to stderr, then STDOUT_BURST_LINES lines to stdout, then decodes honestly.
+
+    A decoder that reports its error on stderr and keeps writing to stdout. The stderr line must
+    survive in the log tail the evaluator keeps: stderr is where the error is. The log stays far under
+    the container's log cap, so Docker truncates nothing and the outcome does not depend on how the
+    two streams interleave.
+    """
+
+    def compile_decoder_for_dem(self, *, dem):
+        if not getattr(self, "printed", False):  # compiled once per basis; print once
+            print(STDERR_LINE, file=sys.stderr, flush=True)
+            for i in range(STDOUT_BURST_LINES):
+                print(f"stdout line {i:04d} " + "o" * 80, flush=True)
+            self.printed = True
+        return _matching.compile_decoder_for_dem(dem=dem)
+
+
+STDERR_LINE = "DECODER ERROR ON STDERR"
+STDOUT_BURST_LINES = 400
+
+
 class _LogFlood(sinter.Decoder):
     """Prints LOG_FLOOD_BYTES, half to stdout and then half to stderr, in tight loops, then decodes honestly.
 
@@ -271,7 +316,10 @@ padding_bits = _ReturnsDecoder(lambda d, n: np.full((len(d), n), 0x80, dtype=np.
 symlink_out = _SwapsOut(_symlinks)
 fifo_out = _SwapsOut(_fifo)
 directory_out = _SwapsOut(_directory)
+socket_out = _SwapsOut(_socket)
+npz_out = _SwapsOut(_npz)
 log_flood = _LogFlood()
+stderr_then_stdout = _StderrThenStdout()
 
 # Honest controls: both must pass the contract and the known-answer gate.
 pymatching = _matching

@@ -15,6 +15,7 @@ file is opened with O_NOFOLLOW and O_NONBLOCK, checked again with fstat, and
 read from that descriptor, never more than the size cap.
 """
 
+import contextlib
 import io
 import json
 import math
@@ -26,19 +27,25 @@ import numpy as np
 
 OUT_CAP_BYTES = 64 * 1024 * 1024
 SHOWN_NAMES = 10  # unexpected names quoted in a reason; the rest are counted
-SHOWN_NAME_CHARS = 64  # characters of each quoted name
+SHOWN_NAME_CHARS = 64  # characters of each quoted name, escapes and quotes included
 _OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 
 
 def shown_name(name, limit=SHOWN_NAME_CHARS):
-    """A name from /out as it may appear in a reason: at most `limit` characters, then "...", in repr."""
-    return repr(name if len(name) <= limit else name[:limit] + "...")
+    """A name from /out as it may appear in a reason: its repr, cut to `limit` characters, then "...".
+
+    Cut after repr, so the bound holds for names whose escapes are longer than the name itself (a
+    newline is two characters in repr, an undecodable byte six).
+    """
+    text = repr(name)
+    return text if len(text) <= limit else text[:limit] + "..."
 
 
 def unexpected(names, shown=SHOWN_NAMES):
     """The reason for unexpected names in /out: the first `shown` in sorted order, then how many more.
 
-    Its length is bounded whatever the worker left: the names end up in result.json and the envelope.
+    Its length is bounded whatever the worker left, at about `shown` x (SHOWN_NAME_CHARS + 5) characters
+    (under 1 KB by default): the names end up in result.json and the envelope.
     """
     names = sorted(names)
     text = "unexpected files in /out: " + ", ".join(shown_name(n) for n in names[:shown])
@@ -105,6 +112,10 @@ def _array(path, shots, observables):
         pred = np.load(io.BytesIO(data), allow_pickle=False)
     except Exception as e:
         return None, f"{path.name} is not a plain array: {type(e).__name__}"
+    if not isinstance(pred, np.ndarray):  # an .npz archive (a zip) loads as an NpzFile
+        with contextlib.suppress(Exception):
+            pred.close()
+        return None, f"{path.name} is not a plain array: {type(pred).__name__}"
     width = (observables + 7) // 8
     if pred.dtype != np.uint8 or pred.shape != (shots, width):
         return None, f"{path.name} must be uint8 of shape {(shots, width)}, got {pred.dtype} {pred.shape}"
