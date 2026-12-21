@@ -243,6 +243,8 @@ def test_leader_is_dnf_on_seed_b_replaces_nothing(tmp_path):
     v = adjudicate(tmp_path, "final", regime="general")["verdicts"][TASK]
     assert v["significant_record"] and not v["replaces_instance_specific"]
     assert "DNF" in v["against_instance_specific"]["reason"]
+    # Only the reigning record's DNF owes the claim a fresh seed pair.
+    assert "rerun_fresh_seed_pair" not in v["against_instance_specific"]
 
 
 def test_seed_b_without_a_leader_is_refused_not_a_crash(tmp_path):
@@ -403,3 +405,106 @@ def test_leader_decodes_of_the_recorded_entries_are_kept(tmp_path):
     r = evaluate.load_results(tmp_path, "A")[TASK]
     assert "dropped" not in r
     assert r["paired"] == {"wins": 100, "losses": 0} and r["paired_is"] == {"wins": 300, "losses": 0}
+
+
+# ---------------------------------------------------------------- a DNF reigning record (RULES.md)
+
+
+def leader_rerun(tmp, stage, fails_or_none, **extra):
+    """The reigning record's rerun on the same inputs, in a job of its own (evaluate.py --leader-rerun)."""
+    return masked(tmp, TASK, stage, {"leader": fails_or_none}, dirsuffix="-leader-rerun", leader_only=True,
+                  leader_rerun_of_dnf=True, **extra)
+
+
+def test_a_leader_dnf_once_that_then_finishes_is_judged_on_its_rerun(tmp_path):
+    for stage in ("A", "B"):
+        masked(tmp_path, TASK, stage, {"claimant": CL})
+    masked(tmp_path, TASK, "A", {"leader": None}, dirsuffix="-leader", leader_only=True)
+    leader_rerun(tmp_path, "A", LD)
+    masked(tmp_path, TASK, "B", {"leader": LD}, dirsuffix="-leader", leader_only=True)
+    r = evaluate.load_results(tmp_path, "A")[TASK]
+    assert not r["decoders"]["leader"]["dnf"] and r["leader_rerun_of_dnf"]
+    assert r["paired"] == {"wins": 100, "losses": 0}  # recomputed from the rerun's masks
+    assert r["protocol_reruns"] == [{"kind": "dnf_confirmation", "stage": "A", "role": "leader",
+                                     "first_try": {"id": "baseline", "dnf": True}, "finished": True}]
+    assert adjudicate(tmp_path, "A")["seed_b_tasks"] == [TASK]
+    env = adjudicate(tmp_path, "final")
+    assert env["verdicts"][TASK]["significant_record"]
+    assert "rerun_fresh_seed_pair" not in env["verdicts"][TASK] and env["fresh_seed_pair_tasks"] == []
+    assert env["protocol_reruns"] == [dict(r["protocol_reruns"][0], task=TASK)]
+
+
+def test_a_leader_always_dnf_on_seed_a_owes_the_claim_a_fresh_seed_pair(tmp_path):
+    masked(tmp_path, TASK, "A", {"claimant": CL})
+    masked(tmp_path, TASK, "A", {"leader": None}, dirsuffix="-leader", leader_only=True)
+    leader_rerun(tmp_path, "A", None)
+    a = adjudicate(tmp_path, "A")
+    assert a["stage_a"][TASK]["leader_dnf"] and a["seed_b_tasks"] == []
+    env = adjudicate(tmp_path, "final")
+    v = env["verdicts"][TASK]
+    assert not v["significant_record"] and v["rerun_fresh_seed_pair"] and "seed A" in v["reason"]
+    assert env["fresh_seed_pair_tasks"] == [TASK]
+    assert [(x["kind"], x.get("role"), x.get("finished")) for x in env["protocol_reruns"]] == [
+        ("dnf_confirmation", "leader", False), ("fresh_seed_pair", None, None)]
+
+
+def test_a_leader_always_dnf_on_seed_b_owes_the_claim_a_fresh_seed_pair(tmp_path):
+    masked(tmp_path, TASK, "A", {"claimant": CL, "leader": LD})
+    masked(tmp_path, TASK, "B", {"claimant": CL})
+    masked(tmp_path, TASK, "B", {"leader": None}, dirsuffix="-leader", leader_only=True)
+    leader_rerun(tmp_path, "B", None)
+    env = adjudicate(tmp_path, "final")
+    v = env["verdicts"][TASK]
+    assert not v["significant_record"] and v["rerun_fresh_seed_pair"] and "seed B" in v["reason"]
+    assert env["fresh_seed_pair_tasks"] == [TASK]
+    assert env["protocol_reruns"][0]["stage"] == "B" and not env["protocol_reruns"][0]["finished"]
+
+
+def test_a_leader_decoded_in_the_claimants_job_is_confirmed_the_same_way(tmp_path):
+    masked(tmp_path, TASK, "A", {"claimant": CL, "leader": None})
+    leader_rerun(tmp_path, "A", LD)
+    r = evaluate.load_results(tmp_path, "A")[TASK]
+    assert r["paired"] == {"wins": 100, "losses": 0} and r["protocol_reruns"][0]["role"] == "leader"
+
+
+def test_a_leader_rerun_of_a_leader_that_finished_is_refused(tmp_path):
+    masked(tmp_path, TASK, "A", {"claimant": CL})
+    masked(tmp_path, TASK, "A", {"leader": LD}, dirsuffix="-leader", leader_only=True)
+    leader_rerun(tmp_path, "A", STRONG_IS)
+    with pytest.raises(ValueError, match="not DNF"):
+        evaluate.load_results(tmp_path, "A")
+
+
+def test_a_leader_rerun_of_another_entry_is_dropped(tmp_path):
+    masked(tmp_path, TASK, "A", {"claimant": CL})
+    masked(tmp_path, TASK, "A", {"leader": None}, dirsuffix="-leader", leader_only=True)
+    leader_rerun(tmp_path, "A", LD, leader="newer")
+    r = evaluate.load_results(tmp_path, "A")[TASK]
+    assert r["decoders"]["leader"]["dnf"] and r["dropped"][0]["decoded"] == "newer"
+    assert "protocol_reruns" not in r
+
+
+def test_no_fresh_seed_pair_when_the_claimant_is_dnf_too(tmp_path):
+    masked(tmp_path, TASK, "A", {"claimant": None, "leader": None})
+    masked(tmp_path, TASK, "A", {"claimant": None}, dirsuffix="-rerun")
+    leader_rerun(tmp_path, "A", None)
+    env = adjudicate(tmp_path, "final")
+    assert "rerun_fresh_seed_pair" not in env["verdicts"][TASK] and env["fresh_seed_pair_tasks"] == []
+    assert [x["role"] for x in env["protocol_reruns"]] == ["claimant", "leader"]
+
+
+def test_a_fresh_pair_rerun_carries_the_attempts_other_verdicts(tmp_path):
+    other = "qldpc-memory.56-6-7"
+    for stage in ("A", "B"):
+        masked(tmp_path, TASK, stage, {"claimant": CL, "leader": LD})
+    claim = tmp_path / "claim.json"
+    claim.write_text(json.dumps({"submission_id": "t", "tasks": [TASK, other], "claims": [TASK],
+                                 "protocol_rerun": {"run_url": "https://example.org/1", "tasks": [TASK],
+                                                    "verdicts": {other: {"significant_record": True}}}}))
+    (tmp_path / "checks.json").write_text(json.dumps({"passed": True}))
+    evaluate.main(["adjudicate", "--claim", str(claim), "--results", str(tmp_path), "--stage", "final",
+                   "--checks", str(tmp_path / "checks.json"), "--out", str(tmp_path)])
+    env = json.loads((tmp_path / "envelope.json").read_text())
+    assert env["verdicts"][TASK]["significant_record"]
+    assert env["verdicts"][other] == {"carried_from": "https://example.org/1", "significant_record": True}
+    assert env["stage_a"][other]["p"] == 1.0  # not claimed again in this run

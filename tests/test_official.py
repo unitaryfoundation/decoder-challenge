@@ -254,3 +254,113 @@ def test_prepare_refuses_empty_or_repeated_task_ids(tmp_path, board, task_ids, n
     with pytest.raises(SystemExit, match=needle):
         official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--commit", SHA,
                        "--out", str(tmp_path / "p.json")])
+
+
+# ---------------------------------------------------------------- a DNF reigning record (RULES.md)
+
+T1, T2 = "qldpc-memory.72-12-6", "qldpc-memory.56-6-7"
+
+
+def _decoders(res, task, stage, suffix="", **dnf):
+    d = res / f"{task}.{stage}{suffix}"
+    d.mkdir(parents=True)
+    (d / "result.json").write_text(json.dumps({"task": task, "decoders": {r: {"dnf": v} for r, v in dnf.items()}}))
+
+
+def _dnf(res, stage, capsys, plan=None):
+    official.main(["dnf", "--results", str(res), "--stage", stage] + (["--plan", plan] if plan else []))
+    return json.loads(capsys.readouterr().out)["include"]
+
+
+def test_dnf_lists_a_dnf_leader_of_a_claimed_task_for_its_rerun(tmp_path, capsys):
+    res = tmp_path / "results"
+    _decoders(res, T1, "A", claimant=False)
+    _decoders(res, T1, "A", "-leader", leader=True)
+    _decoders(res, T2, "A", claimant=True)
+    _decoders(res, T2, "A", "-leader", leader=True)
+    assert _dnf(res, "A", capsys, _plan(tmp_path, [T1])) == [{"task": T2, "role": "claimant"},
+                                                             {"task": T1, "role": "leader"}]
+    assert _dnf(res, "A", capsys, _plan(tmp_path, [])) == [{"task": T2, "role": "claimant"}]
+    # A leader decoded in the claimant's own job is read from there.
+    res2 = tmp_path / "r2"
+    _decoders(res2, T1, "B", claimant=False, leader=True)
+    assert _dnf(res2, "B", capsys, _plan(tmp_path, [T1])) == [{"task": T1, "role": "leader"}]
+
+
+def _publish(tmp, board, plan, env, url):
+    (tmp / "plan.json").write_text(json.dumps(plan))
+    (tmp / "env.json").write_text(json.dumps(env))
+    official.main(["publish", "--envelope", str(tmp / "env.json"), "--plan", str(tmp / "plan.json"),
+                   "--run-url", url])
+    return json.loads((board / "attempts.json").read_text())["attempts"]
+
+
+def _prepare(tmp, c):
+    official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--commit", SHA,
+                   "--out", str(tmp / "plan.json")])
+    return json.loads((tmp / "plan.json").read_text())
+
+
+def test_a_fresh_seed_pair_is_owed_and_rerun_under_the_same_attempt(tmp_path, board, capsys):
+    c = candidate(tmp_path, [T1, T2])
+    plan = _prepare(tmp_path, c)
+    assert "protocol_rerun" not in plan
+    confirm = {"kind": "dnf_confirmation", "stage": "A", "role": "leader", "task": T2,
+               "first_try": {"id": "baseline", "dnf": True}, "finished": False}
+    env = {"label": "official", "envelope_sha256": "ee" * 32,
+           "verdicts": {T1: {"significant_record": True},
+                        T2: {"significant_record": False, "rerun_fresh_seed_pair": True, "reason": "DNF"}},
+           "protocol_reruns": [confirm, {"kind": "fresh_seed_pair", "task": T2, "reason": "DNF"}],
+           "fresh_seed_pair_tasks": [T2]}
+    rows = _publish(tmp_path, board, plan, env, "https://example.org/1")
+    assert len(rows) == 1 and rows[0]["fresh_seed_pair"] == [T2]
+    assert [x["kind"] for x in rows[0]["protocol_reruns"]] == ["dnf_confirmation", "fresh_seed_pair"]
+    assert rows[0]["protocol_reruns"][0]["run_url"] == "https://example.org/1"
+    # The author has used all three attempts on T2 since; the owed rerun is the same attempt, so it runs.
+    ledger = json.loads((board / "attempts.json").read_text())
+    ledger["attempts"] = [dict(rows[0], submission_id="other", fresh_seed_pair=[])] * 2 + ledger["attempts"]
+    (board / "attempts.json").write_text(json.dumps(ledger))
+    capsys.readouterr()
+    plan2 = _prepare(tmp_path, c)
+    assert plan2["claims"] == [T2] and plan2["tasks"] == [T1, T2]
+    pr = plan2["protocol_rerun"]
+    assert pr["attempt_run_url"] == pr["run_url"] == "https://example.org/1" and pr["tasks"] == [T2]
+    assert pr["verdicts"] == {T1: {"significant_record": True}} and pr["envelope_sha256"] == "ee" * 32
+    assert json.loads(capsys.readouterr().out)["include"] == [{"task": T1}, {"task": T2}]  # stdout: the matrix only
+    # The rerun's result adds to the attempt's own row: no new row, and nothing is owed any more.
+    env2 = {"label": "official", "verdicts": {T1: {"significant_record": True, "carried_from": "https://example.org/1"},
+                                              T2: {"significant_record": True}},
+            "protocol_reruns": [], "fresh_seed_pair_tasks": []}
+    rows = _publish(tmp_path, board, plan2, env2, "https://example.org/2")
+    mine = [r for r in rows if r["submission_id"] == "my-decoder"]
+    assert len(rows) == 3 and len(mine) == 1
+    assert mine[0]["significant_records"] == [T1, T2] and mine[0]["fresh_seed_pair"] == []
+    assert mine[0]["protocol_reruns"][-1] == {"kind": "fresh_seed_pair_run", "tasks": [T2],
+                                              "run_url": "https://example.org/2", "significant_records": [T2]}
+    leaders = json.loads((board / "leaders.json").read_text())["leaders"]
+    assert leaders[f"{T2}|general"]["id"] == "my-decoder"
+    # Nothing owed: the next run is a new attempt, and the cap applies.
+    with pytest.raises(SystemExit, match="all 3"):
+        _prepare(tmp_path, c)
+
+
+def test_a_changed_submission_is_a_new_attempt_not_the_owed_rerun(tmp_path, board):
+    c = candidate(tmp_path, [T2])
+    plan = _prepare(tmp_path, c)
+    env = {"label": "official", "verdicts": {T2: {"significant_record": False, "rerun_fresh_seed_pair": True}},
+           "protocol_reruns": [], "fresh_seed_pair_tasks": [T2]}
+    _publish(tmp_path, board, plan, env, "https://example.org/1")
+    (c / "submissions" / "my-decoder" / "dec.py").write_text("# changed\n")
+    plan2 = _prepare(tmp_path, c)
+    assert "protocol_rerun" not in plan2 and plan2["claims"] == [T2]
+
+
+def test_the_owed_rerun_waits_for_the_earlier_results_pull_request(tmp_path, board):
+    c = candidate(tmp_path, [T2])
+    plan = _prepare(tmp_path, c)
+    env = {"label": "official", "verdicts": {T2: {"significant_record": False, "rerun_fresh_seed_pair": True}},
+           "protocol_reruns": [], "fresh_seed_pair_tasks": [T2]}
+    _publish(tmp_path, board, plan, env, "https://example.org/1")
+    (board / "results" / "my-decoder.json").unlink()
+    with pytest.raises(SystemExit, match="merge its results pull request first"):
+        _prepare(tmp_path, c)

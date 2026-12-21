@@ -17,13 +17,18 @@ fresh runner) and judge them together:
   claimant in one container under that cap, and writes the task's result.
   An official run decodes the reigning record on the same shots in a job of
   its own (--leader-only, on the archived inputs), under its own runner's
-  cap; without --claimant-only, as in development, both run here. The detection events and observables are archived as .npy files
+  cap; without --claimant-only, as in development, both run here. A DNF
+  claimant or reigning record is decoded once more on the same inputs on a
+  fresh runner (--inputs-from, with --claimant-only or --leader-rerun). The detection events and observables are archived as .npy files
   with their SHA-256. The seed is written only to the sealed part of the
   result, never to arguments, the environment or the log.
 - adjudicate: the significance rule. At stage A it applies Holm–Bonferroni
   over the 4 ranked tasks and the 5% bar, and lists the tasks that go on to
   seed B. At `final` it adds the seed-B replication test and the pooled 5%
-  bar, and writes the result envelope with its SHA-256.
+  bar, and writes the result envelope with its SHA-256. The envelope lists
+  every protocol rerun (protocol_reruns), and the claimed tasks whose
+  reigning record stayed DNF, which are owed a fresh seed pair
+  (fresh_seed_pair_tasks; see official.py prepare).
 
 rescore recomputes a published result from the run's archived arrays (see
 evaluator/official.py archive), with no new shots and no decoder run.
@@ -399,6 +404,13 @@ def cmd_task(args):
                              "ranked task, or pass --shots and --cap-seconds for a draft run")
         raise SystemExit("the suite is not frozen: pass --shots and --cap-seconds (results are draft)")
     draft = args.draft_seed is not None or not s["frozen"]
+    if args.leader_rerun:
+        # A DNF reigning record, once more on the same inputs on a fresh runner (official.py dnf).
+        if args.claimant_only or args.leader_is_only:
+            raise SystemExit("--leader-rerun decodes only the reigning record: it excludes the other modes")
+        if not args.inputs_from:
+            raise SystemExit("--leader-rerun decodes the reigning record on archived inputs: pass --inputs-from")
+        args.leader_only = True
     if args.leader_is_only and not args.inputs_from:
         raise SystemExit("--leader-is-only decodes the instance_specific leader on archived inputs: pass --inputs-from")
     if args.leader_only and not args.inputs_from:
@@ -414,7 +426,8 @@ def cmd_task(args):
     leader_is = leader_for(args.task, "instance_specific") if args.regime == "general" else None
     if args.leader_is_only and (not leader_is or leader_is["id"] == leader["id"]):
         raise SystemExit("--leader-is-only: the instance_specific leader is the claim's own leader")
-    suffix = "-is" if args.leader_is_only else "-leader" if args.leader_only else "-rerun" if args.inputs_from else ""
+    suffix = ("-is" if args.leader_is_only else "-leader-rerun" if args.leader_rerun else "-leader" if args.leader_only
+              else "-rerun" if args.inputs_from else "")
     out = pathlib.Path(args.out) / f"{args.task}.{args.stage}{suffix}"
     arrays = out / "arrays"
     arrays.mkdir(parents=True, exist_ok=True)
@@ -440,7 +453,8 @@ def cmd_task(args):
     rec = {"label": "draft" if draft else "official", "task": args.task, "stage": args.stage,
            "regime": args.regime, "shots_per_basis": shots, "cap_seconds": cap,
            "rerun_of_dnf": bool(args.inputs_from) and not (args.leader_is_only or args.leader_only),
-           "leader_is_only": bool(args.leader_is_only), "leader_only": bool(args.leader_only), "claimant": claimant["id"], "leader": leader["id"],
+           "leader_is_only": bool(args.leader_is_only), "leader_only": bool(args.leader_only),
+           "leader_rerun_of_dnf": bool(args.leader_rerun), "claimant": claimant["id"], "leader": leader["id"],
            "leader_is": leader_is["id"] if leader_is else None,
            "arrays": {tid: {"dets_sha256": sha_array(dets[tid]), "obs_sha256": sha_array(obs[tid])} for tid in tids},
            "sampling": {tid: "compile_detector_sampler(seed=<sealed>).sample(%d, separate_observables=True, "
@@ -522,20 +536,23 @@ def _leader_mismatch(role, decoded, want):
 
 def load_results(results, stage, expect=None):
     """{task: result}. The reigning record's own job (``-leader``) adds that leader; a DNF rerun on the
-    same inputs replaces the first try's claimant; the instance_specific leader's own job (``-is``)
-    adds that leader. Paired counts are recomputed from the archived masks whenever any of these
-    changed the record.
+    same inputs replaces the first try's claimant (``-rerun``) or reigning record (``-leader-rerun``);
+    the instance_specific leader's own job (``-is``) adds that leader. Paired counts are recomputed
+    from the archived masks whenever any of these changed the record. Each DNF rerun is listed in the
+    result's ``protocol_reruns`` with the first try's decode (see protocol_reruns).
 
     Every job checks out main when it starts, so a results pull request merged between two jobs can
     change the leader a job loads. A leader's decode counts only if it is of the entry the claimant's
     job recorded in ``leader`` / ``leader_is``, or, with ``expect`` (the stage-A results, when loading
     stage B), the entry stage A recorded, so both seeds are judged against the same leader. A
     mismatching decode is dropped, and the reason is kept in the result's ``dropped`` list."""
-    first, reruns, extra, leaders = {}, {}, {}, {}
+    first, reruns, extra, leaders, leader_reruns = {}, {}, {}, {}, {}
     for p in sorted(pathlib.Path(results).glob(f"*.{stage}*/result.json")):
         r = json.loads(p.read_text())
         if r.get("leader_is_only"):
             extra[r["task"]] = r
+        elif r.get("leader_rerun_of_dnf"):
+            leader_reruns[r["task"]] = r
         elif r.get("leader_only"):
             leaders[r["task"]] = r
         else:
@@ -546,7 +563,8 @@ def load_results(results, stage, expect=None):
         merged = json.loads(json.dumps(base))
         claimant_dir = leader_dir = root / f"{task}.{stage}"
         rerun, is_run, ld_run = reruns.get(task), extra.get(task), leaders.get(task)
-        for other in (rerun, is_run, ld_run):
+        ld_rerun = leader_reruns.get(task)
+        for other in (rerun, is_run, ld_run, ld_rerun):
             if other is not None and other["arrays"] != base["arrays"]:
                 raise ValueError(f"{task}: a separate job of stage {stage} decoded other inputs than {task}.{stage}")
         ref = (expect or {}).get(task, base)
@@ -569,6 +587,19 @@ def load_results(results, stage, expect=None):
             if why:
                 dropped.append(why)
                 ld_run = None
+        if ld_rerun is not None:
+            why = _leader_mismatch("leader", ld_rerun["decoders"].get("leader"), want["leader"])
+            first_try = (ld_run or merged)["decoders"].get("leader")
+            if why:
+                dropped.append(why)
+                ld_rerun = None
+            elif not first_try:
+                dropped.append({"role": "leader", "decoded": want["leader"], "recorded": want["leader"],
+                                "reason": "a rerun of the reigning record with no first decode of it on record "
+                                          "to confirm; it is dropped"})
+                ld_rerun = None
+            elif not first_try["dnf"]:
+                raise ValueError(f"{task}: a rerun of the reigning record on stage {stage}, which was not DNF")
         if is_run is not None:
             why = _leader_mismatch("leader_is", is_run["decoders"].get("leader_is"), want["leader_is"])
             if why:
@@ -585,17 +616,28 @@ def load_results(results, stage, expect=None):
                                       "so nothing decoded seed B against stage A's"})
         if dropped:
             merged["dropped"] = dropped
-        if rerun is None and is_run is None and ld_run is None:
+        if rerun is None and is_run is None and ld_run is None and ld_rerun is None:
             out[task] = merged
             continue
+        protocol = []
         if ld_run is not None:
             merged["decoders"]["leader"] = ld_run["decoders"]["leader"]
             leader_dir = root / f"{task}.{stage}-leader"
+        if ld_rerun is not None:
+            protocol.append(_protocol_rerun(stage, "leader", merged["decoders"]["leader"],
+                                            ld_rerun["decoders"]["leader"]))
+            merged["decoders"]["leader"] = ld_rerun["decoders"]["leader"]
+            merged["leader_rerun_of_dnf"] = True
+            leader_dir = root / f"{task}.{stage}-leader-rerun"
         if rerun is not None:
+            protocol.insert(0, _protocol_rerun(stage, "claimant", merged["decoders"]["claimant"],
+                                               rerun["decoders"]["claimant"]))
             merged["decoders"]["claimant"] = rerun["decoders"]["claimant"]
             merged["rerun_of_dnf"] = True
             claimant_dir = root / f"{task}.{stage}-rerun"
-        if rerun is not None or ld_run is not None:
+        if protocol:
+            merged["protocol_reruns"] = protocol
+        if rerun is not None or ld_run is not None or ld_rerun is not None:
             merged.pop("paired", None)
             merged["paired"] = _paired(claimant_dir, leader_dir, merged, "leader")
         if is_run is not None:
@@ -606,6 +648,14 @@ def load_results(results, stage, expect=None):
                 merged.pop(key, None)
         out[task] = merged
     return out
+
+
+def _protocol_rerun(stage, role, first, again):
+    """One DNF confirmation: the first try's decode (DNF, so it has no masks) and whether the rerun on
+    the same inputs on a fresh runner finished."""
+    keep = ("id", "dnf", "error", "timed_out", "cap_seconds", "cpu_model", "wall_seconds")
+    return {"kind": "dnf_confirmation", "stage": stage, "role": role,
+            "first_try": {k: first[k] for k in keep if k in first}, "finished": not again["dnf"]}
 
 
 def _paired(claimant_dir, leader_dir, rec, role):
@@ -706,16 +756,22 @@ def stage_a(claim, results, leader="leader"):
     return rows
 
 
-def seed_b(ra, rb):
-    """The replication test and the pooled bar, for a task that passed seed A against the leader in `ra`."""
+def seed_b(ra, rb, fresh_pair=True):
+    """The replication test and the pooled bar, for a task that passed seed A against the leader in `ra`.
+    `fresh_pair`: a DNF leader owes the claim a fresh seed pair (the reigning record; not the
+    instance_specific leader, which can only fail to be replaced)."""
     if ra is None or rb is None:
         return {"significant_record": False, "reason": "seed B missing"}
     cl, ld = rb["decoders"].get("claimant"), rb["decoders"].get("leader")
     if not cl or cl["dnf"]:
         return {"significant_record": False, "reason": "the claimant was DNF on seed B"}
-    if not ld or ld["dnf"]:
-        out = {"significant_record": False, "reason": "the reigning record was DNF or missing on seed B",
-               "note": "rerun the claim on a fresh seed pair"}
+    if ld and ld["dnf"]:
+        if not fresh_pair:
+            return {"significant_record": False, "reason": "the leader was DNF on seed B"}
+        # DNF after its rerun on the same inputs: the claim is rerun on a fresh seed pair (RULES.md).
+        return {"significant_record": False, "reason": FRESH_PAIR_REASON % "B", "rerun_fresh_seed_pair": True}
+    if not ld:
+        out = {"significant_record": False, "reason": "the reigning record was missing on seed B"}
         if rb.get("dropped"):
             out["dropped"] = rb["dropped"]
             if not ld:
@@ -730,6 +786,26 @@ def seed_b(ra, rb):
     pooled_red = stats.relative_reduction(fa + fb, la + lb)
     return {"p_seed_b": pb, "reduction_pooled": pooled_red,
             "significant_record": bool(pb <= REPLICATION_ALPHA and pooled_red is not None and pooled_red >= BAR)}
+
+
+FRESH_PAIR_REASON = ("the reigning record was DNF on seed %s, and again on its rerun on the same inputs: "
+                     "the claim on this task is rerun on a fresh seed pair, under the same attempt")
+
+
+def protocol_reruns(a, b, verdicts):
+    """Every rerun the protocol required in this run, for the envelope and the attempt ledger: each DNF
+    confirmation (load_results), and a fresh seed pair for each claimed task whose reigning record
+    stayed DNF. A run that is itself the fresh-pair rerun of an earlier one names it in its plan
+    (``protocol_rerun``, official.py prepare), which the envelope carries as ``claim``."""
+    out = []
+    for res in (a, b):
+        for task in sorted(res):
+            for x in res[task].get("protocol_reruns", []):
+                out.append(dict(x, task=task))
+    for task in sorted(verdicts):
+        if verdicts[task].get("rerun_fresh_seed_pair"):
+            out.append({"kind": "fresh_seed_pair", "task": task, "reason": verdicts[task]["reason"]})
+    return out
 
 
 def cmd_adjudicate(args):
@@ -767,8 +843,8 @@ def cmd_adjudicate(args):
     verdicts = {}
     for task, row in rows.items():
         v = {"significant_record": False}
-        if row.get("leader_dnf"):
-            v["note"] = "the reigning record was DNF on a claim seed: rerun the claim on a fresh seed pair"
+        if row["claimed"] and row.get("leader_dnf") and not row.get("claimant_dnf"):
+            v.update(reason=FRESH_PAIR_REASON % "A", rerun_fresh_seed_pair=True)
         if row["to_seed_b"]:
             v.update(seed_b(a[task], b.get(task)))
         if general and row["claimed"]:
@@ -779,7 +855,8 @@ def cmd_adjudicate(args):
             if ri.get("leader_dnf"):
                 vi["note"] = "the instance_specific leader was DNF on seed A"
             if v["significant_record"] and ri["to_seed_b"]:
-                vi = seed_b(against(a[task], "instance_specific"), against(b.get(task), "instance_specific"))
+                vi = seed_b(against(a[task], "instance_specific"), against(b.get(task), "instance_specific"),
+                            fresh_pair=False)
             v["replaces_instance_specific"] = vi["significant_record"]
             v["against_instance_specific"] = vi
         verdicts[task] = v
@@ -829,6 +906,19 @@ def cmd_adjudicate(args):
             v["replaces_instance_specific"] = False
             v["against_instance_specific"]["significant_record"] = False
             v["against_instance_specific"]["reason"] = v["reason"]
+    for task, v in verdicts.items():
+        if v.get("rerun_fresh_seed_pair") and not out["valid_tasks"].get(task):
+            # No fresh seed pair for an entry that could not become a record on this task anyway.
+            del v["rerun_fresh_seed_pair"]
+            v["reason"] = "not a valid entry on this task" if checks.get("passed") else "the validity checks failed"
+    # A fresh-pair rerun claims only the tasks it reruns; the attempt's other verdicts stand as the
+    # earlier run gave them, carried by the plan, so this envelope covers the whole attempt.
+    earlier = claim.get("protocol_rerun") or {}
+    for task, v in (earlier.get("verdicts") or {}).items():
+        if task not in claim.get("claims", []):
+            verdicts[task] = {"carried_from": earlier["run_url"], **v}
+    out["protocol_reruns"] = protocol_reruns(a, b, verdicts)
+    out["fresh_seed_pair_tasks"] = [t for t, v in verdicts.items() if v.get("rerun_fresh_seed_pair")]
     body = json.dumps(out, sort_keys=True, separators=(",", ":")).encode()
     out["envelope_sha256"] = sha256_bytes(body)
     write(args.out, "envelope.json", out)
@@ -1007,6 +1097,8 @@ def main(argv=None):
                    help="decode only the reigning record, on the archived inputs of the claimant's job")
     p.add_argument("--leader-is-only", action="store_true",
                    help="decode only the instance_specific leader, on --inputs-from (a general claim's own job)")
+    p.add_argument("--leader-rerun", action="store_true",
+                   help="decode only the reigning record, once more on --inputs-from: the rerun of a leader DNF")
     p = sub.add_parser("adjudicate")
     p.add_argument("--claim", required=True, help="JSON naming the claimed tasks, fixed before the run")
     p.add_argument("--results", required=True)
