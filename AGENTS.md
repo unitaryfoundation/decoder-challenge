@@ -19,6 +19,21 @@ Decide which one you are making before you act.
 
 ## Making a submission, step by step
 
+The contributor CLI, [`cli/decoder.py`](cli/decoder.py), runs each step below the way the workflows do. Pass `--json` to any command for one JSON document on stdout (tool output goes to stderr), and read `ok` before going on:
+
+```sh
+uv run cli/decoder.py --json setup                   # .venv, the board, the suite checked against its manifest
+uv run cli/decoder.py --json targets                 # reigning records, their LFR, caps and MDE
+uv run cli/decoder.py --json new <id> --author @<login> --method "<one sentence>" \
+  --agent-model <model> --agent-harness <tool>       # scaffold submissions/<id>/
+uv run cli/decoder.py --json format <id>             # after editing decoder.py: refresh artifact.sha256
+uv run cli/decoder.py --json preflight <id>          # the validity gates and a draft run in the worker image
+uv run cli/decoder.py --json pr <id> --tries "<the idea>"  # the pull-request body, from the template and the preflight
+uv run cli/decoder.py --json check <id>              # after committing: verify/run_pr_checks.py, as CI runs it
+```
+
+An agent always passes `--agent-model` and `--agent-harness` to `new`, naming itself: you are the AI assistance, and `pr` takes the pull request's AI assistance statement from them. Never pass `pr --no-ai`, which states that no AI helped. The CLI never opens, pushes or merges anything. `SUBMIT.md` describes each command.
+
 1. **Pick the tasks** from `suite/suite.json`. Every task runs in both memory bases, and the ranked number pools them.
 2. **Write the decoder** as in [`SUBMIT.md`](SUBMIT.md). It runs on one CPU, with no network and a read-only file system, and may import only the packages pinned in `container/requirements.txt`. It must give the same predictions for the same shots, whatever their order, so seed any randomness from the shots themselves.
 3. **Write `submission.json`** from the template in `SUBMIT.md`:
@@ -27,7 +42,7 @@ Decide which one you are making before you act.
    - **`training_regime`:** `general` only if the decoder works from the detector error model alone. A decoder tuned or trained on these tasks is `instance_specific`.
    - **`claims`:** leave it out unless the person you work for decided to claim a significant record. Each claim counts as one of their three attempts per task and task version, failed attempts included.
    - **Format:** exactly `json.dumps(doc, indent=1, ensure_ascii=False)` plus one newline.
-4. **Verify locally.** Build the suite and the worker image as in `SUBMIT.md`, then:
+4. **Verify locally.** `cli/decoder.py preflight <id>` does this. By hand: build the suite and the worker image as in `SUBMIT.md`, then:
 
    ```sh
    out=$(mktemp -d)  # scratch output, outside the repository
@@ -39,8 +54,8 @@ Decide which one you are making before you act.
    python3 verify/check_submissions_format.py --files submissions/<id>
    ```
 
-5. **Check it is worth filing.** Compare the local LFR with the reigning record on the board. A decoder that is not better is still a valid entry if it passes the checks, but a claim on it wastes an attempt.
-6. **Run the pull-request checks locally.** Commit, write the pull request description to a file, and run:
+5. **Check it is worth filing.** Compare the local LFR with the reigning record on the board (`cli/decoder.py targets`, and the preflight prints both). A decoder that is not better is still a valid entry if it passes the checks, but a claim on it wastes an attempt.
+6. **Run the pull-request checks locally.** Commit, write the pull request description to a file (`cli/decoder.py pr <id>` drafts it), and run `cli/decoder.py check <id> --author <login> --body-file <pr-body.md>`, or:
 
    ```sh
    python3 verify/run_pr_checks.py --root . --base origin/main --author <login of whoever opens the PR> \

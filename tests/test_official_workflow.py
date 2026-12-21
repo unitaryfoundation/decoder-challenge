@@ -195,7 +195,8 @@ def test_the_required_checks_run_on_pull_requests_and_publish_dispatches_none_of
     for name, wf in REQUIRED.items():
         text = (WORKFLOWS / wf).read_text()
         on = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
-        assert re.search(r"^  pull_request:", on, re.M), wf
+        # pr-checks runs its checks job on pull_request_target (issue #75), the others on pull_request.
+        assert re.search(r"^  pull_request_target:" if wf == "pr-checks.yml" else r"^  pull_request:", on, re.M), wf
         assert re.search(rf"^  {name}:\n", text, re.M), (wf, name)
         # Only publish ever dispatched these two; gonogo and suite keep their own manual trigger.
         if wf in ("pr-checks.yml", "tests.yml"):
@@ -204,7 +205,7 @@ def test_the_required_checks_run_on_pull_requests_and_publish_dispatches_none_of
     assert "inputs.pr_number" not in checks
     # Kept for the duplicate check, which lists the other open pull requests (#96).
     assert "      pull-requests: read" in checks
-    assert "    if: github.event_name == 'pull_request'\n" in checks
+    assert "    if: github.event_name == 'pull_request_target'\n" in checks
 
 
 def test_contributing_documents_the_maintainers_approval_of_a_results_pull_request():
