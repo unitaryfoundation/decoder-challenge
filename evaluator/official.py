@@ -413,6 +413,15 @@ def cmd_publish(args):
                "valid": env.get("valid", True), "envelope": env}
         if archive:
             rec["arrays_archive"] = archive
+        # A deliberate rerun replaces the record on main. Name the run it replaces, so the board shows
+        # that an earlier draw was taken even when no claim wrote a ledger row for it. These fields sit
+        # outside envelope_sha256, like run_url.
+        prev = load(results / f"{sid}.json", None) if plan.get("rerun") else None
+        if prev:
+            rec["previous_run_url"] = prev.get("run_url")
+            prev_sha = (prev.get("envelope") or {}).get("envelope_sha256")
+            if prev_sha:
+                rec["previous_envelope_sha256"] = prev_sha
     won = [t for t, v in env.get("verdicts", {}).items() if v.get("significant_record") and t in plan["claims"]]
     label = env.get("label", "draft")
     if plan["claims"]:
