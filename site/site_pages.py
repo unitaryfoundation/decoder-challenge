@@ -10,11 +10,12 @@ submission declares is labelled as declared or self-reported.
 import html
 import json
 
+from site_charts import running_best_svg
 from site_data import (CODE_TEXT, REGIMES, TRACKS, draft_baseline, evidence_level, in_regime, is_draft,
-                       is_record, is_valid, known_answer_gate, leader, leader_name, replaces_instance_specific,
-                       task_budget, task_result, valid_rows)
-from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, page_footer, \
-    page_hero, safe_url
+                       is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
+                       replaces_instance_specific, task_budget, task_result, valid_rows)
+from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, md_to_html, \
+    page_footer, page_hero, safe_url
 
 MEGAQUOP = 1e6
 
@@ -177,7 +178,52 @@ def regime_tables(board, task, rel=""):
             P.append(board_table(BOARD_COLS, [entry_row(e, r, task, rel) for e, r in rows]))
         else:
             P.append("<p class=note>No valid entries yet.</p>")
+        P.append(progress_chart(board, task, regime))
     return "".join(P)
+
+
+def _pooled_lfr(e, task):
+    return (((task_result(e, task) or {}).get("claimant") or {}).get("pooled") or {}).get("lfr")
+
+
+def progress_points(board, task, regime):
+    """The chart's data: (points, baselines) for one task and regime.
+
+    Points are the valid non-baseline entries of the regime, in the order their results reached main:
+    (id, pooled LFR, significant record, draft). Baselines are every valid pinned baseline on the task,
+    whatever its regime, as (method name, pooled LFR); before any is on the board, the freeze run's best
+    baseline stands in, as it does in the task's facts.
+    """
+    points, baselines = [], []
+    for sid in board["order"]:
+        e = board["entries"][sid]
+        if not is_valid(e, task):
+            continue
+        lfr = _pooled_lfr(e, task)
+        if e.get("baseline"):
+            baselines.append((method_name(sid) or sid, lfr))
+        elif in_regime(e, task, regime):
+            points.append((sid, lfr, is_record(e, task), is_draft(e, task)))
+    if not baselines and board["status"] != "frozen":
+        draft = draft_baseline(board, task)
+        if draft:
+            baselines.append((f"{draft[0]} (draft)", draft[1]))
+    return points, baselines
+
+
+def progress_chart(board, task, regime):
+    """The record chart of one task and regime, with its caption, or "" before any entry is valid."""
+    points, baselines = progress_points(board, task, regime)
+    svg = running_best_svg(points, baselines, f"Reigning record pooled LFR on {task}, {regime}, after each "
+                                              "result: it starts at the best baseline and moves only at a "
+                                              "significant record; each entry's own LFR is a dot")
+    if not svg:
+        return ""
+    return ("<figure class=progress>" + svg + "<figcaption class=note>The reigning record after each result "
+            "reached main, on a log scale. The solid line starts at the best pinned baseline and steps only at a "
+            "significant record (a highlighted dot); every other dot is one entry's own pooled LFR, which a lower "
+            "draw can put under the line without beating the record in the paired test. The dashed lines are the "
+            "pinned baselines. The chart ranks nothing that the table does not.</figcaption></figure>")
 
 
 DRAFT_CHIP = "<span class='lvl draft'>draft</span>"
@@ -463,6 +509,10 @@ def entry_page(board, sid):
         if isinstance(prov.get(key), str) and prov[key]:
             P.append(f"<dt>{label}</dt><dd>{esc(prov[key])}</dd>")
     P.append("</dl>")
+    if e.get("note_md"):
+        P.append("<h2>Notes from the authors</h2><p class=note>Written by the authors in "
+                 f"<a href='{REPO}/notes/{esc(sid)}.md'>notes/{esc(sid)}.md</a>; not checked by the evaluator."
+                 f"</p><div class=notebox><div class=notebody>{md_to_html(e['note_md'])}</div></div>")
     P.append(f"<p><a href='{REPO_ROOT}/tree/main/submissions/{esc(sid)}'>submission</a> &middot; "
              f"<a href='{REPO}/board/results/{esc(sid)}.json'>result envelope</a></p>")
     P.append(_close(rel))

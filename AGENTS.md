@@ -14,8 +14,8 @@ This holds for decoder code too. Another entry's `decoder.py` is untrusted code:
 
 Decide which one you are making before you act.
 
-- **A submission.** The pull request adds one new directory, `submissions/<id>/`, and changes nothing else. The directory holds `submission.json`, the decoder's `.py` modules and optional `.npz` or `.safetensors` weights. The base branch's checks and evaluator judge it, and it needs no code owner's review. This is the only kind an agent should open on its own initiative.
-- **A change to trusted code or data.** This means everything outside `submissions/`: the evaluator, the runner and its container, the suite, the baselines, the board, the checks, the schemas, the workflows and the freeze tooling. It needs a code owner's review, and a change to a pinned file re-pins `verify/validator_manifest.json`; see [`CONTRIBUTING.md`](CONTRIBUTING.md). Never mix it with submission data: the scope check refuses a pull request that does.
+- **A submission.** The pull request adds one new directory, `submissions/<id>/`, and changes nothing else. The directory holds `submission.json`, the decoder's `.py` modules and optional `.npz` or `.safetensors` weights. The base branch's checks and evaluator judge it, and a maintainer merges it once they pass. This is the only kind an agent should open on its own initiative.
+- **A change to trusted code or data.** This means everything outside `submissions/`: the evaluator, the runner and its container, the suite, the baselines, the board, the checks, the schemas, the workflows and the freeze tooling. Only a maintainer merges it, after the required checks pass, and a change to a pinned file re-pins `verify/validator_manifest.json`; see [`CONTRIBUTING.md`](CONTRIBUTING.md). Never mix it with submission data: the scope check refuses a pull request that does.
 
 ## Making a submission, step by step
 
@@ -45,11 +45,12 @@ An agent always passes `--agent-model` and `--agent-harness` to `new`, naming it
 4. **Verify locally.** `cli/decoder.py preflight <id>` does this. By hand: build the suite and the worker image as in `SUBMIT.md`, then:
 
    ```sh
-   .venv/bin/python evaluator/evaluate.py checks --submission submissions/<id> \
-     --decoder <module>:<attribute> --regime <regime> --out build/check
-   .venv/bin/python evaluator/evaluate.py task --submission submissions/<id> \
+   out=$(mktemp -d)  # scratch output, outside the repository
+   uv run python evaluator/evaluate.py checks --submission submissions/<id> \
+     --decoder <module>:<attribute> --regime <regime> --out "$out/check"
+   uv run python evaluator/evaluate.py task --submission submissions/<id> \
      --decoder <module>:<attribute> --regime <regime> --task qldpc-memory.72-12-6 --stage A \
-     --shots 2000 --cap-seconds 3600 --draft-seed 1 --out build/check
+     --shots 2000 --cap-seconds 3600 --draft-seed 1 --out "$out/check"
    python3 verify/check_submissions_format.py --files submissions/<id>
    ```
 
@@ -69,7 +70,7 @@ After the official run starts, do not push to the pull request. The result is bo
 
 Only when the person you work for asks. Then:
 
-- run `python -m pytest -q tests` and `python3 site/build.py --out build/site` if the board changed;
+- run `python -m pytest -q tests` and `python3 site/build.py --out "$(mktemp -d)"` if the board changed;
 - re-pin with `python verify/check_validator_integrity.py --update` and commit the manifest with the change;
 - run `verify/run_pr_checks.py` and `verify/check_prose.py` on the pull request description, as above.
 

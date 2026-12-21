@@ -1,7 +1,7 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: site/site_assets.py
 #   commit: f80f39f50670e658179f6884896e9714d8677693
-#   adapted: the shared look unchanged; BOARD_CSS (the synthesis board's styles) plus regime, leader, per-basis, level, scroll-wrapper and narrow-screen styles for the decoder board;
+#   adapted: the shared look unchanged; BOARD_CSS (the synthesis board's styles) plus regime, leader, per-basis, level, scroll-wrapper, narrow-screen, progress-chart and notes styles for the decoder board;
 #     upstream's badge, tag-filter and fieldnote styles not ported (this board has none of those)
 """Static assets of the site: the palette, the inline SVG marks and icons, and the shared CSS."""
 
@@ -1076,8 +1076,14 @@ dl.facts dt{{font-weight:700}}
 .chart .ax{{stroke:#999;stroke-width:1}}
 .chart .run{{fill:none;stroke:{ACCENT};stroke-width:2}}
 .chart .pt{{fill:{ACCENT}}}
-.chart .pt.sig{{fill:{HILITE};stroke:{DARK}}}
+.chart .pt.sig{{fill:{HILITE};stroke:{DARK};stroke-width:1.5}}
 .chart text{{font-size:11px;fill:#555}}
+.chart .grid{{stroke:#eee;stroke-width:1}}
+.chart .base{{stroke:#888;stroke-width:1.2;stroke-dasharray:5 4}}
+.chart .basel{{font-size:10.5px;fill:#666}}
+figure.progress{{margin:10px 0 18px}}
+figure.progress svg{{width:100%;height:auto;display:block}}
+.notebox{{border:1px solid #e5e5e5;border-radius:10px;padding:4px 18px;margin:8px 0 14px;background:#fafafa}}
 .selfrep{{color:#777;font-style:italic}}
 .regime{{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#555;margin:14px 0 4px}}
 .leader{{font-size:14px;margin:4px 0 8px}}

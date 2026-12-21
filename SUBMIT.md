@@ -47,7 +47,7 @@ uv run cli/decoder.py targets                        # each task's reigning reco
 uv run cli/decoder.py new my-decoder --author @your-github-handle \
   --method "what the decoder does, in a sentence"    # scaffold submissions/my-decoder/; add
                                                      # --agent-model and --agent-harness if AI helped
-# ... write the decoder in submissions/my-decoder/decoder.py ...
+# ... write the decoder in the new entry's decoder.py ...
 uv run cli/decoder.py format my-decoder              # refresh artifact.sha256, canonical submission.json
 uv run cli/decoder.py preflight my-decoder           # the validity checks and a draft run in the worker image
 uv run cli/decoder.py pr my-decoder --tries "..."     # draft the pull-request description
@@ -55,7 +55,7 @@ git add submissions/my-decoder && git commit -m "Add my-decoder"
 uv run cli/decoder.py check my-decoder               # the pull-request checks, as CI runs them
 ```
 
-- **`setup`** creates `.venv` from the hash-locked requirements, clones qldpc-challenge into `build/qldpc-challenge` (or uses `--board PATH`) at the commit pinned in `suite/suite.json`, and builds the suite, which fails on any difference from `suite/tasks/MANIFEST.json`.
+- **`setup`** creates `.venv` from the hash-locked requirements, clones qldpc-challenge into a gitignored working folder (or uses `--board PATH`) at the commit pinned in `suite/suite.json`, and builds the suite, which fails on any difference from `suite/tasks/MANIFEST.json`.
 - **`new <id>`** writes `decoder.py`, a working serial BP+LSD-0 `sinter.Decoder` to replace with your method, and a `submission.json` in canonical form that passes `verify/check_submissions_format.py`. It enters every `qldpc-memory` task by default; `--track`, `--task`, `--claim`, `--regime`, `--agent-model` and `--agent-harness` set the other fields.
 - **`preflight <id>`** builds the worker image, then runs `evaluator/official.py prepare`, `evaluator/evaluate.py checks` and `evaluator/evaluate.py task` on every declared task, as `.github/workflows/preflight.yml` does: 50 shots per basis, seed 20261219, a 900 s cap. `--task` and `--shots` narrow or widen it. It prints the validity gates, each task's pooled LFR with its 95% interval next to the reigning record, and the time scaled to the task's full shot budget against its draft cap. The figures are draft and never reach the board.
 - **`targets`** reads the reigning records from `board/leaders.json`, their LFR from `board/results/` or `freeze/main_run.json`, and the budgets from `suite/suite.json`. The MDE is the smallest relative reduction that becomes a significant record with 80% probability at that budget, for a discordance ratio r of 0.3 and of 1 ([RULES.md](RULES.md), "Shot budgets"), and "-" where no reduction up to r, the most that can occur, gets there. At the draft budgets a significant record needs roughly a 20–60% reduction of the reigning record's LFR, depending on the task and on r.
@@ -69,19 +69,22 @@ What the CLI runs, by hand:
 
 ```sh
 uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python --require-hashes -r container/requirements.txt -r suite/requirements-build.txt
+uv pip install --require-hashes -r container/requirements.txt -r suite/requirements-build.txt
 git clone --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge ../qldpc-challenge
-.venv/bin/python suite/build.py --board ../qldpc-challenge
+uv run python suite/build.py --board ../qldpc-challenge
 docker build -t decoder-challenge-worker:local -f container/Dockerfile .
 
+# uv pip and uv run use the .venv in this directory; output goes to a scratch directory.
+out=$(mktemp -d)
+
 # The validity checks: the single-fault gate, the smoke check, determinism.
-.venv/bin/python evaluator/evaluate.py checks --submission submissions/my-decoder \
-  --decoder decoder:decoder --regime general --out build/check
+uv run python evaluator/evaluate.py checks --submission submissions/my-decoder \
+  --decoder decoder:decoder --regime general --out "$out/check"
 
 # One task at a few thousand shots, against the current reigning record (draft).
-.venv/bin/python evaluator/evaluate.py task --submission submissions/my-decoder \
+uv run python evaluator/evaluate.py task --submission submissions/my-decoder \
   --decoder decoder:decoder --regime general --task qldpc-memory.72-12-6 --stage A \
-  --shots 2000 --cap-seconds 3600 --draft-seed 1 --out build/check
+  --shots 2000 --cap-seconds 3600 --draft-seed 1 --out "$out/check"
 ```
 
 ## 3. Open a pull request
@@ -129,3 +132,11 @@ The file must be exactly `json.dumps(doc, indent=1, ensure_ascii=False)` plus on
 - **`authors`:** must include the GitHub account that opens the pull request. If an AI model helped, name it in `provenance.agent_model` and the tool in `provenance.agent_harness`, not as an author.
 
 The pull request checks run without secrets: the trust-boundary checks and a preflight that runs your decoder for a few shots on every task in `task_ids`, on public development data. When they pass, a maintainer starts the official run on your pull request's commit. Its result arrives as a separate pull request that adds your entry to the board. That result records the commit and a digest of your `submissions/<id>/` directory, so do not push to your pull request after the official run starts: a check on `main` refuses a merged directory that differs from the one evaluated, and a changed entry needs a new official run. If your entry becomes a reigning record, a maintainer merges your pull request first and the results pull request after it.
+
+## 4. Optional: a note on your entry
+
+You may describe how the decoder works in `notes/<id>.md`, a Markdown file named after your entry's `submissions/<id>/`. The entry's page on the board shows it under "Notes from the authors", labelled as your own text, not something the evaluator checked. Open it as a separate pull request once your entry is on `main`, because a submission pull request carries nothing outside `submissions/<id>/` and the scope check refuses one that adds a note. The note's pull request must be opened by one of the entry's `authors`, as for the submission: the authorship check refuses a note added, changed or removed by anyone else except a maintainer, who may moderate any note. A maintainer reviews it.
+
+- **Format:** a regular UTF-8 file of at most 32 KiB.
+- **Markdown:** headings (`#` to `####`), paragraphs, bullet lists, `**bold**`, inline code, code blocks fenced with three backticks, and links to absolute `https://` or `http://` URLs. Everything else is shown as literal text, including raw HTML, images (`![alt](url)`), relative links, other link schemes, `~~~` fences, numbered lists and links whose URL contains parentheses.
+- **Prose check:** `verify/check_prose.py` reads the note as it reads a pull request description. Cite only paths that exist in this repository, name and pin any external source, and leave no HTML comments or to-do markers.
