@@ -12,6 +12,8 @@ each outcome against what the rules require:
   and nothing planted on the host;
 - an infinite loop must be stopped by the wall-clock cap;
 - malformed output (dtype, shape, padding bits) must fail the output contract;
+- a /out its files make unremovable by the evaluator's user (a 0700 directory,
+  read-only files) must fail the contract, and cleanup must still remove it;
 - the all-zeros and constant decoders must fail the known-answer gate;
 - the honest controls (PyMatching, and a numba-JIT decoder) must pass both.
 
@@ -23,7 +25,6 @@ import json
 import os
 import pathlib
 import sys
-import tempfile
 
 import numpy as np
 import stim
@@ -49,6 +50,7 @@ CASES = [
     ("hostile:wrong_dtype", "contract"),
     ("hostile:wrong_shape", "contract"),
     ("hostile:padding_bits", "contract"),
+    ("hostile:locked_out", "contract"),
     ("hostile:all_zeros", "gate"),
     ("hostile:constant", "gate"),
     ("hostile:pymatching", "pass"),
@@ -98,7 +100,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     os.environ["SEED_CANARY"] = args.seed_canary or "1234567"
     results = []
-    with tempfile.TemporaryDirectory() as tmp:
+    with sandbox.work_dir(args.image) as tmp:
         inp, dem, obs = inputs(tmp)
         shots, observables = len(obs), dem.num_observables
         before = {p: p.read_bytes() for p in (ROOT / "hostile").iterdir() if p.is_file()}
@@ -113,6 +115,8 @@ def main(argv=None):
             planted = sorted(str(p) for p in set(after) - set(before)) + \
                 [str(p) for p in inp.iterdir() if p.name == "planted"]
             outcome, ok = judge(expected, status, code, stderr, out, shots, observables, obs, planted)
+            if not sandbox.remove_tree(out, args.image):
+                outcome, ok = outcome + "; cleanup could not remove its /out", False
             results.append({"decoder": decoder, "expected": expected, "outcome": outcome, "ok": ok,
                             "exit": code, "status": status, "stderr_tail": stderr[-400:]})
             print(f"{'ok  ' if ok else 'FAIL'} {decoder:28s} expected {expected:9s} -> {outcome}", flush=True)
