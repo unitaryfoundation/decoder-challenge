@@ -99,6 +99,23 @@ def test_maintainers_are_the_codeowners():
     assert run_pr_checks.maintainers(ROOT / ".github" / "CODEOWNERS") == ["mathysrennela", "vprusso"]
 
 
+@pytest.mark.parametrize("text, expected", [
+    # Only the catch-all line names maintainers; a path's owner is not one.
+    ("*  @Alice @bob\n/docs/ @docs-writer\n", ["alice", "bob"]),
+    # Later lines take precedence in CODEOWNERS, so the last catch-all line counts.
+    ("* @old\n* @new\n", ["new"]),
+    # A team cannot be resolved offline, and an invalid login is skipped, not passed on.
+    ("* @org/team @a- @-a @a--b @ok-1 alice@example.org\n", ["ok-1"]),
+    ("* @org/team\n", []),
+    ("# * @commented\n/submissions/\n", []),
+    ("* @alice # @trailing-comment\n", ["alice"]),
+])
+def test_maintainers_come_from_the_catch_all_line_only(tmp_path, text, expected):
+    path = tmp_path / "CODEOWNERS"
+    path.write_text(text)
+    assert run_pr_checks.maintainers(path) == expected
+
+
 def test_codeowners_has_a_catch_all_and_leaves_only_submissions_unowned():
     lines = [line.split() for line in (ROOT / ".github" / "CODEOWNERS").read_text().splitlines()
              if line.strip() and not line.startswith("#")]
