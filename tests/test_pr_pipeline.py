@@ -41,6 +41,38 @@ def test_a_changed_trusted_file_fails_until_re_pinned(tmp_path, capsys):
     assert cvi.check(str(root)) == 0
 
 
+def test_re_pinning_only_the_board_cannot_absorb_drift_elsewhere(tmp_path, capsys):
+    # The publish job moves a record and re-pins board/leaders.json alone: an edit to the evaluator
+    # on main still fails the check afterwards, where a full --update would have pinned it.
+    root = _copy_trusted(tmp_path)
+    for rel in ("board/leaders.json", "evaluator/evaluate.py"):
+        (root / rel).write_text((root / rel).read_text() + "\n")
+    assert cvi.main(["--root", str(root), "--update", "--only", "board/leaders.json"]) == 0
+    capsys.readouterr()
+    assert cvi.check(str(root)) == 1
+    out = capsys.readouterr().out
+    assert "evaluator/evaluate.py: changed" in out and "board/leaders.json" not in out
+    (root / "evaluator" / "evaluate.py").write_text((ROOT / "evaluator" / "evaluate.py").read_text())
+    assert cvi.check(str(root)) == 0
+
+
+@pytest.mark.parametrize("argv, needle", [
+    (["--update", "--only", "README.md"], "is not a trusted file"),
+    (["--update", "--only", "evaluator/gone.py"], "is not a trusted file"),
+])
+def test_re_pinning_only_refuses_other_files(tmp_path, capsys, argv, needle):
+    root = _copy_trusted(tmp_path)
+    before = (root / "verify" / "validator_manifest.json").read_text()
+    assert cvi.main(["--root", str(root), *argv]) == 1
+    assert needle in capsys.readouterr().out
+    assert (root / "verify" / "validator_manifest.json").read_text() == before
+
+
+def test_only_goes_with_update():
+    with pytest.raises(SystemExit):
+        cvi.main(["--only", "board/leaders.json"])
+
+
 @pytest.mark.parametrize("rel", [".github/workflows/evil.yaml", ".github/actions/a/action.yml", "verify/sub/mod.py",
                                  "verify/extra.json", "evaluator/new.py", "runner/new.py", "container/extra.txt"])
 def test_any_new_trusted_file_must_be_pinned(tmp_path, capsys, rel):
@@ -98,6 +130,23 @@ def test_a_grown_trusted_set_is_reported(tmp_path, capsys):
 
 def test_maintainers_are_the_codeowners():
     assert run_pr_checks.maintainers(ROOT / ".github" / "CODEOWNERS") == ["mathysrennela", "vprusso"]
+
+
+@pytest.mark.parametrize("text, expected", [
+    # Only the catch-all line names maintainers; a path's owner is not one.
+    ("*  @Alice @bob\n/docs/ @docs-writer\n", ["alice", "bob"]),
+    # Later lines take precedence in CODEOWNERS, so the last catch-all line counts.
+    ("* @old\n* @new\n", ["new"]),
+    # A team cannot be resolved offline, and an invalid login is skipped, not passed on.
+    ("* @org/team @a- @-a @a--b @ok-1 alice@example.org\n", ["ok-1"]),
+    ("* @org/team\n", []),
+    ("# * @commented\n/submissions/\n", []),
+    ("* @alice # @trailing-comment\n", ["alice"]),
+])
+def test_maintainers_come_from_the_catch_all_line_only(tmp_path, text, expected):
+    path = tmp_path / "CODEOWNERS"
+    path.write_text(text)
+    assert run_pr_checks.maintainers(path) == expected
 
 
 def test_codeowners_has_a_catch_all_and_leaves_only_submissions_unowned():
@@ -161,7 +210,7 @@ def test_the_checks_job_runs_only_trusted_code():
     for line in job.splitlines():
         if line.strip().startswith(("run:", "python3 ")):
             assert "../submitted/" not in line.split("--root")[0], line
-    assert "working-directory: submitted" in job.split("capture the PR body")[0]
+    assert "working-directory: submitted" in job.split("git worktree add")[0].split("- name:")[-1]
     assert job.count("working-directory: trusted") == 1
 
 

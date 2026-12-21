@@ -510,11 +510,27 @@ def cmd_task(args):
 # ---------------------------------------------------------------- adjudication
 
 
-def load_results(results, stage):
+def _leader_mismatch(role, decoded, want):
+    """A reason to drop a leader's decode that is not of the entry the claimant's job recorded, or None."""
+    got = (decoded or {}).get("id")
+    if got == want:
+        return None
+    return {"role": role, "decoded": got, "recorded": want,
+            "reason": f"the {role} decode is of {got!r}, not of {want!r}, the entry the claimant's job recorded "
+                      "(main changed between the jobs); it is dropped"}
+
+
+def load_results(results, stage, expect=None):
     """{task: result}. The reigning record's own job (``-leader``) adds that leader; a DNF rerun on the
     same inputs replaces the first try's claimant; the instance_specific leader's own job (``-is``)
     adds that leader. Paired counts are recomputed from the archived masks whenever any of these
-    changed the record."""
+    changed the record.
+
+    Every job checks out main when it starts, so a results pull request merged between two jobs can
+    change the leader a job loads. A leader's decode counts only if it is of the entry the claimant's
+    job recorded in ``leader`` / ``leader_is``, or, with ``expect`` (the stage-A results, when loading
+    stage B), the entry stage A recorded, so both seeds are judged against the same leader. A
+    mismatching decode is dropped, and the reason is kept in the result's ``dropped`` list."""
     first, reruns, extra, leaders = {}, {}, {}, {}
     for p in sorted(pathlib.Path(results).glob(f"*.{stage}*/result.json")):
         r = json.loads(p.read_text())
@@ -533,6 +549,42 @@ def load_results(results, stage):
         for other in (rerun, is_run, ld_run):
             if other is not None and other["arrays"] != base["arrays"]:
                 raise ValueError(f"{task}: a separate job of stage {stage} decoded other inputs than {task}.{stage}")
+        ref = (expect or {}).get(task, base)
+        want = {"leader": ref.get("leader"), "leader_is": ref.get("leader_is")}
+        if expect is not None:
+            # Stage B is judged against the leaders stage A recorded, whatever main held when the
+            # stage-B jobs started: against() compares these ids, so they must be stage A's.
+            merged["leader"], merged["leader_is"] = want["leader"], want["leader_is"]
+        dropped = []
+        for role in ("leader", "leader_is"):
+            # A leader decoded in the claimant's own job (a local or draft run) is checked the same way.
+            if role in merged["decoders"]:
+                why = _leader_mismatch(role, merged["decoders"][role], want[role])
+                if why:
+                    dropped.append(why)
+                    del merged["decoders"][role]
+                    merged.pop("paired" if role == "leader" else "paired_is", None)
+        if ld_run is not None:
+            why = _leader_mismatch("leader", ld_run["decoders"].get("leader"), want["leader"])
+            if why:
+                dropped.append(why)
+                ld_run = None
+        if is_run is not None:
+            why = _leader_mismatch("leader_is", is_run["decoders"].get("leader_is"), want["leader_is"])
+            if why:
+                dropped.append(why)
+                is_run = None
+        if (expect is not None and base.get("leader_is") != want["leader_is"] and is_run is None
+                and want["leader_is"] not in (None, want["leader"]) and "leader_is" not in merged["decoders"]
+                and not any(d["role"] == "leader_is" for d in dropped)):
+            # Main moved the instance_specific record between the stages, so stage B scheduled no decode
+            # of the leader stage A compared against. No rerun can supply it: recorded, not missing.
+            dropped.append({"role": "leader_is", "decoded": None, "recorded": want["leader_is"],
+                            "reason": f"stage B recorded the instance_specific leader as {base.get('leader_is')!r}, "
+                                      f"not {want['leader_is']!r} as stage A did (main changed between the stages), "
+                                      "so nothing decoded seed B against stage A's"})
+        if dropped:
+            merged["dropped"] = dropped
         if rerun is None and is_run is None and ld_run is None:
             out[task] = merged
             continue
@@ -580,8 +632,16 @@ def against(r, leader):
     if r.get("regime") != "general":
         return None
     if "leader_is" not in r["decoders"]:
-        same = r.get("leader_is") in (None, r.get("leader"))
-        return r if same else None
+        if r.get("leader_is") in (None, r.get("leader")):
+            return r
+        if any(d.get("role") == "leader_is" for d in r.get("dropped", [])):
+            # The instance_specific leader's decode was dropped (it was of another entry): a view
+            # with no leader, which scores p = 1 and carries the reason, never the general leader.
+            v = dict(r, decoders={k: d for k, d in r["decoders"].items() if k not in ("leader", "leader_is")})
+            v.pop("paired", None)
+            v.pop("paired_is", None)
+            return v
+        return None
     v = dict(r, decoders=dict(r["decoders"], leader=r["decoders"]["leader_is"]))
     v.pop("paired", None)
     if "paired_is" in r:
@@ -625,6 +685,10 @@ def stage_a(claim, results, leader="leader"):
             continue
         cl, ld = r["decoders"]["claimant"], r["decoders"].get("leader")
         row.update(claimant_dnf=cl["dnf"], leader_dnf=bool(ld and ld["dnf"]))
+        role = "leader" if leader == "leader" else "leader_is"
+        gone = [d for d in r.get("dropped", []) if d.get("role") == role]
+        if gone and not ld:
+            row["dropped"] = gone
         if cl["dnf"] or not ld or ld["dnf"] or "paired" not in r:
             pvals[task] = 1.0
         else:
@@ -650,8 +714,14 @@ def seed_b(ra, rb):
     if not cl or cl["dnf"]:
         return {"significant_record": False, "reason": "the claimant was DNF on seed B"}
     if not ld or ld["dnf"]:
-        return {"significant_record": False, "reason": "the reigning record was DNF or missing on seed B",
-                "note": "rerun the claim on a fresh seed pair"}
+        out = {"significant_record": False, "reason": "the reigning record was DNF or missing on seed B",
+               "note": "rerun the claim on a fresh seed pair"}
+        if rb.get("dropped"):
+            out["dropped"] = rb["dropped"]
+            if not ld:
+                out["reason"] = ("the leader's seed-B decode was dropped, or never made, because it was not "
+                                 "of the entry stage A recorded: see dropped")
+        return out
     if "paired" not in rb:
         return {"significant_record": False, "reason": "seed B has no paired counts"}
     pb = stats.mcnemar_one_sided(rb["paired"]["wins"], rb["paired"]["losses"])
@@ -675,7 +745,7 @@ def cmd_adjudicate(args):
     general = claim.get("training_regime") == "general"
     rows_is = stage_a(claim, a, leader="instance_specific") if general else {}
     # Stage B is loaded once, for the missing-decode check and the verdicts alike.
-    b = load_results(args.results, "B") if args.stage != "A" else {}
+    b = load_results(args.results, "B", expect=a) if args.stage != "A" else {}
     if general:
         out["stage_a_instance_specific"] = rows_is
         missing = [f"{t} on seed A" for t, r in rows_is.items() if r.get("leader_missing")]
@@ -722,6 +792,8 @@ def cmd_adjudicate(args):
                  "claimant": cl, "leader": r["decoders"].get("leader")}
         if r["decoders"].get("leader_is"):
             entry["leader_is"] = r["decoders"]["leader_is"]
+        if r.get("dropped"):
+            entry["dropped"] = r["dropped"]
         if cl.get("pooled"):
             t = task_pair(task)[0]
             man = json.loads((TASKS / "MANIFEST.json").read_text())["tasks"][t["id"]]
@@ -736,6 +808,8 @@ def cmd_adjudicate(args):
             entry["stage_b"]["leader"] = b[task]["decoders"].get("leader")
             if b[task]["decoders"].get("leader_is"):
                 entry["stage_b"]["leader_is"] = b[task]["decoders"]["leader_is"]
+            if b[task].get("dropped"):
+                entry["stage_b"]["dropped"] = b[task]["dropped"]
         tasks[task] = entry
     out["tasks"] = tasks
     # Validity gates every record: an entry that fails the checks (or has none on record), is DNF,

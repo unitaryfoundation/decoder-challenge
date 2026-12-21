@@ -33,7 +33,7 @@ class MyDecoder(sinter.Decoder):
 decoder = MyDecoder()
 ```
 
-It runs on one CPU, with no network and a read-only file system, inside the pinned image built from [`container/`](container/). Only the packages listed there are available. Weights may be shipped as `.npz` (write them with `numpy.savez` or `numpy.savez_compressed`) or `.safetensors` (with `safetensors.numpy.save_file`), at most 10 MB in total, and loaded from the decoder's own directory. Pickles and binaries are not allowed: every array must have a bool, integer, float or complex dtype, and an `.npz` may decompress to at most 200 MB.
+It runs on one CPU, with no network and a read-only file system, inside the pinned image built from [`container/`](container/). Only the packages listed there are available. The decoder may be split into several modules in its directory, each at most 1 MB and at most 2 MB in total. Weights may be shipped as `.npz` (write them with `numpy.savez` or `numpy.savez_compressed`) or `.safetensors` (with `safetensors.numpy.save_file`), at most 10 MB in total, and loaded from the decoder's own directory. Pickles and binaries are not allowed: every array must have a bool, integer, float or complex dtype, and an `.npz` may decompress to at most 200 MB.
 
 A decoder must give the same predictions for the same shots, whatever their order, so seed any randomness from the shots themselves.
 
