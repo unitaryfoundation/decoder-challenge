@@ -1,8 +1,10 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: verify/check_authorship.py
 #   commit: f80f39f50670e658179f6884896e9714d8677693
-#   adapted: header only; maintainers come from decoder-challenge's CODEOWNERS;
-#     upstream's notes/<id>.md binding not ported (notes/ is a trusted path here, outside any submission PR)
+#   adapted: maintainers come from decoder-challenge's CODEOWNERS; upstream's notes/<id>.md binding kept, but a
+#     note arrives in its own pull request (the scope check refuses one in a submission pull request), so every
+#     touched note is bound to its entry's authors (maintainers may moderate any note), and a path under
+#     notes/ other than notes/<id>.md is for maintainers only
 """Bind a submission to the person opening the PR.
 
 Author handles in submission.json are self-reported, so without a check anyone
@@ -28,6 +30,16 @@ Only directories ADDED relative to --base are checked: an entry that already
 exists on the base branch is left alone (changing or deleting existing entries
 is a separate check's business). There is no edit path, so every case either
 binds or fails.
+
+Notes bind the same way. Every notes/<id>.md the PR adds, modifies, deletes
+or retypes (a rename counts as a deletion plus an addition) must belong to an
+entry submissions/<id>/ whose `authors` include the PR author, because the
+board shows the note as written by the entry's authors. The one exception is a
+maintainer (--maintainers, the CODEOWNERS handles), who may add, change or
+remove any note, for moderation; the output names the rule that passed. A note arrives in its
+own pull request, after its entry is on the base branch; the scope check
+refuses a submission pull request that carries one. Any other path under
+notes/ may be changed only by a maintainer.
 
 Fails CLOSED: a git failure, an unreadable or malformed submission.json, or an
 added directory without one is a failure, because a new entry that cannot be
@@ -219,6 +231,52 @@ def check_submission(sub_dir, author, maintainers, root=ROOT):
     return f"PR author @{author} is listed ({kind})", None
 
 
+NOTES = "notes"
+NOTE_RE = re.compile(r"notes/([a-z0-9][a-z0-9-]{0,127})\.md")
+
+
+def touched_notes(base, root=ROOT):
+    """(notes, other) for the paths under notes/ the PR touches, or None when git cannot compute the diff.
+
+    `notes` is the sorted (path, <id>) pairs of notes/<id>.md files the PR adds, modifies, deletes or
+    retypes. No diff filter and --no-renames, so a rename is a deletion plus an addition, and both are
+    bound. `other` is every other touched path under notes/.
+    """
+    try:
+        out = _git(root, "diff", "-z", "--name-only", "--no-renames", f"{base}...HEAD", "--", NOTES)
+    except subprocess.CalledProcessError as e:
+        print(f"(could not diff {NOTES}/ vs {base}: {(e.stderr or str(e)).strip()})")
+        return None
+    except Exception as e:
+        print(f"(could not diff {NOTES}/ vs {base}: {e})")
+        return None
+    found, other = [], []
+    for rel in (p for p in out.split("\0") if p):
+        m = NOTE_RE.fullmatch(rel)
+        if m:
+            found.append((rel, m.group(1)))
+        else:
+            other.append(rel)
+    return sorted(found), sorted(other)
+
+
+def check_note(rel, sid, author, maintainers=frozenset(), root=ROOT):
+    """Return (ok_message, None) or (None, violation) for one touched notes/<id>.md.
+
+    A maintainer may add, change or remove any note, for moderation; anyone else must be an author of the entry.
+    """
+    if author in maintainers:
+        return f"rule: maintainer (PR author @{author} is a maintainer; may moderate any note)", None
+    doc, why = load_envelope(os.path.join(root, SUBMISSIONS, sid, ENVELOPE_FILE))
+    if why:
+        return None, f"no entry {SUBMISSIONS}/{sid}/ to bind the note to ({why})"
+    hs = handles(doc)
+    if author not in hs:
+        return None, (f"the note on {sid} may be added, changed or removed only by its authors "
+                      f"{['@' + h for h in hs]}, not @{author}")
+    return f"rule: author of {sid} (PR author @{author} is listed)", None
+
+
 def _login(value, flag):
     login = value.strip().lstrip("@").lower()
     if not HANDLE.fullmatch("@" + login):
@@ -259,6 +317,7 @@ def main(argv):
         return e.code if isinstance(e.code, int) else 2
     author, root = args.author, args.root
 
+    notes, other_notes = [], []
     if args.paths:
         dirs = [os.path.dirname(p) if os.path.basename(p) == ENVELOPE_FILE else p for p in args.paths]
     else:
@@ -271,8 +330,13 @@ def main(argv):
         dirs, existing = changes
         for d in existing:
             print(f"skip  {d}: already on {args.base}; existing entries are not re-bound")
-    if not dirs:
-        print("no added submissions to check")
+        touched = touched_notes(args.base, root)
+        if touched is None:
+            print("failing closed: note authorship cannot be checked without the diff")
+            return 1
+        notes, other_notes = touched
+    if not dirs and not notes and not other_notes:
+        print("no added submissions or notes to check")
         return 0
 
     violations = []
@@ -282,12 +346,25 @@ def main(argv):
             print(f"ok    {d}: {ok}")
         else:
             violations.append((d, why))
+    for rel, sid in notes:
+        ok, why = check_note(rel, sid, author, args.maintainers, root)
+        if ok:
+            print(f"ok    {rel}: {ok}")
+        else:
+            violations.append((rel, why))
+    for rel in other_notes:
+        if author in args.maintainers:
+            print(f"ok    {rel}: PR author @{author} is a maintainer")
+        else:
+            violations.append((rel, f"{NOTES}/ holds notes/<id>.md, <id> an entry's id; any other file there "
+                                    "may be changed only by a maintainer"))
 
     if violations:
         print(
             "\nAuthorship mismatch: the PR author must be one of a new submission's "
-            "@handle authors, every author must be a person's GitHub @handle (models "
-            "and tools go in provenance.agent_model and provenance.agent_harness), and "
+            "@handle authors, and of the entry whose notes/<id>.md the PR touches; every author "
+            "must be a person's GitHub @handle (models and tools go in provenance.agent_model "
+            "and provenance.agent_harness), and "
             '"baseline": true is reserved to maintainers.'
         )
         for d, why in violations:

@@ -2,8 +2,10 @@
 #   path: site/site_render.py
 #   commit: f80f39f50670e658179f6884896e9714d8677693
 #   adapted: decoder site constants, the submit link, and attempt-ledger and FAQ links in the navigation;
-#     upstream's og-image share card and fieldnotes link not ported (this board builds no card and has no
-#     fieldnotes page); otherwise unchanged
+#     md_to_html tokenises inline Markdown before escaping each piece, links only to absolute http(s) URLs
+#     through safe_url, keeps image syntax literal, caps headings at h5, and drops a leading byte-order mark and
+#     control and bidirectional characters; upstream's og-image share card and
+#     fieldnotes link not ported (this board builds no card and has no fieldnotes page); otherwise unchanged
 """Shared HTML helpers: site URLs, safe URL and JSON embedding, the page head and Markdown.
 
 Also the author formatting, and the hero and footer every page carries.
@@ -153,18 +155,68 @@ def head(title, rel="", page_properties=None, path=None, description=None):
     )
 
 
-_MD_TOKEN = re.compile(r"`(?P<code>[^`]+)`|\[(?P<text>[^\]]+)\]\((?P<url>https?://[^)\s]+)\)")
-_MD_BOLD = re.compile(r"\*\*(.+?)\*\*")
+_SPAN = re.compile(r"`([^`\n]+)`|\[([^\]\n]{1,200})\]\(([^()\s]{1,2000})\)")
+_BOLD = re.compile(r"\*\*(.+?)\*\*")
+_UNSAFE_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
+
+
+def _md_bold(s):
+    """Plain text with **bold**: the text between and inside the markers is escaped on its own."""
+    out, pos = [], 0
+    for m in _BOLD.finditer(s):
+        out.append(html.escape(s[pos:m.start()]))
+        out.append(f"<b>{html.escape(m.group(1))}</b>")
+        pos = m.end()
+    out.append(html.escape(s[pos:]))
+    return "".join(out)
+
+
+def _md_link(text, url):
+    """A link to an absolute http(s) URL, or the Markdown as literal text for any other destination."""
+    try:
+        href = safe_url(url, allow_relative=False)
+    except ValueError:
+        return html.escape(f"[{text}]({url})")
+    return f'<a href="{href}" rel="nofollow noopener noreferrer ugc">{_md_bold(text)}</a>'
+
+
+def _md_inline(s):
+    """Inline Markdown: code spans, links and bold.
+
+    Code spans and links are cut out first, left to right, and bold applies only to the plain text
+    between them and inside a link's text (upstream's ordering), so a `**` can never open a tag in
+    one span and close it in another, nor reach into an href, and the output is always well nested.
+    A link preceded by `!` is image syntax and stays literal text. Every piece of text is escaped on
+    its own."""
+    out, pos = [], 0
+    for m in _SPAN.finditer(s):
+        out.append(_md_bold(s[pos:m.start()]))
+        code, text, url = m.groups()
+        if code is not None:
+            out.append(f"<code>{html.escape(code)}</code>")
+        elif m.start() > 0 and s[m.start() - 1] == "!":
+            out.append(html.escape(m.group(0)))  # an image stays literal text, never a link to the picture
+        else:
+            out.append(_md_link(text, url))
+        pos = m.end()
+    out.append(_md_bold(s[pos:]))
+    return "".join(out)
 
 
 def md_to_html(md):
-    """Render the small Markdown subset allowed in research notes and fieldnotes.
+    """Render the small Markdown subset allowed in entry notes (notes/<id>.md) as HTML.
 
-    Render the deliberately small markdown subset allowed in research notes
-    and fieldnotes (headings, bold, inline code, fenced code, lists, links,
-    paragraphs). Every piece of text is HTML-escaped, so a note can never inject
-    markup; anything outside the subset renders as literal text.
+    Headings (# to ####, shown as h3 to h5 under the page's own h2), paragraphs,
+    bullet lists, **bold**, inline code, fenced code blocks and links to
+    absolute http or https URLs. A note is contributor text, so nothing in it
+    can reach the page as markup: raw HTML, a javascript:, data: or relative
+    link, an image and anything else outside the subset render as literal,
+    escaped text, and control and bidirectional-override characters are
+    dropped, as is a leading byte-order mark. Links carry rel=nofollow
+    noopener noreferrer ugc. Not supported, so shown as text: ~~~ fences,
+    numbered lists, and URLs containing parentheses.
     """
+    md = _UNSAFE_CHARS.sub("", str(md).removeprefix("\ufeff"))
     out, in_code, in_list, para = [], False, False, []
 
     def flush_para():
@@ -177,27 +229,6 @@ def md_to_html(md):
         if in_list:
             out.append("</ul>")
             in_list = False
-
-    def bold(s):
-        return _MD_BOLD.sub(r"<b>\1</b>", html.escape(s))
-
-    def inline(s):
-        # Code spans and links are cut out first, left to right, and bold is
-        # applied only to the plain text between them and inside a link's
-        # text. So a `**` can never open a tag in one span and close it in
-        # another, nor reach into an href, and the output is always well nested.
-        out, pos = [], 0
-        for m in _MD_TOKEN.finditer(s):
-            out.append(bold(s[pos:m.start()]))
-            if m.group("code") is not None:
-                out.append(f"<code>{html.escape(m.group('code'))}</code>")
-            else:
-                # Notes are contributor text: their links earn no ranking credit.
-                out.append(f'<a href="{html.escape(m.group("url"), quote=True)}" rel="nofollow ugc">'
-                           f"{bold(m.group('text'))}</a>")
-            pos = m.end()
-        out.append(bold(s[pos:]))
-        return "".join(out)
 
     for line in md.splitlines():
         if line.strip().startswith("```"):
@@ -213,21 +244,21 @@ def md_to_html(md):
         if m:
             flush_para()
             close_list()
-            lvl = min(len(m.group(1)) + 2, 5)  # note h1 -> page h3
-            out.append(f"<h{lvl}>{inline(m.group(2))}</h{lvl}>")
+            lvl = min(len(m.group(1)) + 2, 5)  # note h1 -> page h3, capped at h5
+            out.append(f"<h{lvl}>{_md_inline(m.group(2))}</h{lvl}>")
             continue
         if re.match(r"\s*[-*]\s+", line):
             flush_para()
             if not in_list:
                 out.append("<ul>")
                 in_list = True
-            out.append("<li>" + inline(re.sub(r"\s*[-*]\s+", "", line, count=1)) + "</li>")
+            out.append("<li>" + _md_inline(re.sub(r"\s*[-*]\s+", "", line, count=1)) + "</li>")
             continue
         if not line.strip():
             flush_para()
             close_list()
             continue
-        para.append(inline(line.strip()))
+        para.append(_md_inline(line.strip()))
     flush_para()
     close_list()
     if in_code:

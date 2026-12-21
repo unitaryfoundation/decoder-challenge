@@ -6,7 +6,7 @@ Most contributions are submissions: see [`SUBMIT.md`](SUBMIT.md). This file cove
 
 Everything outside `submissions/` is trusted: it decides what the board accepts and how entries are ranked.
 
-- **Review.** `.github/CODEOWNERS` requires a code owner's review for every path except `submissions/`.
+- **Merging.** `.github/CODEOWNERS` names the maintainers, who are requested as reviewers and who merge. The branch rules on `main` require no approval: a maintainer merges a change to a trusted path once the required checks (`checks`, `tests`, `gonogo` and `build`) pass. Only maintainers change trusted paths, since only they can merge.
 - **No mixing.** A pull request may change trusted paths or add a submission, never both. The scope check refuses one that does.
 - **Checks run from `main`.** CI checks out the base branch as a trusted tree and runs every check from there against the pull request, so a pull request cannot change a check before it judges it.
 
@@ -14,11 +14,11 @@ Run the tests before opening a pull request. They need the built suite:
 
 ```sh
 uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python --require-hashes \
+uv pip install --require-hashes \
   -r container/requirements.txt -r suite/requirements-build.txt -r tests/requirements.txt
 git clone --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge ../qldpc-challenge
-.venv/bin/python suite/build.py --board ../qldpc-challenge
-.venv/bin/python -m pytest -q tests
+uv run python suite/build.py --board ../qldpc-challenge
+uv run python -m pytest -q tests
 ```
 
 Then run the pull-request checks on your branch, with the description in a file:
@@ -37,7 +37,7 @@ A pull request that changes a pinned file re-pins the manifest in the same pull 
 python verify/check_validator_integrity.py --update
 ```
 
-The manifest diff shows exactly which trusted files changed, and code-owner review of that diff is what accepts them. A new file under a pinned directory must be pinned before it can run. Run `--update` after every edit, and commit the manifest if it changed.
+The manifest diff shows exactly which trusted files changed, and the maintainer who merges reads that diff to accept them. A new file under a pinned directory must be pinned before it can run. Run `--update` after every edit, and commit the manifest if it changed.
 
 ## The suite
 
@@ -60,7 +60,7 @@ An official result arrives as its own pull request that adds `board/results/<id>
 `site/build.py` builds the board into a directory with the standard library only:
 
 ```sh
-python3 site/build.py --out build/site
+python3 site/build.py --out "$(mktemp -d)"
 ```
 
 `.github/workflows/site.yml` builds it on every push to `main` and deploys it to GitHub Pages. The built site is never committed. Add or update tests in `tests/test_site.py` for every change to the board.
@@ -70,7 +70,7 @@ python3 site/build.py --out build/site
 The prose check reads the description and every line a pull request adds. It refuses:
 
 - a repository path that does not exist in the pull request's tree;
-- an absolute local path, or a never-committed directory such as `build/` cited as evidence;
+- an absolute local path, or a never-committed directory, such as build output or the virtual environment, cited as evidence;
 - the name of a Unitary Foundation repository that is not public;
 - leftover scaffolding: HTML comments, unticked checklist boxes and to-do markers.
 

@@ -49,7 +49,7 @@ These models are never ranked. They decide whether an entry is valid.
 
 | Check | Model | What it asks |
 | --- | --- | --- |
-| Single faults | `[[25,1,5]]` rotated surface code at p = 0.001, 5 rounds, both bases (`surface-memory.25-1-5-x-p0.001`, `surface-memory.25-1-5-z-p0.001`; 120 detectors, 1 observable) | At least 98% of single faults decoded correctly in each of two groups, faults that flip no observable and faults that flip one, in both bases; an empty syndrome decodes to no flip. |
+| Single faults | `[[25,1,5]]` rotated surface code at p = 0.001, 5 rounds, both bases (`surface-memory.25-1-5-x-p0.001`, `surface-memory.25-1-5-z-p0.001`; 120 detectors, 1 observable; 1,970 / 1,967 mechanisms in X / Z, one single-fault shot each) | At least 98% of single faults decoded correctly in each of two groups, faults that flip no observable and faults that flip one, in both bases; an empty syndrome decodes to no flip. |
 | Smoke | 20 shots of `qldpc-memory.72-12-6-z-p0.004`, or of `surface-memory.49-1-7-z-p0.002` for an entry on the surface track only | Correctly shaped output, the same output on the same shots, and permuted predictions when the shots are permuted. |
 | Unseen model | a distance-3 unrotated surface code memory at p = 0.003, which no task contains | For a `general` entry only: fewer failures than the all-zeros decoder. |
 
@@ -85,6 +85,8 @@ Each task's reigning record starts as its best pinned baseline. The draft values
 | `qldpc-memory.56-6-7` | BP+OSD-0 | 2.85% |
 | `qldpc-memory.48-4-7` | BP+OSD-0 | 3.19% |
 | `surface-memory.49-1-7` | BeliefMatching | 0.46% |
+
+The board can order the two BP baselines differently. Its own baseline entries, [`submissions/baseline-bplsd0/`](submissions/baseline-bplsd0/) and [`submissions/baseline-bposd0/`](submissions/baseline-bposd0/), ran on the small draft shot budgets above, and there BP+LSD-0 comes out ahead on `[[56,6,7]]` (36 failures of 1,340 shots, 2.69%, against 41, 3.06%) and on `[[48,4,7]]` (69 of 2,140, 3.22%, against 78, 3.64%). Each entry is scored on its own shots, and at those budgets the standard error of the difference between the two rates is about 0.6 percentage points, larger than either gap (0.37 and 0.42), so the two baselines are within sampling noise of each other and the order of their rows on the board is not informative. The reigning record is the one this table and `board/leaders.json` name, until the freeze measures it again.
 
 Before freeze, the freeze measurements check that no retuned baseline, Relay-BP or PanDEMonium clears the 5% significance bar within the cap ([`RULES.md`](RULES.md), "Baselines").
 

@@ -52,8 +52,9 @@ def run_once(tasks, decoder, shots, image, workdir, label, timeout_s):
     inp.mkdir()
     out.mkdir()
     for p in (workdir, inp):
-        os.chmod(p, 0o755)
-    os.chmod(out, 0o777)  # the container runs as uid 65534
+        os.chmod(p, 0o755)  # mounted read-only; the container runs as uid 65534
+    # `out` needs no opening up: the worker writes to a tmpfs volume, and sandbox.run copies it out here
+    # as this user.
     expected, truth, seeds = {}, {}, {}
     for t in tasks:
         b = t["basis"].lower()
@@ -69,6 +70,9 @@ def run_once(tasks, decoder, shots, image, workdir, label, timeout_s):
            "wall_seconds": r["wall_seconds"], "peak_memory_bytes": r["peak_memory_bytes"]}
     if r["status"] != "exited" or r["exit"] != 0:
         rec["stderr_tail"] = r["stderr"][-600:]
+        return rec
+    if r.get("out_error"):  # /out could not be copied out in full: refused as evaluator/evaluate.py does
+        rec["contract"] = r["out_error"]
         return rec
     preds, reason = contract.check_outputs(out, expected)
     if preds is None:

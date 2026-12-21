@@ -134,6 +134,7 @@ def test_a_file_over_the_cap_is_not_read(tmp_path):
     ("_symlinks", "a symbolic link"),
     pytest.param("_fifo", "a FIFO", marks=fifo_only),
     ("_directory", "a directory"),
+    ("_socket", "a socket"),
 ])
 def test_the_hostile_swaps_are_refused(tmp_path, monkeypatch, decoder, kind):
     hostile = pytest.importorskip("hostile")
@@ -162,6 +163,14 @@ def test_the_kind_of_an_unknown_entry_is_not_said_twice():
     assert contract._not_regular("x", 0) == "x in /out is an entry of another type, not a regular file"
 
 
+def test_the_hostile_zip_archive_is_refused(tmp_path, monkeypatch):
+    hostile = pytest.importorskip("hostile")
+    monkeypatch.setattr(hostile, "OUT", tmp_path)
+    honest(tmp_path)
+    hostile._npz()
+    assert contract.check_outputs(tmp_path, EXPECTED) == (None, "z_pred.npy is not a plain array: NpzFile")
+
+
 def test_a_swap_is_registered_once_per_decoder(monkeypatch):
     import hostile
     calls = []
@@ -186,7 +195,7 @@ def test_a_flood_of_unexpected_names_gives_a_bounded_reason(tmp_path):
         (tmp_path / f"f{i:05d}{'x' * 200}").write_bytes(b"")
     preds, why = contract.check_outputs(tmp_path, EXPECTED)
     assert preds is None
-    assert why.startswith("unexpected files in /out: 'f00000" + "x" * 58 + "...', ")
+    assert why.startswith("unexpected files in /out: 'f00000" + "x" * 57 + "..., ")
     assert why.endswith(f" and {5000 - contract.SHOWN_NAMES} more")
     assert why.count("'f") == contract.SHOWN_NAMES
     shown = contract.SHOWN_NAMES * (contract.SHOWN_NAME_CHARS + len("'...', "))
@@ -200,10 +209,29 @@ def test_exactly_the_shown_number_of_names_has_no_count():
 
 
 def test_a_shown_name_is_cut_and_escaped():
-    assert contract.shown_name("a" * contract.SHOWN_NAME_CHARS) == repr("a" * contract.SHOWN_NAME_CHARS)
-    assert contract.shown_name("a" * 100, limit=4) == "'aaaa...'"
+    name = "a" * (contract.SHOWN_NAME_CHARS - 2)
+    assert contract.shown_name(name) == repr(name)
+    assert contract.shown_name("a" * 100, limit=4) == "'aaa..."
     # Bytes that are not UTF-8 come back from listdir as lone surrogates; repr escapes them.
     assert contract.shown_name("bad\udcff\n") == "'bad\\udcff\\n'"
+
+
+@pytest.mark.parametrize("piece", ["\udcff", "\n", "'", "\u00e9", "\x00"])
+def test_names_whose_escapes_are_long_still_give_a_bounded_reason(piece):
+    # Cut after repr: an undecodable byte is six characters in repr, a newline two.
+    names = {f"{i}" + piece * 250 for i in range(3 * contract.SHOWN_NAMES)}
+    assert all(len(contract.shown_name(n)) <= contract.SHOWN_NAME_CHARS + 3 for n in names)
+    why = contract.unexpected(names)
+    assert len(why) <= 100 + contract.SHOWN_NAMES * (contract.SHOWN_NAME_CHARS + len("..., ")) < 1024
+    assert why.endswith(f" and {2 * contract.SHOWN_NAMES} more")
+
+
+def test_a_zip_archive_under_the_prediction_name_is_refused_not_raised(tmp_path):
+    honest(tmp_path)
+    with open(tmp_path / "z_pred.npy", "wb") as f:
+        np.savez(f, z=np.zeros((5, 1), dtype=np.uint8))
+    preds, why = contract.check_outputs(tmp_path, EXPECTED)
+    assert preds is None and why == "z_pred.npy is not a plain array: NpzFile"
 
 
 @pytest.mark.parametrize("decoder, count, size, keep", [
