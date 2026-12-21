@@ -1,0 +1,52 @@
+name: Proposal
+description: Propose a new task, a baseline or a rule change, with the measurements that support it.
+title: "Proposal: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Until the v0.1 freeze, tasks, caps and baselines can still change. After it, a frozen task is
+        never edited: a change to it becomes a new task version, which resets the attempt counts on that
+        task alone (RULES.md, "Significant records").
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of change
+      options:
+        - A new task
+        - A new or retuned baseline
+        - A rule change
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: The change
+      description: What should change, and in which files if you know.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What the change fixes or adds for entrants or readers of the board.
+    validations:
+      required: true
+  - type: textarea
+    id: measurements
+    attributes:
+      label: Measurements
+      description: >-
+        The numbers that support it, with how you got them: the commit, the command, the shots and the
+        seeds. Measurements on the pinned runner count for time caps; anything else is a reference.
+    validations:
+      required: true
+  - type: checkboxes
+    id: freeze
+    attributes:
+      label: Freeze
+      options:
+        - label: I understand that a change to a task after the freeze becomes a new task version.
+          required: true

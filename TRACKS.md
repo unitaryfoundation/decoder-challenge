@@ -1,0 +1,93 @@
+# Tracks and tasks
+
+Two tracks group the v0.1 tasks, and a correctness gate checks every entry before any task is scored. A track is a grouping, never a ranking: each task has its own reigning record in each training regime, and no figure is summed over a track.
+
+[`suite/suite.json`](suite/suite.json) defines the tasks and [`suite/tasks/MANIFEST.json`](suite/tasks/MANIFEST.json) pins every circuit and model by SHA-256; both are binding. [`RULES.md`](RULES.md) says how a task is run and ranked. **Status: draft.** The suite (`0.1.0-draft`) is not frozen, and every budget, cap and baseline figure below can still change.
+
+## The tracks
+
+- **`qldpc-memory`:** curated qLDPC codes under circuit-level noise, the flagship ranked track. Three tasks.
+- **`surface-memory`:** the `[[49,1,7]]` rotated surface code, a ranked reference. Correlated matching is close to optimal here, so significant records are expected to be rare. It is one of the 4 ranked tasks of the significance test, and its role in `suite/suite.json` is `reference`.
+
+A submission names one track in `track_id`, or `all`, and lists its tasks in `task_ids`.
+
+## The tasks
+
+Every task is a memory experiment run in the X and the Z memory basis, with the shots split equally between them. The ranked number, the block logical failure rate (LFR), pools the two bases.
+
+| Task | Code | Circuit | p | Rounds | Detectors | Observables | Mechanisms (X / Z) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `qldpc-memory.72-12-6` | `[[72,12,6]]` bivariate bicycle | unflagged syndrome circuit | 0.004 | 6 | 432 | 12 | 16,200 / 16,164 |
+| `qldpc-memory.56-6-7` | `[[56,6,7]]` two-block group-algebra (coset) | unflagged syndrome circuit | 0.004 | 7 | 392 | 6 | 14,784 / 14,784 |
+| `qldpc-memory.48-4-7` | `[[48,4,7]]` generalized bicycle | one-flag syndrome circuit | 0.0035 | 7 | 672 | 4 | 12,000 / 12,000 |
+| `surface-memory.49-1-7` | `[[49,1,7]]` rotated surface code | decomposed model | 0.002 | 7 | 336 | 1 | 6,091 / 6,090 |
+
+The detector and observable counts are the same in both bases. A task's model for one basis has the id `<task>-<basis>-p<p>`, for example `qldpc-memory.72-12-6-z-p0.004`.
+
+### Circuits and noise
+
+Every circuit is `circuits/<code>/memory_<basis>.stim` from [`unitaryfoundation/qldpc-challenge`](https://github.com/unitaryfoundation/qldpc-challenge) at the commit pinned in `suite/suite.json`. The round count equals the code distance.
+
+The noise is that board's uniform circuit-level recipe: `X_ERROR`, `Z_ERROR`, `DEPOLARIZE1`, `DEPOLARIZE2` and measurement flips, all at one rate. The board commits its circuits at p = 0.001, and [`suite/build.py`](suite/build.py) substitutes the task's p for that rate on every channel. It refuses a circuit with any other noise channel or rate.
+
+The surface-code models have their errors decomposed into edges, so matching decoders can read them. The qLDPC models are not decomposed. Each built circuit and model must pass `emlint` with no errors or warnings, and the manifest records every check's outcome.
+
+### Budgets and caps (draft)
+
+| Task | Shots per basis | Nominal time cap |
+| --- | ---: | ---: |
+| `qldpc-memory.72-12-6` | 530 | 9,000 s |
+| `qldpc-memory.56-6-7` | 670 | 9,000 s |
+| `qldpc-memory.48-4-7` | 1,070 | 9,000 s |
+| `surface-memory.49-1-7` | 9,400 | 9,000 s |
+
+The cap covers compile and decode for both bases. Each official job calibrates it on its own runner, as 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, held to at most 1.5× the nominal cap. The shot budgets are what 10× serial BP+LSD-0 decodes in 9,000 s on the median runner of the freeze timing. The decoder runs on one CPU with 4,096 MB of memory and no network. [`RULES.md`](RULES.md), "How it runs" and "Shot budgets", gives the details. The minimum detectable effect of each task is published at freeze.
+
+## The correctness gate
+
+These models are never ranked. They decide whether an entry is valid.
+
+| Check | Model | What it asks |
+| --- | --- | --- |
+| Single faults | `[[25,1,5]]` rotated surface code at p = 0.001, 5 rounds, both bases (`surface-memory.25-1-5-x-p0.001`, `surface-memory.25-1-5-z-p0.001`; 120 detectors, 1 observable) | At least 98% of single faults decoded correctly in each of two groups, faults that flip no observable and faults that flip one, in both bases; an empty syndrome decodes to no flip. |
+| Smoke | 20 shots of `qldpc-memory.72-12-6-z-p0.004`, or of `surface-memory.49-1-7-z-p0.002` for an entry on the surface track only | Correctly shaped output, the same output on the same shots, and permuted predictions when the shots are permuted. |
+| Unseen model | a distance-3 unrotated surface code memory at p = 0.003, which no task contains | For a `general` entry only: fewer failures than the all-zeros decoder. |
+
+[`evaluator/evaluate.py`](evaluator/evaluate.py) runs all three in its `checks` command.
+
+## Training regimes
+
+Every submission declares one of two regimes, and each `(task, regime)` has its own reigning record:
+
+- **`general`:** the decoder works from the detector error model alone. It must also pass the unseen-model check.
+- **`instance_specific`:** the decoder was tuned or trained on these tasks.
+
+A `general` significant record also replaces the `instance_specific` leader on that task if it passes the same test against that leader. An `instance_specific` record never replaces the `general` leader.
+
+## Baselines
+
+The pinned baselines are in [`baselines/baselines.py`](baselines/baselines.py), and their settings are recorded under `baselines` in `suite/suite.json`. Each is also an ordinary entry, `submissions/baseline-<name>/`.
+
+| Baseline | Settings | Tasks |
+| --- | --- | --- |
+| BP+LSD-0 (`bplsd0`) | serial min-sum BP, scaling 0.625, LSD order 0, priors from the model | all four |
+| BP+OSD-0 (`bposd0`) | serial min-sum BP, scaling 0.625, OSD order 0, priors from the model | all four |
+| PyMatching (`pymatching`) | PyMatching 2 on the decomposed model | `surface-memory.49-1-7` |
+| BeliefMatching (`beliefmatching`) | BeliefMatching, 20 BP iterations | `surface-memory.49-1-7` |
+
+The BP iteration count is pinned at freeze; its draft value is 30. Serial BP+LSD-0 also sets each job's time cap.
+
+Each task's reigning record starts as its best pinned baseline. The draft values come from the main freeze run (`max_iter` 30, both bases pooled), recorded in [`freeze/main_run.json`](freeze/main_run.json), and [`board/leaders.json`](board/leaders.json) names the initial leaders:
+
+| Task | Best baseline (draft) | LFR (draft) |
+| --- | --- | ---: |
+| `qldpc-memory.72-12-6` | BP+OSD-0 | 4.79% |
+| `qldpc-memory.56-6-7` | BP+OSD-0 | 2.85% |
+| `qldpc-memory.48-4-7` | BP+OSD-0 | 3.19% |
+| `surface-memory.49-1-7` | BeliefMatching | 0.46% |
+
+Before freeze, the freeze measurements check that no retuned baseline, Relay-BP or PanDEMonium clears the 5% significance bar within the cap ([`RULES.md`](RULES.md), "Baselines").
+
+## Out of scope for v0.1
+
+Biased, SI1000 and erasure noise, held-out codes, and larger codes are not in v0.1. `[[90,4,9]]`, `[[96,4,10]]`, `[[130,14,6]]` and `[[144,12,12]]` are v0.2 candidates.

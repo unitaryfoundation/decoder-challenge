@@ -1,0 +1,50 @@
+name: Literature or method suggestion
+description: Suggest a published decoder or method that should be on the board.
+title: "Literature: "
+labels: ["literature"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        These suggestions feed the plan to seed the board with decoders from the literature (#64). Anyone
+        may then turn one into an entry, as SUBMIT.md describes.
+  - type: input
+    id: paper
+    attributes:
+      label: Paper
+      description: Title and a stable link (arXiv id, DOI or journal page).
+      placeholder: "Title, arXiv:XXXX.XXXXX"
+    validations:
+      required: true
+  - type: dropdown
+    id: code
+    attributes:
+      label: Is its code public?
+      options:
+        - "Yes, under an open-source license"
+        - "Yes, but the license is unclear or restrictive"
+        - "No"
+        - "I don't know"
+    validations:
+      required: true
+  - type: input
+    id: code-link
+    attributes:
+      label: Code
+      description: The link to the code, if public.
+  - type: textarea
+    id: method
+    attributes:
+      label: Method
+      description: >-
+        What the decoder does, whether it needs training on the tasks (`instance_specific`) or works from
+        the detector error model alone (`general`), and which tasks it fits.
+    validations:
+      required: true
+  - type: textarea
+    id: fit
+    attributes:
+      label: Fit with the rules
+      description: >-
+        Whether it can run as pure Python on one CPU with the packages pinned in
+        `container/requirements.txt`, and any reported results to compare with.
