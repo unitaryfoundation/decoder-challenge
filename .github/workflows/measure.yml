@@ -73,7 +73,8 @@ jobs:
           print("stage=" + {"sweep": "screen", "confirm": "confirm"}.get(phase, ""))
           print("source_run=" + str(s.get("source_run") or ""))
           # The confirm stage reads its own timing run (the tuned picks and the surface settings) and the
-          # screen's, so a survivor timed only in the screen's run keeps its time ratio.
+          # timing run of the screen, so a survivor timed only there keeps its time ratio.
+          # No single quotes in this script: it is one single-quoted shell argument.
           print("timing_run=" + str((c if phase == "confirm" else s).get("timing_run") or ""))
           print("timing_run_2=" + (str(s.get("timing_run") or "") if phase == "confirm" else ""))
           print("screen_run=" + str(c.get("screen_run") or ""))' "$phase" >> "$GITHUB_OUTPUT"
