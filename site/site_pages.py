@@ -10,9 +10,9 @@ submission declares is labelled as declared or self-reported.
 import html
 import json
 
-from site_data import (CODE_TEXT, REGIMES, TRACKS, draft_baseline, in_regime, is_draft, is_record, is_valid,
-                       known_answer_gate, leader, leader_name, replaces_instance_specific, task_budget, task_result,
-                       valid_rows)
+from site_data import (CODE_TEXT, REGIMES, TRACKS, draft_baseline, evidence_level, in_regime, is_draft,
+                       is_record, is_valid, known_answer_gate, leader, leader_name, replaces_instance_specific,
+                       task_budget, task_result, valid_rows)
 from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, page_footer, \
     page_hero, safe_url
 
@@ -107,7 +107,17 @@ def chips(e, task):
         out.append("<span class='lvl valid'>valid</span>")
     else:
         out.append("<span class='lvl invalid'>invalid</span>")
-    return " ".join(out)
+    out.append(evidence_chip(e, task))
+    return " ".join(x for x in out if x)
+
+
+def evidence_chip(e, task):
+    """The result's evidence level (RULES.md), or nothing when it has none."""
+    lvl = evidence_level(e, task)
+    if not lvl:
+        return ""
+    return (f"<span class='lvl evidence' title='Evidence level, defined in RULES.md'>"
+            f"{esc(lvl.replace('_', ' '))}</span>")
 
 
 def interval(pooled):
