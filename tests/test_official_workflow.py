@@ -107,6 +107,7 @@ def test_publish_dispatches_no_workflow_and_tells_the_maintainer_to_approve_the_
     assert '$order$approve"' in after
     approve = publish.split('approve="', 1)[1].split('"\n', 1)[0]
     assert "approve the waiting workflow runs" in approve and "close and reopen" in approve
+    assert "If main has moved on since" in approve  # approved runs keep the old merge with main
     for name in REQUIRED:
         assert name in approve, name
 
@@ -129,6 +130,7 @@ def test_contributing_documents_the_maintainers_approval_of_a_results_pull_reque
     text = (ROOT / "CONTRIBUTING.md").read_text()
     section = text.split("## Results and reigning records", 1)[1].split("\n## ", 1)[0]
     assert "approves the waiting runs" in section and "closes and reopens it" in section
+    assert "if `main` has moved on since" in section
 
 
 # The prepare job's guards, run through bash as the runner runs them, with a fake gh.

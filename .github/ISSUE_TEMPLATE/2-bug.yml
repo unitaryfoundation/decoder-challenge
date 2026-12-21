@@ -1,0 +1,54 @@
+name: Bug in the evaluator or checks
+description: The evaluator, the runner, a pull-request check, a workflow or the board does something it should not.
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        A way around the checks, the sandbox or the evaluator is a security problem: report it privately,
+        not here. For a question about one result on the board, use "Result question".
+  - type: dropdown
+    id: component
+    attributes:
+      label: Where
+      options:
+        - Evaluator, runner or worker container
+        - Pull-request checks (pr-checks, preflight)
+        - Official run or results pull request
+        - Suite build
+        - Board
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: run
+    attributes:
+      label: Workflow run
+      description: The link to the run that failed, if it happened on GitHub Actions.
+      placeholder: https://github.com/unitaryfoundation/decoder-challenge/actions/runs/...
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The command you ran, or the pull request that triggered the run.
+      render: shell
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The output or the log lines that show it. Leave out tokens and anything private.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: The commit of this repository you ran from, if local.

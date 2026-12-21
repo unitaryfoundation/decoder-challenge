@@ -1,0 +1,63 @@
+name: Result question
+description: A result on the board looks wrong to you, such as a verdict, a DNF or a timing.
+title: "Result: "
+labels: ["board"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Use this form for one official result. A failure of the evaluator or of the checks themselves
+        belongs in "Bug in the evaluator or checks". A security problem goes to private reporting, never
+        to a public issue.
+  - type: input
+    id: entry
+    attributes:
+      label: Entry
+      description: The entry's directory, as in `submissions/<id>/`.
+      placeholder: submissions/my-decoder-1/
+    validations:
+      required: true
+  - type: input
+    id: task
+    attributes:
+      label: Task
+      description: The task id from `suite/suite.json`, and the basis if it matters.
+      placeholder: qldpc-memory.72-12-6
+    validations:
+      required: true
+  - type: dropdown
+    id: what
+    attributes:
+      label: What looks wrong
+      options:
+        - The verdict (significant record or not)
+        - A DNF or a failed run
+        - The timing or the time cap
+        - The logical failure rate or its interval
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: run
+    attributes:
+      label: Official run
+      description: The link to the workflow run that produced the result.
+      placeholder: https://github.com/unitaryfoundation/decoder-challenge/actions/runs/...
+    validations:
+      required: true
+  - type: input
+    id: envelope
+    attributes:
+      label: Result envelope
+      description: The link to the result's file under `board/results/`, or to the results pull request.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What you expected and why
+      description: >-
+        Say what you expected instead and what you based it on, for example a local run with the command
+        and its output.
+    validations:
+      required: true
