@@ -212,16 +212,18 @@ def progress_points(board, task, regime):
 
 
 def progress_chart(board, task, regime):
-    """The running-best chart of one task and regime, with its caption, or "" before any entry is valid."""
+    """The record chart of one task and regime, with its caption, or "" before any entry is valid."""
     points, baselines = progress_points(board, task, regime)
-    svg = running_best_svg(points, baselines, f"Best pooled LFR on {task}, {regime}, "
-                                              "after each result")
+    svg = running_best_svg(points, baselines, f"Reigning record pooled LFR on {task}, {regime}, after each "
+                                              "result: it starts at the best baseline and moves only at a "
+                                              "significant record; each entry's own LFR is a dot")
     if not svg:
         return ""
-    return ("<figure class=progress>" + svg + "<figcaption class=note>Best pooled LFR after each result reached "
-            "main, on a log scale; each dot is one entry's own LFR, a highlighted dot a significant record, and the "
-            "dashed lines the pinned baselines. Each entry is measured on its own fresh shots, so the line ranks "
-            "nothing that the table does not.</figcaption></figure>")
+    return ("<figure class=progress>" + svg + "<figcaption class=note>The reigning record after each result "
+            "reached main, on a log scale. The solid line starts at the best pinned baseline and steps only at a "
+            "significant record (a highlighted dot); every other dot is one entry's own pooled LFR, which a lower "
+            "draw can put under the line without beating the record in the paired test. The dashed lines are the "
+            "pinned baselines. The chart ranks nothing that the table does not.</figcaption></figure>")
 
 
 DRAFT_CHIP = "<span class='lvl draft'>draft</span>"

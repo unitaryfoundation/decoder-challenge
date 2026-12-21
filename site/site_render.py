@@ -3,7 +3,8 @@
 #   commit: f80f39f50670e658179f6884896e9714d8677693
 #   adapted: decoder site constants, the submit link, and attempt-ledger and FAQ links in the navigation;
 #     md_to_html tokenises inline Markdown before escaping each piece, links only to absolute http(s) URLs
-#     through safe_url, and drops control and bidirectional characters; upstream's og-image share card and
+#     through safe_url, keeps image syntax literal, caps headings at h5, and drops a leading byte-order mark and
+#     control and bidirectional characters; upstream's og-image share card and
 #     fieldnotes link not ported (this board builds no card and has no fieldnotes page); otherwise unchanged
 """Shared HTML helpers: site URLs, safe URL and JSON embedding, the page head and Markdown.
 
@@ -185,12 +186,18 @@ def _md_inline(s):
     Code spans and links are cut out first, left to right, and bold applies only to the plain text
     between them and inside a link's text (upstream's ordering), so a `**` can never open a tag in
     one span and close it in another, nor reach into an href, and the output is always well nested.
-    Every piece of text is escaped on its own."""
+    A link preceded by `!` is image syntax and stays literal text. Every piece of text is escaped on
+    its own."""
     out, pos = [], 0
     for m in _SPAN.finditer(s):
         out.append(_md_bold(s[pos:m.start()]))
         code, text, url = m.groups()
-        out.append(f"<code>{html.escape(code)}</code>" if code is not None else _md_link(text, url))
+        if code is not None:
+            out.append(f"<code>{html.escape(code)}</code>")
+        elif m.start() > 0 and s[m.start() - 1] == "!":
+            out.append(html.escape(m.group(0)))  # an image stays literal text, never a link to the picture
+        else:
+            out.append(_md_link(text, url))
         pos = m.end()
     out.append(_md_bold(s[pos:]))
     return "".join(out)
@@ -205,9 +212,11 @@ def md_to_html(md):
     can reach the page as markup: raw HTML, a javascript:, data: or relative
     link, an image and anything else outside the subset render as literal,
     escaped text, and control and bidirectional-override characters are
-    dropped. Links carry rel=nofollow noopener noreferrer ugc.
+    dropped, as is a leading byte-order mark. Links carry rel=nofollow
+    noopener noreferrer ugc. Not supported, so shown as text: ~~~ fences,
+    numbered lists, and URLs containing parentheses.
     """
-    md = _UNSAFE_CHARS.sub("", str(md))
+    md = _UNSAFE_CHARS.sub("", str(md).removeprefix("\ufeff"))
     out, in_code, in_list, para = [], False, False, []
 
     def flush_para():
@@ -235,7 +244,7 @@ def md_to_html(md):
         if m:
             flush_para()
             close_list()
-            lvl = len(m.group(1)) + 2  # note h1 -> page h3
+            lvl = min(len(m.group(1)) + 2, 5)  # note h1 -> page h3, capped at h5
             out.append(f"<h{lvl}>{_md_inline(m.group(2))}</h{lvl}>")
             continue
         if re.match(r"\s*[-*]\s+", line):

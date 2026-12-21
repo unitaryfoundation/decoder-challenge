@@ -85,10 +85,17 @@ MAX_NOTE_BYTES = 32 * 1024
 def read_note(root, sid):
     """The text of notes/<sid>.md, or None when it is absent, not a regular file, over MAX_NOTE_BYTES or not UTF-8.
 
-    The note is contributor text: the entry page renders it with md_to_html, which escapes it. A symlink
-    is never followed, so a note cannot pull another file of the checkout onto the board.
+    The note is contributor text: the entry page renders it with md_to_html, which escapes it. What is
+    guaranteed: the file read is the regular file at <real root>/notes/<sid>.md, where <real root> is the
+    repository root with its own symlinks resolved. Neither notes/ nor the note may be a symlink, and
+    <sid> may not lead elsewhere ("..", "/"): the note's resolved path must equal that path exactly, or no
+    note is shown. The final open refuses a symlink (O_NOFOLLOW) and checks it opened the same file it
+    resolved, so a note cannot pull another file of the checkout onto the board.
     """
-    path = pathlib.Path(root) / "notes" / f"{sid}.md"
+    real_root = os.path.realpath(root)
+    path = os.path.join(real_root, "notes", f"{sid}.md")
+    if os.path.realpath(path) != path:
+        return None
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     except OSError:
@@ -97,8 +104,12 @@ def read_note(root, sid):
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_NOTE_BYTES:
             return None
+        if os.path.realpath(path) != path or not os.path.samestat(st, os.stat(path, follow_symlinks=False)):
+            return None
         with os.fdopen(fd, "rb", closefd=False) as f:
             raw = f.read(MAX_NOTE_BYTES + 1)
+    except OSError:
+        return None
     finally:
         os.close(fd)
     if len(raw) > MAX_NOTE_BYTES:

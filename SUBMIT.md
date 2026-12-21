@@ -104,8 +104,8 @@ The pull request checks run without secrets: the trust-boundary checks and a pre
 
 ## 4. Optional: a note on your entry
 
-You may describe how the decoder works in `notes/<id>.md`, a Markdown file named after your entry's `submissions/<id>/`. The entry's page on the board shows it under "Notes from the authors", labelled as your own text, not something the evaluator checked. Open it as a separate pull request once your entry is on `main`, because a submission pull request carries nothing outside `submissions/<id>/`. A maintainer reviews it.
+You may describe how the decoder works in `notes/<id>.md`, a Markdown file named after your entry's `submissions/<id>/`. The entry's page on the board shows it under "Notes from the authors", labelled as your own text, not something the evaluator checked. Open it as a separate pull request once your entry is on `main`, because a submission pull request carries nothing outside `submissions/<id>/` and the scope check refuses one that adds a note. The note's pull request must be opened by one of the entry's `authors`, as for the submission: the authorship check refuses a note added, changed or removed by anyone else. A maintainer reviews it.
 
 - **Format:** a regular UTF-8 file of at most 32 KiB.
-- **Markdown:** headings (`#` to `####`), paragraphs, bullet lists, `**bold**`, inline code, fenced code blocks, and links to absolute `https://` or `http://` URLs. Everything else is shown as literal text, including raw HTML, images, relative links and other link schemes.
+- **Markdown:** headings (`#` to `####`), paragraphs, bullet lists, `**bold**`, inline code, code blocks fenced with three backticks, and links to absolute `https://` or `http://` URLs. Everything else is shown as literal text, including raw HTML, images (`![alt](url)`), relative links, other link schemes, `~~~` fences, numbered lists and links whose URL contains parentheses.
 - **Prose check:** `verify/check_prose.py` reads the note as it reads a pull request description. Cite only paths that exist in this repository, name and pin any external source, and leave no HTML comments or to-do markers.

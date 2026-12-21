@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import math
 import pathlib
 import re
 import shutil
@@ -797,7 +798,7 @@ def charts(html_text):
     return re.findall(r"<svg class=chart.*?</svg>", html_text, re.S)
 
 
-def test_task_pages_chart_the_running_best_per_regime_with_records_and_baseline_lines(tmp_path):
+def test_task_pages_chart_the_reigning_record_per_regime_with_records_and_baseline_lines(tmp_path):
     root = tree(tmp_path)
     add_baseline(root, "baseline-bplsd0", QL, 40)
     add_baseline(root, "baseline-bposd0", QL, 44)
@@ -812,28 +813,77 @@ def test_task_pages_chart_the_running_best_per_regime_with_records_and_baseline_
     assert general.count("<circle") == 3 and general.count('class="pt sig"') == 1
     assert "a2: LFR 0.015 &middot; significant record" in general
     assert general.count("<line class=base") == 2 and "BP+LSD-0" in general and "BP+OSD-0" in general
-    assert 'aria-label="Best pooled LFR on qldpc-memory.72-12-6, general, after each result"' in general
-    # The running best never rises (SVG y grows downwards), and it starts from the best baseline.
+    assert 'aria-label="Reigning record pooled LFR on qldpc-memory.72-12-6, general, after each result: it starts ' \
+        'at the best baseline and moves only at a significant record' in general
+    assert "Best pooled LFR" not in page
+    # The line starts at the best baseline and steps once, at a2's record (SVG y grows downwards).
     d = re.search(r'class=run d="([^"]+)"', general).group(1)
     ys = [float(y) for y in re.findall(r"[ML][\d.]+,([\d.]+)", d)]
-    assert all(later >= earlier - 1e-9 for earlier, later in zip(ys, ys[1:])) and ys[-1] > ys[0]
+    assert len(set(ys)) == 2 and ys[-1] > ys[0]
     assert specific.count("<circle") == 1 and "z0: LFR 0<" in specific and "text-anchor=end>0</text>" in specific
-    assert "dashed lines the pinned baselines" in page
+    assert "steps only at a significant record" in page and "The dashed lines are the pinned baselines" in page
     # A task with an entry but no baseline on the board falls back to the freeze run's draft baseline, if any.
     assert len(charts(read(tmp_path, f"tasks/{SURF}.html"))) == 1
     # Before any non-baseline entry is valid, there is no chart.
     assert charts(read(tmp_path, "tasks/qldpc-memory.56-6-7.html")) == []
 
 
-def test_the_running_best_line_steps_down_only():
-    svg = site_charts.running_best_svg([("a", 0.02, False, False), ("b", 0.01, True, True), ("c", 0.03, False, False)],
-                                       [("base", 0.025)], "x")
+def _line_ys(svg):
     d = re.search(r'class=run d="([^"]+)"', svg).group(1)
-    ys = [float(y) for y in re.findall(r"[ML][\d.]+,([\d.]+)", d)]
-    assert all(later >= earlier - 1e-9 for earlier, later in zip(ys, ys[1:]))  # SVG y grows downwards
-    assert "significant record (draft)" in svg
+    return [float(y) for y in re.findall(r"[ML][\d.]+,([\d.]+)", d)]
+
+
+def _dot_y(svg, sid):
+    return float(re.search(rf'cy=([\d.]+) r=\d+><title>{sid}:', svg).group(1))
+
+
+def test_the_line_steps_only_at_significant_records():
+    # a's lucky draw is under the baseline but not a record: it is a dot, and the line stays at the baseline.
+    svg = site_charts.running_best_svg([("a", 0.01, False, False), ("b", 0.015, True, True), ("c", 0.005, False, False),
+                                        ("d", 0.012, True, False)], [("base", 0.025), ("other", 0.03)], "x")
+    ys = _line_ys(svg)
+    assert ys[0] == ys[1] and ys[1] < _dot_y(svg, "a")  # flat from the best baseline past a
+    assert sorted(set(ys)) == sorted({ys[0], _dot_y(svg, "b"), _dot_y(svg, "d")})
+    assert ys[-1] == _dot_y(svg, "d") and _dot_y(svg, "c") > ys[-1]  # c, lower still, does not move it
+    assert svg.count("<circle") == 4 and "significant record (draft)" in svg
+    # With no baseline and no record there is no line, only dots; with no baseline it starts at the first record.
+    assert "class=run" not in site_charts.running_best_svg([("a", 0.01, False, False)], [], "x")
+    ys = _line_ys(site_charts.running_best_svg([("a", 0.02, False, False), ("b", 0.01, True, False)], [], "x"))
+    assert len(set(ys)) == 1
     assert site_charts.running_best_svg([], [("base", 0.1)], "x") == ""
     assert site_charts.running_best_svg([("a", float("nan"), False, False)], [], "x") == ""
+
+
+def _tick_labels(svg):
+    return re.findall(r"text-anchor=end>([^<]+)</text>", svg)[:-1]  # the last is the "result n" label
+
+
+@pytest.mark.parametrize("lo, hi", [(-1.67, -1.37), (-1.62, -1.32), (-2.5, -2.2), (-1.0, -0.7), (-3.31, -3.0)])
+def test_a_narrow_range_still_gets_at_least_two_ticks_inside_it(lo, hi):
+    ticks = site_charts._ticks(lo, hi)
+    assert len(ticks) >= 2 and all(lo <= math.log10(t) <= hi for t in ticks), ticks
+    assert ticks == sorted(set(ticks))
+
+
+def test_ticks_on_the_review_cases():
+    # _ticks(-1.67, -1.37) had no round 1-2-5 tick at all: the finer set gives 0.03, the range's ends the rest.
+    assert site_charts._ticks(-1.67, -1.37) == [0.022, 0.03, 0.042]
+    assert site_charts._ticks(-4, 0) == [1e-4, 1e-3, 1e-2, 0.1, 1.0]
+    assert len(site_charts._ticks(-9, 0)) <= 6
+    # An entry at 0.030 against a single baseline at 0.032.
+    assert len(_tick_labels(site_charts.running_best_svg([("a", 0.030, False, False)], [("base", 0.032)], "x"))) >= 2
+    # The freeze run's best baselines, with a first entry 5% under each.
+    for base in (0.0479, 0.0285, 0.0319, 0.0046):
+        svg = site_charts.running_best_svg([("a", base * 0.95, False, False)], [("base", base)], "x")
+        assert len(_tick_labels(svg)) >= 2, base
+
+
+def test_baseline_labels_close_together_are_kept_apart():
+    svg = site_charts.running_best_svg([("a", 0.003, False, False)], [("BP+OSD-0", 0.0046), ("BeliefMatching", 0.0047),
+                                                                       ("Third", 0.00475)], "x")
+    ys = sorted(float(y) for y in re.findall(r"<text class=basel x=[\d.]+ y=([\d.]+)>", svg))
+    assert len(ys) == 3 and all(b - a >= site_charts.LABEL_GAP - 1e-6 for a, b in zip(ys, ys[1:]))
+    assert site_charts._label_ys([100, 95, 110, 130]) == [107, 95, 119, 131]
 
 
 def test_chart_labels_are_escaped():
@@ -877,6 +927,8 @@ def test_a_hostile_note_renders_as_inert_text(tmp_path):
     assert "<h3>Method &lt;script&gt;alert(1)&lt;/script&gt;</h3>" in note
     assert "<b>bold &lt;i&gt;x&lt;/i&gt;</b>" in note and "<code>&lt;code&gt;</code>" in note
     assert "[js](javascript:alert(1))" in note and "&lt;/pre&gt;&lt;script&gt;" in note
+    # Image syntax stays literal text: no link to the picture.
+    assert "![img](https://evil.example/i.png)" in note and "evil.example/i.png\"" not in note
     assert "notes/a1.md" in page and "not checked by the evaluator" in page
 
 
@@ -898,6 +950,41 @@ def test_notes_are_optional_and_only_regular_small_utf8_files_render(tmp_path):
     for sid in ("none", "linked", "big", "latin", "dir"):
         page = read(tmp_path, f"entries/{sid}.html")
         assert "Notes from the authors" not in page and "SECRET" not in page, sid
+
+
+def test_md_to_html_caps_headings_at_h5_strips_a_bom_and_keeps_images_and_unsupported_syntax_literal():
+    assert site_render.md_to_html("# a\n## b\n### c\n#### d") == "<h3>a</h3>\n<h4>b</h4>\n<h5>c</h5>\n<h5>d</h5>"
+    assert site_render.md_to_html("\ufeff# Title\n\ntext") == "<h3>Title</h3>\n<p>text</p>"
+    assert site_render.md_to_html("see ![fig](https://e.example/f.png) and [x](https://e.example)") == \
+        '<p>see ![fig](https://e.example/f.png) and <a href="https://e.example" rel="nofollow noopener noreferrer ugc">' \
+        "x</a></p>"
+    for md in ("~~~\ncode\n~~~", "1. one\n2. two", "[w](https://en.wikipedia.org/wiki/Foo_(bar))"):
+        assert "<pre" not in (out := site_render.md_to_html(md)) and "<ol" not in out and "<a " not in out, md
+
+
+def test_a_note_behind_a_symlinked_directory_is_not_shown(tmp_path):
+    root = tree(tmp_path)
+    for sid in ("a1", "a2"):
+        add_entry(root, sid, {QL: task_result(QL, pooled(30))})
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "sub").mkdir(parents=True)
+    (elsewhere / "a1.md").write_text("SECRET via notes/\n")
+    (root / "notes").symlink_to(elsewhere)
+    build.build(tmp_path / "out", root=root)
+    assert "SECRET" not in read(tmp_path, "entries/a1.html")
+    assert site_data.read_note(root, "a1") is None
+    # A real notes/ directory is read; a symlinked directory below it, or an id that climbs out, is not.
+    (root / "notes").unlink()
+    (root / "notes").mkdir()
+    (root / "notes" / "a2.md").write_text("fine\n")
+    (root / "notes" / "sub").symlink_to(elsewhere / "sub")
+    (elsewhere / "sub" / "x.md").write_text("SECRET\n")
+    assert site_data.read_note(root, "a2") == "fine\n"
+    assert site_data.read_note(root, "sub/x") is None
+    assert site_data.read_note(root, "../elsewhere/a1") is None
+    # The repository root itself may sit behind a symlink.
+    (tmp_path / "root-link").symlink_to(root)
+    assert site_data.read_note(tmp_path / "root-link", "a2") == "fine\n"
 
 
 def test_md_to_html_links_only_to_absolute_web_urls():

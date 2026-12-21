@@ -2,7 +2,7 @@
 #   path: tests/test_check_authorship.py
 #   commit: f80f39f50670e658179f6884896e9714d8677693
 #   adapted: decoder envelopes and modules as fixtures; maintainers are decoder-challenge's CODEOWNERS; the committed-baselines case dropped (none are committed as submissions);
-#     upstream's notes/<id>.md binding cases not ported (no such binding here)
+#     upstream's notes/<id>.md binding cases adapted (a note arrives in its own pull request, so every touched note is bound)
 """Tests for check_authorship.py.
 
 Builds a throwaway git repo whose base commit holds one existing entry by
@@ -239,3 +239,58 @@ def test_malformed_bot_logins_are_still_refused(repo, author):
 
 def test_a_bot_is_never_a_maintainer(repo):
     assert run(repo, "bob", "--maintainers", "github-actions[bot]") == 2
+
+
+def test_a_note_by_an_entry_author_binds(repo, capsys):
+    write_file(repo, "notes/alice-bp.md", "# How it works\n")
+    assert run(repo, "alice") == 0
+    assert "ok    notes/alice-bp.md" in capsys.readouterr().out
+
+
+def test_a_note_by_someone_else_is_refused(repo, capsys):
+    # The board shows the note as written by the entry's authors, so only they may file it.
+    write_file(repo, "notes/alice-bp.md", "# How it works\n")
+    assert run(repo, "bob", "--maintainers", MAINTAINERS) == 1
+    assert "only by its authors ['@alice'], not @bob" in capsys.readouterr().out
+
+
+def test_a_maintainer_is_bound_like_anyone_else(repo):
+    write_file(repo, "notes/alice-bp.md", "# How it works\n")
+    assert run(repo, "vprusso", "--maintainers", MAINTAINERS) == 1
+
+
+def test_changing_or_removing_a_note_is_bound_too(repo):
+    write_file(repo, "notes/alice-bp.md", "# v1\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "note")
+    git(repo, "branch", "-f", "main")
+    write_file(repo, "notes/alice-bp.md", "# v2\n")
+    assert run(repo, "bob") == 1
+    assert run(repo, "alice") == 0
+    os.remove(os.path.join(repo, "notes", "alice-bp.md"))
+    assert run(repo, "bob") == 1
+    assert run(repo, "alice") == 0
+
+
+def test_a_renamed_note_binds_both_ids(repo):
+    write_submission(repo, "bob-bp", envelope())
+    write_file(repo, "notes/alice-bp.md", "# v1\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "entries")
+    git(repo, "branch", "-f", "main")
+    git(repo, "mv", "notes/alice-bp.md", "notes/bob-bp.md")
+    assert run(repo, "bob") == 1
+    assert run(repo, "alice") == 1
+
+
+def test_a_note_without_an_entry_is_refused(repo, capsys):
+    write_file(repo, "notes/nobody.md", "# orphan\n")
+    assert run(repo, "bob") == 1
+    assert "no entry submissions/nobody/" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("rel", ["notes/README.md", "notes/alice-bp/extra.md", "notes/Alice-bp.md", "notes/alice-bp.txt"])
+def test_other_paths_under_notes_are_for_maintainers(repo, rel):
+    write_file(repo, rel, "text\n")
+    assert run(repo, "alice") == 1
+    assert run(repo, "vprusso", "--maintainers", MAINTAINERS) == 0
