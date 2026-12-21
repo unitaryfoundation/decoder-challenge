@@ -89,7 +89,8 @@ def test_the_trusted_files_are_pinned():
                 "schemas/submission.schema.json", "schemas/PINS.json", "verify/run_pr_checks.py",
                 "evaluator/evaluate.py", "evaluator/stats.py", "runner/sandbox.py", "runner/worker.py",
                 "container/Dockerfile", "container/requirements.txt", "suite/suite.json",
-                "suite/tasks/MANIFEST.json", "suite/build.py", "baselines/baselines.py", "board/leaders.json"):
+                "suite/tasks/MANIFEST.json", "suite/build.py", "baselines/baselines.py", "board/leaders.json",
+                "site/build.py", "site/site_refs.py", "site/site_exports.py", "refs.bib"):
         assert rel in files, rel
         assert scope.is_critical(rel), rel
 

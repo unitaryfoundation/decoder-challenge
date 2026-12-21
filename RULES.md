@@ -86,7 +86,7 @@ Valid entries are listed on the board.
 
 Within a `(task, training_regime)`, the **reigning record** is the latest accepted significant record. It starts as the best pinned baseline on that task. A valid entry that is not a significant record is listed, but never replaces the leader: point estimates on different fresh seeds do not define a ranking.
 
-A `general` entry that becomes a significant record also replaces the `instance_specific` leader on that task if it passes the same three conditions against that leader too, on the same seed-A and seed-B shots. The evaluator therefore decodes the `instance_specific` leader in the same run when it differs from the `general` one. An `instance_specific` record never replaces the `general` leader.
+A `general` entry that becomes a significant record also replaces the `instance_specific` leader on that task if it passes the three conditions below against that leader too, on the same seed-A and seed-B shots. For seed A, the comparisons against the `instance_specific` leaders are their own Holm–Bonferroni family of the 4 ranked tasks at the same family-wise α = 0.01, built the same way (an unclaimed or DNF task enters with p = 1). It is separate from the family against the reigning records, not one family of eight. The effect-size bar and the seed-B replication at α = 0.05 then apply against the `instance_specific` leader as they do against the reigning record. The evaluator therefore decodes the `instance_specific` leader in the same run when it differs from the `general` one. An `instance_specific` record never replaces the `general` leader.
 
 A valid entry is a **significant record** on a task when all three hold:
 

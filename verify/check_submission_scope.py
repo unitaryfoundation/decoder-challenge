@@ -63,6 +63,7 @@ CRITICAL_PREFIXES = (
 )
 CRITICAL_FILES = {
     "conftest.py",  # pytest imports it before collecting any test
+    "refs.bib",  # the bibliography the site build renders
 }
 
 

@@ -6,6 +6,7 @@ The same set of exports as the synthesis board, with decoder fields.
 import csv
 import io
 import json
+import re
 from xml.sax.saxutils import escape
 
 from site_data import is_record, is_valid, known_answer_gate, result_label
@@ -68,6 +69,11 @@ def leaderboard_json(board):
                        "entries": leaderboard_rows(board)}, indent=1, sort_keys=True) + "\n"
 
 
+_FORMULA_TRIGGERS = "=+-@\t\r"
+# The GitHub @handle form that verify/attribution.py accepts for an author.
+_HANDLE = re.compile(r"@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
+
+
 def leaderboard_csv(board):
     rows = leaderboard_rows(board)
     buf = io.StringIO()
@@ -77,9 +83,16 @@ def leaderboard_csv(board):
         r = dict(r)
         r["authors"] = " ".join(r.get("authors", []))
         # A leading =, +, - or @ would be read as a formula by a spreadsheet.
+        # Author handles always start with @, so an authors cell made only of
+        # well-formed GitHub @handles (letters, digits and single hyphens, no
+        # parentheses or operators) is left as written; any other value in it
+        # is guarded like every other column.
         for k, v in r.items():
-            if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
-                r[k] = "'" + v
+            if not isinstance(v, str) or not v[:1] or v[0] not in _FORMULA_TRIGGERS:
+                continue
+            if k == "authors" and all(_HANDLE.fullmatch(a) for a in v.split(" ")):
+                continue
+            r[k] = "'" + v
         w.writerow(r)
     return buf.getvalue()
 

@@ -1,6 +1,6 @@
 # How to submit a decoder
 
-**Submissions are not open yet.** They open once the suite is frozen and the board's draft label is removed. Until then you can build and test a decoder against the public development data, and nothing here is authoritative.
+**Submissions are open on draft values.** The suite is not frozen yet: shot budgets, caps and the baselines' iteration count can still change, and every result is labelled `draft` until the freeze, as the status note at the top of [RULES.md](RULES.md) says. A draft significant record is shown on the board but never replaces a reigning record, and draft attempts do not count toward the attempt cap once the suite is frozen.
 
 The rules are in [RULES.md](RULES.md). This page is the practical part.
 

@@ -48,16 +48,19 @@ TRUSTED = (
     # What every claim is tested against.
     "baselines/baselines.py",
     "board/leaders.json",
+    # The bibliography the site build reads for the references page.
+    "refs.bib",
 )
 
 # Everything under .github/ (workflows in either extension, local actions,
 # CODEOWNERS, templates), verify/ (every repository check and any data they
 # read), schemas/ (the vendored envelope schema and its pin) and .githooks/
 # (the hooks contributors install), recursively; the evaluator and the runner
-# (sandbox, harness, output contract); and the worker image's definition and
-# hash-locked requirements.
+# (sandbox, harness, output contract); the worker image's definition and
+# hash-locked requirements; and every file of the site build that renders the
+# board.
 TRUSTED_GLOBS = (".github/**", ".githooks/**", "schemas/**", "verify/**", "evaluator/*.py", "runner/*.py",
-                 "container/*")
+                 "container/*", "site/**")
 # Never pinned: the manifest itself, and caches.
 UNTRACKED = ("verify/validator_manifest.json",)
 UNTRACKED_PARTS = ("__pycache__",)
@@ -136,7 +139,7 @@ def update(root=_ROOT):
         "_comment": (
             "Pinned SHA-256 of every trusted file: the evaluator, the runner, "
             "the worker image, the repository checks, the workflows, the suite pins, the "
-            "baselines and the board. "
+            "baselines, the board, the site build and refs.bib. "
             "CI (check_validator_integrity.py) fails if any of these files "
             "drifts from this pin. Re-pin deliberately with "
             "`python verify/check_validator_integrity.py --update` and get "
