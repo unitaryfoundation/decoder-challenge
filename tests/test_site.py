@@ -9,9 +9,12 @@ import shutil
 import sys
 import xml.etree.ElementTree as ET
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "site"))
 import build  # noqa: E402
+import site_data  # noqa: E402
 import site_exports  # noqa: E402
 import site_refs  # noqa: E402
 
@@ -670,3 +673,51 @@ def test_the_faq_is_built_and_linked_from_every_page(tmp_path):
     locs = [u.text for u in ET.fromstring(read(tmp_path, "sitemap.xml")).iter(
         "{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
     assert any(loc.endswith("/faq.html") for loc in locs)
+
+
+EVIDENCE = re.compile(r"class='lvl evidence'[^>]*>([^<]*)<")
+
+
+def test_a_recorded_evidence_level_is_shown_on_the_board_row_and_the_entry_page(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "rec", {SURF: dict(task_result(SURF, pooled(12)), evidence_level="reproduced")}, record=[SURF])
+    add_entry(root, "low", {QL: dict(task_result(QL, pooled(12)), evidence_level="structurally_valid")},
+              extra_env={"valid_tasks": {QL: False}})
+    add_entry(root, "dnf", {SURF: dict(task_result(SURF, pooled(12), dnf=True), evidence_level=None)})
+    add_entry(root, "odd", {QL: dict(task_result(QL, pooled(12)), evidence_level="<b>best</b>")})
+    build.build(tmp_path / "out", root=root)
+    assert EVIDENCE.findall(read(tmp_path, f"tasks/{SURF}.html")) == ["reproduced"]
+    assert EVIDENCE.findall(read(tmp_path, "entries/rec.html")) == ["reproduced"]
+    assert EVIDENCE.findall(read(tmp_path, "entries/low.html")) == ["structurally valid"]
+    assert EVIDENCE.findall(read(tmp_path, "entries/dnf.html")) == []
+    odd = read(tmp_path, "entries/odd.html")
+    assert EVIDENCE.findall(odd) == [] and "<b>best" not in odd
+    assert ".lvl.evidence" in read(tmp_path, "style.css")
+
+
+def old_envelope(passed=True, valid=True, record=False, shots=1000, pooled_shots=2000, dnf=False):
+    r = task_result(SURF, pooled(12, shots=pooled_shots), dnf=dnf)
+    r["stage_a"] = {"shots_per_basis": shots}
+    return {"tasks": {SURF: r}, "checks": {"passed": passed}, "valid_tasks": {SURF: valid},
+            "verdicts": {SURF: {"significant_record": record}}}
+
+
+@pytest.mark.parametrize("kw, want", [
+    ({"dnf": True, "valid": False}, None),
+    ({"passed": False, "valid": False}, "structurally_valid"),
+    ({"valid": False}, "correctness_checked"),
+    ({"pooled_shots": 1998}, "correctness_checked"),
+    ({}, "statistically_validated"),
+    ({"record": True}, "reproduced"),
+])
+def test_an_envelope_without_evidence_levels_gets_them_derived(kw, want):
+    assert site_data.evidence_level({"envelope": old_envelope(**kw)}, SURF) == want
+
+
+def test_an_old_envelope_missing_a_field_the_rule_needs_shows_no_level():
+    env = old_envelope()
+    del env["checks"]
+    assert site_data.evidence_level({"envelope": env}, SURF) is None
+    env = old_envelope()
+    del env["tasks"][SURF]["stage_a"]
+    assert site_data.evidence_level({"envelope": env}, SURF) is None
