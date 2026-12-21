@@ -131,8 +131,10 @@ jobs:
             echo "the entry claims no task: its run uses no attempt and moves no record"
             exit 0
           fi
-          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,headRefName \
-            --jq '.[] | select(.headRefName | startswith("results/")) | "#\(.number) \(.headRefName)"') \
+          # publish pushes results/* branches to this repository: a fork PR on a branch of that name holds nothing.
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 \
+            --json number,headRefName,isCrossRepository \
+            --jq '.[] | select((.isCrossRepository | not) and (.headRefName | startswith("results/"))) | "#\(.number) \(.headRefName)"') \
             || { echo "could not list the open pull requests; failing closed"; exit 1; }
           if [ -n "$open" ]; then
             echo "a results pull request is still open; merge or close it before a claiming official run:"

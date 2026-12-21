@@ -177,6 +177,18 @@ def test_a_claiming_run_waits_for_an_open_results_pull_request(tmp_path):
 
 
 @needs_jq
+def test_a_fork_pull_request_on_a_results_branch_does_not_hold_a_claiming_run(tmp_path):
+    # Anyone can open a fork PR from a branch named results/...; only this repository's own count.
+    prs = [{"number": 90, "headRefName": "results/spoof", "isCrossRepository": True},
+           {"number": 91, "headRefName": "results/foo-123", "isCrossRepository": False}]
+    code, out, log = run_guard(tmp_path, CLAIM, prs)
+    assert code == 1 and "#91 results/foo-123" in out and "#90" not in out
+    assert "isCrossRepository" in log
+    code, out, _ = run_guard(tmp_path, CLAIM, prs[:1])
+    assert code == 0, out
+
+
+@needs_jq
 def test_a_claiming_run_starts_when_no_results_pull_request_is_open(tmp_path):
     code, out, log = run_guard(tmp_path, CLAIM, [{"number": 70, "headRefName": "docs/results-page"}])
     assert code == 0, out
