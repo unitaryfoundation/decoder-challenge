@@ -159,7 +159,7 @@ def test_every_planned_check_exists_and_is_trusted():
     args = type("A", (), {"root": "x", "base": "origin/main", "author": "a", "body_file": "b"})()
     trusted = cvi.trusted_files(str(ROOT))
     planned = [script for _, script, _ in run_pr_checks.plan(args)]
-    assert "check_pr_duplicates.py" not in planned
+    assert "check_pr_duplicates.py" in planned
     for script in planned:
         assert (ROOT / "verify" / script).is_file() and f"verify/{script}" in trusted
 
