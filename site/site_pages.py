@@ -198,7 +198,7 @@ def draft_figures(board, name, card=True):
         method, lfr = base
         run = (board.get("main_run") or {}).get("run")
         where = "main freeze run" if card or not isinstance(run, int) else (
-            f"main freeze run, <a href='{REPO_ROOT}/actions/runs/{run}'>run {run}</a>")
+            f"<a href='{REPO_ROOT}/actions/runs/{run}'>main freeze run</a>")
         rows.append(f"<dt>Best baseline</dt><dd>{esc(method)}, LFR {pct(lfr)} ({where}) {DRAFT_CHIP}</dd>")
     shots, cap = task_budget(board, name)
     rows.append(f"<dt>Shots per basis</dt><dd>{'pinned at freeze' if not shots else f'{shots:,}{chip}'}</dd>")
@@ -612,7 +612,7 @@ FAQ = [
      "when any of those predictions is wrong. The block logical failure rate (LFR) is the fraction of shots that "
      "fail, pooled over the X and Z memory bases. It is the only ranked number. Here a decoder is a "
      f"<code>sinter.Decoder</code> in pure Python (<a href='{REPO}/SUBMIT.md'>SUBMIT.md</a>)."),
-    ("Which codes and noise levels are used, and why?",
+    ("Which codes and noise levels are used?",
      "Every task is a memory experiment from the QEC Challenge board "
      "(<a href='https://github.com/unitaryfoundation/qldpc-challenge'>qldpc-challenge</a>), read at a pinned "
      "commit, with as many rounds as the code distance. The qLDPC track, the flagship, has three codes with "
