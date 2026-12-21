@@ -1,0 +1,25 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.1.0",
+ "track_id": "surface-memory",
+ "task_ids": [
+  "surface-memory.49-1-7@0.1.0"
+ ],
+ "submission_id": "test-75-t3b",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "description": "Test entry for issue 75 only, never to be merged or run: PyMatching 2, decomposed model.",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "45065f54454623d5a886c2280418039187e8f5a8736409e5cfcb33cbcde9f174"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/decoder-challenge",
+  "source_revision": "c916d396abafa9e8e60452f6ac54aa0052d67f19"
+ }
+}
