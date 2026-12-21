@@ -732,6 +732,38 @@ def seed_b(ra, rb):
             "significant_record": bool(pb <= REPLICATION_ALPHA and pooled_red is not None and pooled_red >= BAR)}
 
 
+EVIDENCE_LEVELS = ("structurally_valid", "correctness_checked", "statistically_validated", "reproduced")
+
+
+def evidence_level(env, task):
+    """The evidence level of the claimant's result on `task`, read from the envelope's own fields
+    (RULES.md, Evidence levels). Each level requires the one before it:
+
+    - structurally_valid: the claimant is not DNF on seed A, so it returned output that passed the
+      output contract for every shot within the cap (the preflight passed before the run started);
+    - correctness_checked: also, the validity checks passed (``checks.passed``);
+    - statistically_validated: also, it is a valid entry on the task (``valid_tasks``) and its pooled
+      result scored the full declared shot set, 2 x ``shots_per_basis``;
+    - reproduced: also, it is a significant record, so it replicated on seed B.
+
+    None when the result is below structurally_valid: DNF, a contract failure, or no stage-A result."""
+    e = (env.get("tasks") or {}).get(task)
+    cl = (e or {}).get("claimant") or {}
+    if not e or cl.get("dnf", True) or not cl.get("pooled"):
+        return None
+    level = "structurally_valid"
+    if not (env.get("checks") or {}).get("passed"):
+        return level
+    level = "correctness_checked"
+    if not ((env.get("valid_tasks") or {}).get(task)
+            and cl["pooled"].get("shots") == 2 * (e.get("stage_a") or {}).get("shots_per_basis", -1)):
+        return level
+    level = "statistically_validated"
+    if not ((env.get("verdicts") or {}).get(task) or {}).get("significant_record"):
+        return level
+    return "reproduced"
+
+
 def cmd_adjudicate(args):
     claim = json.loads(pathlib.Path(args.claim).read_text())
     a = load_results(args.results, "A")
@@ -829,6 +861,9 @@ def cmd_adjudicate(args):
             v["replaces_instance_specific"] = False
             v["against_instance_specific"]["significant_record"] = False
             v["against_instance_specific"]["reason"] = v["reason"]
+    # Set after the validity gate above, and before the hash, so the level is bound with the result.
+    for task in tasks:
+        tasks[task]["evidence_level"] = evidence_level(out, task)
     body = json.dumps(out, sort_keys=True, separators=(",", ":")).encode()
     out["envelope_sha256"] = sha256_bytes(body)
     write(args.out, "envelope.json", out)
@@ -888,6 +923,14 @@ def cmd_rescore(args):
         report = {"problems": problems, "notes": notes, "verdicts": None}
         print(json.dumps(report, indent=1))
         return 1
+    published = env.get("tasks") or {}
+    if published and not any("evidence_level" in t for t in published.values() if isinstance(t, dict)):
+        # An envelope published before evidence levels existed has none: compare the rest, and say so.
+        again = dict(again, tasks={t: {k: v for k, v in e.items() if k != "evidence_level"}
+                                   for t, e in again["tasks"].items()})
+        body = {k: v for k, v in again.items() if k != "envelope_sha256"}
+        again["envelope_sha256"] = sha256_bytes(json.dumps(body, sort_keys=True, separators=(",", ":")).encode())
+        notes.append("the published envelope predates evidence levels: they are left out of the comparison")
     for key in sorted(set(again) | set(env)):
         if key == "envelope_sha256" or again.get(key) == env.get(key):
             continue

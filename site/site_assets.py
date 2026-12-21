@@ -1054,6 +1054,7 @@ BOARD_CSS = f"""
 .lvl.baseline{{background:#eee;color:#333}}
 .lvl.draft{{background:#fef3c7;color:#92400e;border-color:#fde68a}}
 .lvl.invalid{{background:#fdecec;color:#9b1c1c;border-color:#f5c2c2}}
+.lvl.evidence{{background:#eef2ff;color:#3730a3;border-color:#c7d2fe}}
 .adv{{font-size:12px;color:{ACCENT};font-weight:700}}
 table.board{{width:100%;border-collapse:collapse;font-size:14px;table-layout:auto}}
 table.board td:first-child{{word-break:break-all;min-width:14ch}}
