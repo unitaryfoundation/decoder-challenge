@@ -320,3 +320,15 @@ def test_a_missing_decode_after_a_successful_rerun_is_still_missing(tmp_path):
     masked(tmp_path, TASK, "A", {"claimant": CL}, dirsuffix="-rerun")
     with pytest.raises(SystemExit, match="is missing"):
         adjudicate(tmp_path, "A", regime="general")
+
+
+def test_a_dropped_leader_is_decode_is_not_missing():
+    # A -is decode that arrived but was of another entry than recorded is dropped with a reason by
+    # load_results; that is a recorded outcome, not a lost job, so adjudication goes on.
+    r = {"regime": "general", "leader": "baseline", "leader_is": "is-entry",
+         "decoders": {"claimant": {"dnf": False}, "leader": {"dnf": False}}}
+    assert evaluate.leader_is_missing(r)
+    r["dropped"] = [{"role": "leader_is", "decoded": "other", "recorded": "is-entry", "reason": "dropped"}]
+    assert not evaluate.leader_is_missing(r)
+    r["dropped"] = [{"role": "leader", "decoded": "other", "recorded": "baseline", "reason": "dropped"}]
+    assert evaluate.leader_is_missing(r)

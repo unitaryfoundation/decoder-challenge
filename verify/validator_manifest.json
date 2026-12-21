@@ -34,7 +34,7 @@
     "verify/envelope_schema.py": "37b93f352132cb804db4254992c1461de3e0a368d07b2c557f764f8d67981605",
     "verify/run_pr_checks.py": "ac76ca84709475c16edea69cd1ed9d2622ce1d01a399e7760f5d2eafbfacdd18",
     "verify/weights_format.py": "c48c7b9f7bf801a55b11f7733f76e7e7c5942f2f06150a2174eff486cec8c590",
-    "evaluator/evaluate.py": "dfa61942e0afea5902c11e9b14f72091ff36ee6154a56c3501a72c4130aebd0d",
+    "evaluator/evaluate.py": "dbcb6844fe72c001fb53f5b0cae645a9041d1a8ecb20a1eb26a5550b71d8202e",
     "evaluator/official.py": "b5aa0180f7842a8195f719f490f2e16010546199d746e74f1244254e0c5acd64",
     "evaluator/stats.py": "74ce3a668c3400ff4683fd957b5471a0566fe35fd9b426206e1b50c8b95e0424",
     "runner/contract.py": "0738b04bcc0a8303a1531655793fcb7b94449bc1a1926f590eeae12aa728d07a",

@@ -591,9 +591,12 @@ def leader_is_missing(r):
     """True when `r` (a merged result, load_results) needed a decode of a separate instance_specific
     leader and has none: a general claim, an instance_specific leader that is a different entry, and a
     claimant that finished (after its rerun, if any). official.py leader-is schedules exactly these
-    decodes, so a missing one is a failed or lost job, never a loss of the claimant."""
+    decodes, so a missing one is a failed or lost job, never a loss of the claimant. A decode that
+    arrived but was dropped (``dropped``, role ``leader_is``: it was of another entry than recorded) is
+    not missing: that outcome is recorded with its reason."""
     return (r is not None and r.get("regime") == "general" and r.get("leader_is") not in (None, r.get("leader"))
-            and "leader_is" not in r["decoders"] and not r["decoders"]["claimant"]["dnf"])
+            and "leader_is" not in r["decoders"] and not r["decoders"]["claimant"]["dnf"]
+            and not any(d.get("role") == "leader_is" for d in r.get("dropped", [])))
 
 
 LEADER_IS_MISSING = "the instance_specific leader's own decode (the -is job) is missing"
@@ -669,14 +672,15 @@ def cmd_adjudicate(args):
            "claim": claim, "family": ranked_tasks(), "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
     general = claim.get("training_regime") == "general"
     rows_is = stage_a(claim, a, leader="instance_specific") if general else {}
+    # Stage B is loaded once, for the missing-decode check and the verdicts alike.
+    b = load_results(args.results, "B") if args.stage != "A" else {}
     if general:
         out["stage_a_instance_specific"] = rows_is
         missing = [f"{t} on seed A" for t, r in rows_is.items() if r.get("leader_missing")]
         if args.stage != "A":
             # Seed B needs the leader's decode on every task stage-a.json lists for it (seed_b_leader_is_tasks).
-            rb = load_results(args.results, "B")
             missing += [f"{t} on seed B" for t, r in rows.items() if r["to_seed_b"] and rows_is[t]["to_seed_b"]
-                        and leader_is_missing(rb.get(t))]
+                        and leader_is_missing(b.get(t))]
         if missing:
             raise SystemExit(f"{LEADER_IS_MISSING} for {', '.join(missing)}: rerun the failed is-a or is-b job, "
                              "then this one. A missing decode is never read as a loss.")
@@ -688,7 +692,6 @@ def cmd_adjudicate(args):
         write(args.out, "stage-a.json", out)
         print(json.dumps({"seed_b_tasks": out["seed_b_tasks"]}))
         return 0
-    b = load_results(args.results, "B")
     verdicts = {}
     for task, row in rows.items():
         v = {"significant_record": False}
