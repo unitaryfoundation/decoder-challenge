@@ -41,11 +41,26 @@ def test_the_worker_mounts_the_volume_and_no_host_directory(tmp_path):
 
 
 def test_the_holder_mounts_the_volume_read_only_and_does_nothing():
-    a = sandbox.holder_args(volume="v", name="h")
+    a = sandbox.holder_args(volume="v", name="h", timeout_s=90)
     assert a[a.index("--mount") + 1] == "type=volume,src=v,dst=/hold,readonly,volume-nocopy"
-    assert a[-2:] == ["sleep", "infinity"]
+    assert a[-2] == "sleep" and "infinity" not in a
     for flag in ("--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges"):
         assert flag in a
+
+
+def test_the_holder_exits_on_its_own_after_the_run_and_the_copy_out():
+    # Orphaned by a killed evaluator, it must not keep its tmpfs for long; alive, it must outlast the run.
+    for cap in (90, 3600.5):
+        secs = int(sandbox.holder_args(volume="v", name="h", timeout_s=cap)[-1])
+        assert cap + sandbox.OUT_COPY_TIMEOUT_S + sandbox.LOG_TIMEOUT_S < secs
+        assert secs <= cap + sandbox.OUT_COPY_TIMEOUT_S + sandbox.HOLDER_MARGIN_S + 1
+
+
+def test_run_gives_the_holder_the_wall_cap(tmp_path, fake):
+    f = fake()
+    run(tmp_path)
+    holder = f.calls[1]
+    assert holder[-2:] == ("sleep", str(sandbox.holder_seconds(10)))
 
 
 class FakeDocker:
@@ -186,14 +201,16 @@ def test_names_that_climb_out_are_never_written(tmp_path):
 
 
 class FakePopen:
-    def __init__(self, data, hang=False):
-        self.data, self.hang, self.killed = data, hang, False
+    def __init__(self, data, hang=False, code=0, stall=False):
+        self.data, self.hang, self.killed, self.code, self.stall = data, hang, False, code, stall
 
     def __call__(self, cmd, **kw):
         assert cmd[:2] == ["docker", "cp"] and cmd[-1] == "-"
         self.cmd = cmd
-        if self.hang:
-            r, w = os.pipe()  # nothing is ever written: the read blocks until the process is killed
+        if self.hang or self.stall:
+            r, w = os.pipe()  # the read blocks until the process is killed
+            if self.stall:  # some members, then nothing more and no end-of-archive blocks
+                os.write(w, self.data)
             self.stdout, self._w = os.fdopen(r, "rb"), w
         else:
             self.stdout = io.BytesIO(self.data)
@@ -201,15 +218,31 @@ class FakePopen:
 
     def kill(self):
         self.killed = True
-        if self.hang and self._w is not None:
+        if (self.hang or self.stall) and self._w is not None:
             os.close(self._w)
             self._w = None
 
     def wait(self):
-        return 0
+        return -9 if self.killed else self.code
 
 
-def test_copy_out_streams_the_holder(tmp_path, monkeypatch):
+@pytest.fixture
+def count(monkeypatch):
+    """Stands in for `_count_out`: how many top-level entries the holder lists in /hold."""
+    listed = {"n": None}
+    monkeypatch.setattr(sandbox, "_count_out", lambda holder: listed["n"])
+    return listed
+
+
+def members_only(*members):
+    """A tar stream cut at a member boundary, without the end-of-archive blocks: it reads as complete."""
+    data = tar(*members).getvalue()
+    end = len(data.rstrip(b"\0"))
+    return data[:-(-end // 512) * 512]
+
+
+def test_copy_out_streams_the_holder(tmp_path, monkeypatch, count):
+    count["n"] = 1
     p = FakePopen(tar(("z_pred.npy", "file", b"abc")).getvalue())
     monkeypatch.setattr(subprocess, "Popen", p)
     assert sandbox._copy_out("h", tmp_path) is None
@@ -219,6 +252,55 @@ def test_copy_out_streams_the_holder(tmp_path, monkeypatch):
 def test_a_failed_copy_is_a_reason_not_a_crash(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", FakePopen(b""))
     assert sandbox._copy_out("h", tmp_path) == "/out could not be copied out of the container: ReadError"
+
+
+def test_a_docker_cp_that_fails_after_a_member_boundary_fails_the_copy(tmp_path, monkeypatch, count):
+    # meta.json and z_pred.npy arrive, a third entry does not, and docker cp exits 1: never a complete /out.
+    count["n"] = 3
+    s = members_only(("meta.json", "file", b"{}"), ("z_pred.npy", "file", b"abc"))
+    probe = tmp_path / "probe"
+    probe.mkdir()
+    assert sandbox._extract_out(io.BytesIO(s), probe) is None  # tarfile reads it as a complete archive
+    out = tmp_path / "out"
+    out.mkdir()
+    monkeypatch.setattr(subprocess, "Popen", FakePopen(s, code=1))
+    assert sandbox._copy_out("h", out) == "/out could not be copied out of the container: docker cp exited 1"
+
+
+def test_a_timeout_after_a_member_boundary_is_not_swallowed(tmp_path, monkeypatch, count):
+    count["n"] = 2
+    s = members_only(("meta.json", "file", b"{}"), ("z_pred.npy", "file", b"abc"))
+    p = FakePopen(s, stall=True)
+    monkeypatch.setattr(subprocess, "Popen", p)
+    assert sandbox._copy_out("h", tmp_path, timeout_s=0.5) == "/out could not be copied out within 0.5 s"
+    assert p.killed
+
+
+def test_an_entry_docker_cp_left_out_fails_the_copy(tmp_path, monkeypatch, count):
+    # Docker's archive code skips sockets: the tar is complete and docker cp exits 0, but /out held more.
+    monkeypatch.setattr(subprocess, "Popen", FakePopen(tar(("z_pred.npy", "file", b"abc")).getvalue()))
+    count["n"] = 2
+    assert sandbox._copy_out("h", tmp_path) == "1 entry in /out could not be copied out (a socket, say)"
+
+
+def test_an_out_that_cannot_be_counted_fails_the_copy(tmp_path, monkeypatch, count):
+    monkeypatch.setattr(subprocess, "Popen", FakePopen(tar(("z_pred.npy", "file", b"abc")).getvalue()))
+    count["n"] = None
+    assert sandbox._copy_out("h", tmp_path) == "/out could not be listed in the container"
+
+
+def test_the_count_runs_in_the_holder(monkeypatch):
+    seen = []
+
+    def fake_run(cmd, **kw):
+        seen.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "3\n", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert sandbox._count_out("h") == 3
+    assert seen[0][:4] == ["docker", "exec", "h", "python"] and "/hold" in seen[0][-1]
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "no"))
+    assert sandbox._count_out("h") is None
 
 
 def test_a_stalled_copy_is_killed(tmp_path, monkeypatch):
@@ -248,3 +330,34 @@ def test_gonogo_shows_the_last_stderr_line_of_a_failed_worker(tmp_path):
 def test_the_floods_are_go_nogo_cases():
     assert ("hostile:many_big_files", "blocked") in gonogo.CASES
     assert ("hostile:many_small_files", "blocked") in gonogo.CASES
+
+
+# ---------------------------------------------------------------- the other caller: freeze/timing.py
+
+
+def test_timing_refuses_an_out_error_as_the_evaluator_does(tmp_path, monkeypatch):
+    sys.path.insert(0, str(ROOT / "freeze"))
+    timing = pytest.importorskip("timing")
+    import numpy as np
+
+    tasks = [{"id": "t-x", "basis": "X"}, {"id": "t-z", "basis": "Z"}]
+    (tmp_path / "t-x.dem").write_text("")
+    (tmp_path / "t-z.dem").write_text("")
+    monkeypatch.setattr(timing.common, "TASKS", tmp_path)
+    monkeypatch.setattr(timing.common, "suite", lambda: {"worker": {"memory_mb": 1, "cpus": 1, "pids": 1}})
+    monkeypatch.setattr(timing, "sample", lambda t, shots: (1, np.zeros((1, 1), np.uint8),
+                                                           np.zeros((1, 1), np.uint8), 1))
+
+    def fake_run(*, out, **kw):
+        # What a copy stopped at the cap may leave: an honest-looking /out that must not be judged.
+        for b in "xz":
+            np.save(pathlib.Path(out) / f"{b}_pred.npy", np.zeros((1, 1), np.uint8), allow_pickle=False)
+        return {"status": "exited", "exit": 0, "stderr": "", "wall_seconds": 1.0, "peak_memory_bytes": 1,
+                "out_error": "/out holds more than 5 bytes"}
+
+    monkeypatch.setattr(timing.sandbox, "run", fake_run)
+    work = tmp_path / "work"
+    work.mkdir()
+    rec = timing.run_once(tasks, "d", 1, "img", work, "probe", 10)
+    assert rec["contract"] == "/out holds more than 5 bytes" and "failures" not in rec
+    assert (work / "probe-out").stat().st_mode & 0o777 != 0o777
