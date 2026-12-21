@@ -269,6 +269,15 @@ def test_workflow_trust_boundary(path):
                 assert re.match(r"\s+[A-Z_]+: \$\{\{ " + re.escape(field) + r" \}\}$", line), line
 
 
+def test_the_repository_checks_get_the_jobs_read_only_token():
+    # The duplicate check compares with the other open pull requests only when it has a token. The job's own
+    # github.token is not a secret, so the trust boundary above (no `${{ secrets.`) still holds.
+    text = (ROOT / ".github" / "workflows" / "pr-checks.yml").read_text()
+    step = text.split("- name: repository checks (from trusted/)\n", 1)[1].split("\n        run: |", 1)[0]
+    assert "GH_TOKEN: ${{ github.token }}" in step
+    assert "${{ secrets." not in text
+
+
 def test_the_drift_workflow_runs_only_in_this_repository():
     text = (ROOT / ".github" / "workflows" / "drift.yml").read_text()
     assert "if: github.repository == 'unitaryfoundation/decoder-challenge'" in text
@@ -326,7 +335,9 @@ _CHECKS_STEPS = [
     ("capture the PR body, base and author", {"env": _CAPTURE_ENV, "run": _CAPTURE_RUN}),
     ("check out the trusted tree (base branch), and merge it into the submitted tree",
      {"working-directory": "submitted", "run": _MERGE_RUN}),
-    ("repository checks (from trusted/)", {"working-directory": "trusted", "run": _CHECKS_RUN}),
+    # The job's own read-only token, for the duplicate check's listing of other open pull requests (#96).
+    ("repository checks (from trusted/)",
+     {"working-directory": "trusted", "env": {"GH_TOKEN": "${{ github.token }}"}, "run": _CHECKS_RUN}),
 ]
 _BANNED = [
     (re.compile(r"submodules"), "submodules"),
