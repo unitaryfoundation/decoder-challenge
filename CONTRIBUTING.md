@@ -53,7 +53,7 @@ The freeze measurements in `freeze/` (timing, the pilot, the main run and the ba
 
 ## Results and reigning records
 
-An official result arrives as its own pull request that adds `board/results/<id>.json`. A results pull request that moves a reigning record also changes `board/leaders.json`, and so re-pins the manifest. When a run moves a reigning record, merge the submission's pull request first, unchanged since the evaluated commit, then the results pull request ([`RULES.md`](RULES.md), "What a result is bound to").
+An official result arrives as its own pull request that adds `board/results/<id>.json`. The official run's `publish` job opens it as `github-actions[bot]`, so its `pull_request` workflow runs wait for approval. A maintainer approves the waiting runs on the pull request, or closes and reopens it, before the required checks (`checks`, `tests`, `gonogo` and `build`) can report. Running those workflows by hand with `workflow_dispatch` does not help: such runs do not count toward required status checks. A results pull request that moves a reigning record also changes `board/leaders.json`, and so re-pins the manifest. When a run moves a reigning record, merge the submission's pull request first, unchanged since the evaluated commit, then the results pull request ([`RULES.md`](RULES.md), "What a result is bound to").
 
 ## The board
 

@@ -15,40 +15,29 @@ name: pr-checks
 # a bad merge is caught as well. The result-binding check runs in both: on the
 # pull request through run_pr_checks.py, and on main in the sweep.
 #
-# A pull request opened with the workflow token starts no pull_request
-# workflow, so the official run's results pull request would carry no checks.
-# Its publish job dispatches this workflow on the results branch instead
-# (workflow_dispatch is the one event the workflow token may start), naming
-# the pull request; the job reads the base, author and body from it and runs
-# only if the pull request's head is the dispatched commit.
+# The official run's results pull request is opened with the workflow token,
+# so its pull_request run waits for a maintainer's approval (CONTRIBUTING.md,
+# "Results and reigning records"). A workflow_dispatch run would not count
+# toward the required checks, so this workflow has no such trigger.
 on:
   pull_request:
     # `edited` reruns the prose check after a fix to the PR body.
     types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
-  workflow_dispatch:
-    inputs:
-      pr_number:
-        description: the pull request whose head branch this run checks
-        required: true
-        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-checks-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   checks:
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    permissions:
-      contents: read
-      pull-requests: read  # a dispatched run reads its pull request
     steps:
       - name: check out the submitted tree
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,46 +49,16 @@ jobs:
       # interpolated into a command. The base and the author go the same way.
       - name: capture the PR body, base and author
         env:
-          EVENT: ${{ github.event_name }}
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ inputs.pr_number }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_BASE: ${{ github.base_ref }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
-          if [ "$EVENT" = workflow_dispatch ]; then
-            printf '%s' "$PR_NUMBER" | grep -Eq '^[0-9]+$' || { echo "pr_number must be a pull request number"; exit 1; }
-            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
-            python3 - "$RUNNER_TEMP" <<'PY'
-          import json, os, pathlib, sys
-          tmp = pathlib.Path(sys.argv[1])
-          pr = json.loads((tmp / "pr.json").read_text())
-          want = {"state": "open", "head.sha": os.environ["GITHUB_SHA"], "head.ref": os.environ["GITHUB_REF_NAME"],
-                  "head.repo": os.environ["GITHUB_REPOSITORY"]}
-          got = {"state": pr["state"], "head.sha": pr["head"]["sha"], "head.ref": pr["head"]["ref"],
-                 "head.repo": (pr["head"].get("repo") or {}).get("full_name")}
-          if got != want:
-              sys.exit(f"pull request #{pr['number']} is not open with this commit as its head: {got} != {want}")
-          (tmp / "pr_body.md").write_text(pr.get("body") or "")
-          (tmp / "pr_base").write_text(pr["base"]["ref"])
-          (tmp / "pr_author").write_text(pr["user"]["login"])
-          PY
-          else
-            printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr_body.md"
-            printf '%s' "$PR_BASE" > "$RUNNER_TEMP/pr_base"
-            printf '%s' "$PR_AUTHOR" > "$RUNNER_TEMP/pr_author"
-          fi
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr_body.md"
+          printf '%s' "$PR_BASE" > "$RUNNER_TEMP/pr_base"
+          printf '%s' "$PR_AUTHOR" > "$RUNNER_TEMP/pr_author"
       - name: check out the trusted tree (base branch)
         working-directory: submitted
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          base=$(cat "$RUNNER_TEMP/pr_base")
-          git worktree add --detach ../trusted "origin/$base"
-          if [ "$EVENT" = workflow_dispatch ]; then
-            # A pull_request run checks out the pull request merged into its base; do the same here.
-            git -c user.name=pr-checks -c user.email=pr-checks@localhost merge --quiet --no-edit "origin/$base"
-          fi
+        run: git worktree add --detach ../trusted "origin/$(cat "$RUNNER_TEMP/pr_base")"
       - name: repository checks (from trusted/)
         working-directory: trusted
         run: |

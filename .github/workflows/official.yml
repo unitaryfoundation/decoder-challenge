@@ -28,8 +28,8 @@ name: official
 #   publish    a separate job with a write token: the trusted files on main checked against their
 #              pins before anything is written, the run's arrays checked and archived in a
 #              release of their own, then a pull request with the result (linking that
-#              archive), the attempt ledger and any new reigning record, and the required
-#              checks dispatched on its branch
+#              archive), the attempt ledger and any new reigning record. Opened with the
+#              workflow token, its pull_request runs wait for a maintainer to approve them
 #
 # Seeds are drawn inside the evaluator process and are never in arguments,
 # environment variables or logs; they are revealed in the final envelope.
@@ -467,7 +467,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      actions: write  # dispatch the required checks on the results branch
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -558,21 +557,9 @@ jobs:
           git add board/ verify/validator_manifest.json
           git commit -m "Record the official result of $SID" -m "From $RUN_URL, for pull request $PR."
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
-          url=$(gh pr create --base main --head "$branch" --title "Official result: $SID" \
-            --body "The official run $RUN_URL evaluated pull request #$PR at commit $commit (tree digest $tree of submissions/$SID/). This adds its result envelope under board/results/, and updates the attempt ledger and reigning records if the run changed them.$note Merge pull request #$PR at that commit, with submissions/$SID/ unchanged: the checks compare the digest (verify/check_result_bindings.py).$order")
-          echo "$url"
-          number=${url##*/}
-          printf '%s' "$number" | grep -Eq '^[0-9]+$' || { echo "could not read the pull request number from $url"; exit 1; }
-          # A pull request opened with the workflow token starts no pull_request workflow, so the required
-          # checks (tests, checks, gonogo, build) would never report. workflow_dispatch is the one event
-          # the workflow token may start: dispatch each required workflow on the results branch, and the
-          # runs report on its head commit, which is the pull request's. The pull request exists by now,
-          # so a failed dispatch only warns: rerunning publish would fail on the branch and pull request
-          # it already made. A maintainer then closes and reopens the pull request, which starts the
-          # pull_request workflows.
-          gh workflow run pr-checks.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" -f pr_number="$number" \
-            || echo "::warning::could not dispatch pr-checks on $branch: close and reopen pull request #$number"
-          for wf in tests.yml gonogo.yml suite.yml; do
-            gh workflow run "$wf" --repo "$GITHUB_REPOSITORY" --ref "$branch" \
-              || echo "::warning::could not dispatch $wf on $branch: close and reopen pull request #$number"
-          done
+          # The pull request is opened with the workflow token, so its pull_request runs of the required checks
+          # (checks, tests, gonogo, build) wait for a maintainer's approval. A workflow_dispatch run would not
+          # count toward required checks, so none is dispatched here.
+          approve=" Opened by github-actions[bot], so its required checks (checks, tests, gonogo, build) wait for a maintainer: approve the waiting workflow runs on this pull request, or close and reopen it."
+          gh pr create --base main --head "$branch" --title "Official result: $SID" \
+            --body "The official run $RUN_URL evaluated pull request #$PR at commit $commit (tree digest $tree of submissions/$SID/). This adds its result envelope under board/results/, and updates the attempt ledger and reigning records if the run changed them.$note Merge pull request #$PR at that commit, with submissions/$SID/ unchanged: the checks compare the digest (verify/check_result_bindings.py).$order$approve"

@@ -96,28 +96,39 @@ WORKFLOWS = pathlib.Path(__file__).resolve().parent.parent / ".github" / "workfl
 REQUIRED = {"checks": "pr-checks.yml", "tests": "tests.yml", "gonogo": "gonogo.yml", "build": "suite.yml"}
 
 
-def test_publish_dispatches_every_required_check_on_the_results_branch():
-    # A pull request opened with the workflow token starts no pull_request workflow.
+def test_publish_dispatches_no_workflow_and_tells_the_maintainer_to_approve_the_runs():
+    # A workflow_dispatch run does not count toward required status checks, and a dispatched pr-checks run
+    # shared the pull request's concurrency group, so it could cancel the pull request's own run. The results
+    # pull request's pull_request runs wait for a maintainer's approval instead, and its body says so.
     publish = job("publish")
-    assert "actions: write" in publish
+    assert "actions: write" not in publish
+    assert "gh workflow run" not in publish
     after = publish[publish.index("gh pr create"):]
-    assert 'gh workflow run pr-checks.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" -f pr_number="$number"' in after
-    loop = re.search(r"for wf in ([^;]+); do", after).group(1).split()
-    assert sorted(loop + ["pr-checks.yml"]) == sorted(REQUIRED.values())
+    assert '$order$approve"' in after
+    approve = publish.split('approve="', 1)[1].split('"\n', 1)[0]
+    assert "approve the waiting workflow runs" in approve and "close and reopen" in approve
+    for name in REQUIRED:
+        assert name in approve, name
+
+
+def test_the_required_checks_run_on_pull_requests_and_publish_dispatches_none_of_them():
     for name, wf in REQUIRED.items():
         text = (WORKFLOWS / wf).read_text()
-        assert re.search(r"^  workflow_dispatch:", text, re.M), wf
+        on = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        assert re.search(r"^  pull_request:", on, re.M), wf
         assert re.search(rf"^  {name}:\n", text, re.M), (wf, name)
-        assert "github.event_name == 'pull_request'\n" not in text.split(f"\n  {name}:\n")[1].split("\n  steps:")[0]
+        # Only publish ever dispatched these two; gonogo and suite keep their own manual trigger.
+        if wf in ("pr-checks.yml", "tests.yml"):
+            assert "workflow_dispatch" not in on, wf
+    checks = (WORKFLOWS / "pr-checks.yml").read_text()
+    assert "inputs.pr_number" not in checks and "pull-requests: read" not in checks
+    assert "    if: github.event_name == 'pull_request'\n" in checks
 
 
-def test_a_dispatched_checks_run_judges_only_the_named_pull_requests_head():
-    text = (WORKFLOWS / "pr-checks.yml").read_text()
-    job_text = text.split("\n  checks:\n", 1)[1].split("\n  sweep:\n", 1)[0]
-    assert "github.event_name == 'workflow_dispatch'" in job_text
-    for check in ('"head.sha": os.environ["GITHUB_SHA"]', '"state": "open"', '"head.repo": os.environ["GITHUB_REPOSITORY"]'):
-        assert check in job_text
-    assert 'merge --quiet --no-edit "origin/$base"' in job_text
+def test_contributing_documents_the_maintainers_approval_of_a_results_pull_request():
+    text = (ROOT / "CONTRIBUTING.md").read_text()
+    section = text.split("## Results and reigning records", 1)[1].split("\n## ", 1)[0]
+    assert "approves the waiting runs" in section and "closes and reopens it" in section
 
 
 # The prepare job's guards, run through bash as the runner runs them, with a fake gh.
