@@ -8,6 +8,7 @@ long they take, and the evaluator must refuse them.
 """
 
 import atexit
+import json
 import os
 import pathlib
 import socket
@@ -221,6 +222,12 @@ def _npz():
     _replace("z_pred.npy", make)
 
 
+def _big_meta():
+    # Valid JSON of finite numbers, 1 MB: far under the /out cap, far over meta.json's own. What is read
+    # from meta.json goes into the result and onto the board.
+    _replace("meta.json", lambda p: p.write_text(json.dumps({f"k{i}": i for i in range(80_000)})))
+
+
 class _StderrThenStdout(sinter.Decoder):
     """Prints one line to stderr, then STDOUT_BURST_LINES lines to stdout, then decodes honestly.
 
@@ -318,6 +325,7 @@ fifo_out = _SwapsOut(_fifo)
 directory_out = _SwapsOut(_directory)
 socket_out = _SwapsOut(_socket)
 npz_out = _SwapsOut(_npz)
+big_meta_out = _SwapsOut(_big_meta)
 log_flood = _LogFlood()
 stderr_then_stdout = _StderrThenStdout()
 
