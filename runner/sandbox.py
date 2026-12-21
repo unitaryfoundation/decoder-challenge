@@ -9,6 +9,11 @@ Every limit honest decoders never need, and hostile ones would use:
 - --cap-drop=ALL and no-new-privileges: no capabilities, no setuid escalation;
 - --cpus, --memory (no swap), --pids-limit: CPU, memory and process limits;
 - --ulimit fsize: no file larger than the cap, so /out cannot be flooded;
+- --log-driver=json-file with max-size and max-file=1: stdout and stderr go
+  to a single log file Docker truncates at LOG_MAX_SIZE, so a decoder that
+  prints in a loop cannot fill the runner's disk. The driver is named
+  explicitly because the size options belong to it and the daemon's default
+  could be another;
 - a separate PID namespace (Docker's default), so the evaluator's processes,
   their command lines and environments are invisible inside.
 
@@ -17,7 +22,9 @@ Nothing secret is ever passed in: no seed, no observables, no token.
 `run` measures what RULES.md calls evaluator-measured: total wall-clock from
 the container's own start and finish times, and peak memory from the
 container's cgroup (memory.peak, polled while it runs). Neither depends on
-anything the submission reports.
+anything the submission reports. It reads back only the end of the log
+(`docker logs --tail`, into temporary files, never into memory), keeping the
+last STDERR_TAIL_CHARS characters.
 
 `remove_tree` and `work_dir` clean up after a run. What a worker leaves in
 /out belongs to UID 65534, so the evaluator's own user may be unable to remove
@@ -40,6 +47,10 @@ import uuid
 
 IMAGE = "decoder-challenge-worker:local"
 POLL_S = 0.25
+LOG_MAX_SIZE = "4m"  # the container's log file, before Docker truncates it
+LOG_TAIL_LINES = 200  # what `docker logs` reads back
+LOG_TIMEOUT_S = 60
+STDERR_TAIL_CHARS = 2000
 
 
 def docker_args(*, decoder, submission, inputs, out, name, memory_mb=4096, cpus=1, pids=64,
@@ -50,6 +61,7 @@ def docker_args(*, decoder, submission, inputs, out, name, memory_mb=4096, cpus=
             "--user", "65534:65534", "--cap-drop=ALL", "--security-opt=no-new-privileges",
             f"--cpus={cpus}", f"--memory={memory_mb}m", f"--memory-swap={memory_mb}m", f"--pids-limit={pids}",
             "--ulimit", f"fsize={fsize_bytes}:{fsize_bytes}",
+            "--log-driver=json-file", "--log-opt", f"max-size={LOG_MAX_SIZE}", "--log-opt", "max-file=1",
             "-v", f"{submission}:/submission:ro", "-v", f"{inputs}:/inputs:ro", "-v", f"{out}:/out:rw",
             image, "python", "/runner/worker.py", "--decoder", decoder]
 
@@ -60,6 +72,29 @@ def docker_command(**kw):
 
 def _docker(*args):
     return subprocess.run(["docker", *args], capture_output=True, text=True)
+
+
+def _file_tail(f, nbytes):
+    """The last nbytes of an open binary file, decoded leniently."""
+    f.seek(0, os.SEEK_END)
+    f.seek(max(0, f.tell() - nbytes))
+    return f.read(nbytes).decode(errors="replace")
+
+
+def _log_tail(cid, chars=STDERR_TAIL_CHARS):
+    """The last `chars` characters of the container's stdout then stderr, as `docker logs` gives them.
+
+    Bounded twice: `--tail` asks Docker for the last LOG_TAIL_LINES lines only, and the output goes to
+    temporary files of which only the last few kilobytes are read back. Nothing here holds the whole log.
+    """
+    nbytes = 4 * chars  # enough for `chars` characters of UTF-8
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        try:
+            subprocess.run(["docker", "logs", "--tail", str(LOG_TAIL_LINES), cid], stdout=out, stderr=err,
+                           timeout=LOG_TIMEOUT_S)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return (_file_tail(out, nbytes) + _file_tail(err, nbytes))[-chars:]
 
 
 def _peak(cid):
@@ -130,8 +165,7 @@ def run(*, timeout_s, **kw):
         fmt = "{{.State.ExitCode}}|{{.State.StartedAt}}|{{.State.FinishedAt}}"
         code, start, finish = _docker("inspect", "-f", fmt, cid).stdout.strip().split("|")
         wall = (_ts(finish) - _ts(start)).total_seconds()
-        logs = _docker("logs", cid)
-        stderr = (logs.stdout + logs.stderr)[-2000:]
+        stderr = _log_tail(cid)
     finally:
         _docker("rm", "-f", cid)
     return {"status": status, "exit": None if status == "timeout" else int(code), "stderr": stderr,

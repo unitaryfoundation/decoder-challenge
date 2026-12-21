@@ -5,7 +5,9 @@ name: official
 # submissions/<id>/ is taken from the pull request, with git archive, and the
 # submission's code runs only inside the hardened container.
 #
-#   prepare    check the commit, extract the submission, fix the claim, check the attempt cap
+#   prepare    check the commit, extract the submission and check it, refuse an id already run (unless
+#              the rerun input is set), fix the claim, check the attempt cap, and hold a claiming run
+#              while a results pull request is open
 #   checks     the validity checks that need no fresh shots
 #   stage-a    one task per fresh runner: fresh seeds, the claimant under that runner's calibrated cap
 #   leader-a   the reigning record on the same shots, in its own job under its own runner's cap, so no
@@ -48,6 +50,11 @@ on:
         description: the submission's directory name under submissions/
         required: true
         type: string
+      rerun:
+        description: a deliberate rerun of an id whose result is already on main (the baselines at the freeze)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -100,13 +107,45 @@ jobs:
           mkdir candidate
           git archive "$SHA" "submissions/$SID/" | tar -x -C candidate
           test -f "candidate/submissions/$SID/submission.json"
+      # prepare checks the candidate with this trusted checkout's verify/ code (never the candidate's), and
+      # refuses an id whose result is already on main unless the maintainer set the rerun input.
       - id: plan
         env:
           SID: ${{ inputs.submission_id }}
           SHA: ${{ inputs.commit_sha }}
+          RERUN: ${{ inputs.rerun }}
         run: |
-          echo "matrix=$(python3 evaluator/official.py prepare --candidate candidate --id "$SID" --commit "$SHA" --out candidate/plan.json)" >> "$GITHUB_OUTPUT"
+          rerun=()
+          if [ "$RERUN" = "true" ]; then
+            echo "::warning::the rerun input is set: a result already on main for $SID will be replaced"
+            rerun=(--rerun)
+          fi
+          matrix=$(python3 evaluator/official.py prepare --candidate candidate --id "$SID" --commit "$SHA" \
+            --out candidate/plan.json "${rerun[@]}")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           cat candidate/plan.json
+      # RULES.md: claims are judged one at a time, against the attempt ledger and the leaders on main. A
+      # results pull request not yet merged leaves both stale, so a claiming run waits for every open one
+      # (any two claiming results pull requests also edit the same board/attempts.json).
+      - name: no results pull request is pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          claims=$(python3 -c "import json, sys; print(len(json.load(open(sys.argv[1]))['claims']))" candidate/plan.json)
+          if [ "$claims" = "0" ]; then
+            echo "the entry claims no task: its run uses no attempt and moves no record"
+            exit 0
+          fi
+          # publish pushes results/* branches to this repository: a fork PR on a branch of that name holds nothing.
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 \
+            --json number,headRefName,isCrossRepository \
+            --jq '.[] | select((.isCrossRepository | not) and (.headRefName | startswith("results/"))) | "#\(.number) \(.headRefName)"') \
+            || { echo "could not list the open pull requests; failing closed"; exit 1; }
+          if [ -n "$open" ]; then
+            echo "a results pull request is still open; merge or close it before a claiming official run:"
+            printf '%s\n' "$open"
+            exit 1
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: candidate
