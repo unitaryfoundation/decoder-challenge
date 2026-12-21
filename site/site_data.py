@@ -27,6 +27,30 @@ CODE_TEXT = {
 }
 
 
+# The display name of each pinned baseline, keyed as in suite.json's "baselines".
+# A baseline's submission id is "baseline-" followed by its key.
+BASELINE_METHODS = {
+    "bplsd0": "BP+LSD-0",
+    "bposd0": "BP+OSD-0",
+    "pymatching": "PyMatching",
+    "beliefmatching": "BeliefMatching",
+}
+
+
+def method_name(key):
+    """A pinned baseline's method name from its suite key or its submission id, or None."""
+    key = str(key or "")
+    return BASELINE_METHODS.get(key[len("baseline-"):] if key.startswith("baseline-") else key)
+
+
+def leader_name(lead):
+    """How the board names a reigning record: a baseline by its method, anything else by its submission id."""
+    if not lead:
+        return None
+    method = method_name(lead.get("id"))
+    return f"{method} (baseline)" if method else str(lead.get("id", "-"))
+
+
 def _results_order(root):
     """Result ids in the order their files first appeared on main's first-parent history."""
     if not (root / ".git").exists():
@@ -110,8 +134,29 @@ def load_board(root=ROOT):
         entries[r["submission_id"]] = r
     order = [s for s in _results_order(root) if s in entries]
     order += [s for s in sorted(entries) if s not in order]
+    # Draft figures from the main freeze run: each task's best baseline and its pooled LFR.
+    main_run = _json(root / "freeze" / "main_run.json", {})
+    main_run = main_run if isinstance(main_run, dict) else {}
     return {"suite": suite, "tasks": tasks, "entries": entries, "order": order, "leaders": leaders,
-            "attempts": attempts, "status": "frozen" if suite.get("frozen") else "draft"}
+            "attempts": attempts, "main_run": main_run, "status": "frozen" if suite.get("frozen") else "draft"}
+
+
+def task_budget(board, task):
+    """The task's shots per basis and nominal time cap from suite.json, each None when unset."""
+    shots, cap = board["suite"].get("shots_per_basis"), board["suite"].get("cap_seconds")
+    shots = shots.get(task) if isinstance(shots, dict) else shots
+    cap = cap.get(task) if isinstance(cap, dict) else cap
+    return (shots if isinstance(shots, int) and shots > 0 else None,
+            cap if isinstance(cap, (int, float)) and cap > 0 else None)
+
+
+def draft_baseline(board, task):
+    """(method name, pooled LFR) of the task's best baseline in the main freeze run, or None."""
+    best = (board.get("main_run") or {}).get("best_baseline")
+    rec = best.get(task) if isinstance(best, dict) else None
+    if not isinstance(rec, dict) or not isinstance(rec.get("lfr"), (int, float)):
+        return None
+    return method_name(rec.get("baseline")) or str(rec.get("baseline", "-")), rec["lfr"]
 
 
 def task_result(entry, task):

@@ -2,10 +2,80 @@
 
 An open, automatically evaluated leaderboard for quantum error-correction decoders. A submission is a decoder, a `sinter.Decoder` in pure Python. The evaluator runs it in an isolated container on fresh shots of pinned memory experiments, and ranks it by block logical failure rate, pooled over both memory bases.
 
-**Status: draft.** The suite is being frozen: runner timing, the baselines' iteration count and the shot budgets are still being measured. Submissions open after that, and until then nothing here is authoritative.
+**[The board](https://unitaryfoundation.github.io/decoder-challenge/)** · **[Submit a decoder](SUBMIT.md)** · **[Rules](RULES.md)** · **[Guide for AI agents](AGENTS.md)** · [Contributing](CONTRIBUTING.md) · [FAQ](https://unitaryfoundation.github.io/decoder-challenge/faq.html)
 
-- [RULES.md](RULES.md): the tasks, the container contract, what is ranked, and the significance rule.
-- [SUBMIT.md](SUBMIT.md): how to write, test and submit a decoder.
+This README summarizes the rules. [RULES.md](RULES.md) and the evaluator in `evaluator/` are binding.
+
+**Status: draft.** The suite is not frozen, and submissions are open on draft values. Shot budgets, caps, the baselines' iteration count and the significance bar can still change, every result is labelled `draft`, and nothing here is authoritative until the freeze.
+
+## Tasks
+
+Every circuit is a memory experiment from [`unitaryfoundation/qldpc-challenge`](https://github.com/unitaryfoundation/qldpc-challenge), read at the commit pinned in [`suite/suite.json`](suite/suite.json), with as many rounds as the code distance. Its noise is that board's uniform circuit-level recipe, rescaled to the task's physical error rate p. Every task runs in the X and the Z memory basis, with the shots split equally between them.
+
+| Track | Code | p | Rounds | Role | Best baseline (draft) | Shots per basis (draft) |
+| --- | --- | ---: | ---: | --- | --- | ---: |
+| `qldpc-memory` | `[[72,12,6]]` bivariate bicycle | 0.004 | 6 | ranked | BP+OSD-0, 4.79% | 530 |
+| `qldpc-memory` | `[[56,6,7]]` two-block group-algebra | 0.004 | 7 | ranked | BP+OSD-0, 2.85% | 670 |
+| `qldpc-memory` | `[[48,4,7]]` generalized bicycle, one flag | 0.0035 | 7 | ranked | BP+OSD-0, 3.19% | 1,070 |
+| `surface-memory` | `[[49,1,7]]` rotated surface code | 0.002 | 7 | ranked, reference | BeliefMatching, 0.46% | 9,400 |
+| correctness gate | `[[25,1,5]]` single-fault check, and a 20-shot `[[72,12,6]]` smoke check | | | not ranked | | |
+
+The baseline figures are the block logical failure rates of each task's best pinned baseline in the main freeze run (`max_iter` 30, both bases pooled), recorded in [`freeze/main_run.json`](freeze/main_run.json). The draft time cap is 9,000 s per task. Each official job scales it to its own runner: the cap is 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, measured in the same job, on the same CPU. The minimum detectable effect of each task is published at freeze.
+
+The pinned baselines are serial BP+LSD-0 and BP+OSD-0 on every task, and PyMatching and BeliefMatching on the surface task ([`baselines/baselines.py`](baselines/baselines.py)).
+
+## What counts
+
+- **Valid:** on a task, the entry passes the `[[25,1,5]]` single-fault gate (at least 98% in each of two groups, in both bases), returns correctly shaped output and passes the smoke check, is deterministic and consistent under shot permutation, finishes within the cap, and beats the all-zeros decoder. A `general` entry also passes a smoke check on an unseen model. Valid entries are listed on the board.
+- **Ranked:** the block logical failure rate, the fraction of shots in which any logical observable is predicted wrongly, pooled over both bases. Wall-clock, peak memory, the per-round failure rate and the memory quop proxy are reported, never ranked.
+- **Significant record:** a valid entry that replaces the reigning record. On fresh shots (seed A), a one-sided paired exact test against the reigning record on the same shots rejects under Holm–Bonferroni at family-wise α = 0.01 over the 4 ranked tasks. The relative LFR reduction is at least 5% on seed A and on seeds A and B pooled. The same test rejects at one-sided α = 0.05 on a second fresh seed (seed B). Each author has at most three official attempts per task and task version.
+- **General and instance-specific:** every submission declares `general` (it works from the detector error model alone) or `instance_specific` (it was tuned or trained on these tasks). The two are ranked separately. A `general` record also replaces the `instance_specific` leader if it passes the same test against that leader too.
+
+## Check a decoder locally
+
+```sh
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python --require-hashes \
+  -r container/requirements.txt -r suite/requirements-build.txt -r tests/requirements.txt
+git clone --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge ../qldpc-challenge
+.venv/bin/python suite/build.py --board ../qldpc-challenge
+docker build -t decoder-challenge-worker:local -f container/Dockerfile .
+
+# The validity checks, then one task against the current reigning record (draft).
+.venv/bin/python evaluator/evaluate.py checks --submission submissions/my-decoder \
+  --decoder decoder:decoder --regime general --out build/check
+.venv/bin/python evaluator/evaluate.py task --submission submissions/my-decoder \
+  --decoder decoder:decoder --regime general --task qldpc-memory.72-12-6 --stage A \
+  --shots 2000 --cap-seconds 3600 --draft-seed 1 --out build/check
+
+# The format and repository checks a pull request runs.
+python3 verify/check_submissions_format.py --files submissions/my-decoder
+python3 verify/run_pr_checks.py --root . --base origin/main --author <your-login> --body-file <pr-body.md>
+
+# The tests and the board.
+.venv/bin/python -m pytest -q tests
+python3 site/build.py --out build/site
+```
+
+[SUBMIT.md](SUBMIT.md) walks through writing the decoder and its `submission.json`.
+
+## Pull requests
+
+A submission pull request adds one new directory, `submissions/<id>/`, and changes nothing else. It holds `submission.json`, the decoder's `.py` modules and optional `.npz` or `.safetensors` weights (at most 10 MB in total). An entry is never edited or deleted after merge; a correction is a new submission with a new id. The pull request author must be listed in `authors`. AI help is declared in `provenance.agent_model` and `provenance.agent_harness`, never as an author.
+
+CI checks out the base branch as a trusted tree and runs every check from there against the pull request:
+
+- **scope:** one new submission, and never submission data together with trusted code;
+- **authorship:** the pull request author is listed, and only maintainers add baselines;
+- **size and blobs:** every file within its size cap, and no binary or archive except a submission's weights;
+- **format:** `submission.json` in its canonical formatting, and weights that hold only plain numeric or bool arrays;
+- **prose:** the pull request body cites only paths a reader can open;
+- **validator integrity:** every trusted file matches `verify/validator_manifest.json`;
+- **result bindings:** every result on the board matches the submission directory it evaluated.
+
+A preflight then runs the decoder for a few shots on every task in `task_ids`, on public development data. When the checks pass, a maintainer starts the official run on the pull request's commit, and its result arrives as a separate pull request. Do not push to a submission pull request after its official run starts.
+
+Changes to the challenge itself (the evaluator, the runner, the suite, the baselines, the checks and the board) follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Layout
 
@@ -16,7 +86,14 @@ An open, automatically evaluated leaderboard for quantum error-correction decode
 | `container/`, `runner/` | the worker image, the hardened sandbox, the output contract and the go/no-go check |
 | `hostile/` | decoders that misbehave, which the go/no-go check must contain |
 | `evaluator/` | the trusted evaluator: validity checks, official runs and the significance rule |
+| `verify/` | the pull-request checks and the pinned manifest of trusted files |
 | `freeze/` | the draft measurements that fix the frozen values |
 | `board/`, `site/` | reigning records, the attempt ledger, official results, and the static board built from them |
+| `submissions/` | every entry, the pinned baselines included |
+| `tests/` | the evaluator, check, workflow and board tests |
+
+## Citing
+
+Cite the challenge as [`CITATION.cff`](CITATION.cff) gives, and name the commit or date you read the board at, since the board changes with every merged pull request. Cite an entry by its `submissions/<id>/` path. Until the freeze, say that the results are draft.
 
 Licensed under the [Apache License 2.0](LICENSE).

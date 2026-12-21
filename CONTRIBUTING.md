@@ -1,0 +1,90 @@
+# Contributing
+
+Most contributions are submissions: see [`SUBMIT.md`](SUBMIT.md). This file covers changes to the challenge itself: the evaluator, the runner and its container, the suite, the baselines, the checks and the board.
+
+## Trusted paths
+
+Everything outside `submissions/` is trusted: it decides what the board accepts and how entries are ranked.
+
+- **Review.** `.github/CODEOWNERS` requires a code owner's review for every path except `submissions/`.
+- **No mixing.** A pull request may change trusted paths or add a submission, never both. The scope check refuses one that does.
+- **Checks run from `main`.** CI checks out the base branch as a trusted tree and runs every check from there against the pull request, so a pull request cannot change a check before it judges it.
+
+Run the tests before opening a pull request. They need the built suite:
+
+```sh
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python --require-hashes \
+  -r container/requirements.txt -r suite/requirements-build.txt -r tests/requirements.txt
+git clone --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge ../qldpc-challenge
+.venv/bin/python suite/build.py --board ../qldpc-challenge
+.venv/bin/python -m pytest -q tests
+```
+
+Then run the pull-request checks on your branch, with the description in a file:
+
+```sh
+python3 verify/run_pr_checks.py --root . --base origin/main --author <your-login> --body-file <pr-body.md>
+```
+
+## Re-pinning the validator manifest
+
+`verify/validator_manifest.json` pins the SHA-256 of every file that can change a verdict: the evaluator, the runner, the worker image's definition, the suite pins and builder, the baselines, `board/leaders.json`, the checks, the schemas, the site build under `site/`, `refs.bib`, the hooks under `.githooks/` and everything under `.github/`. `verify/check_validator_integrity.py` lists them. The `checks` job fails if any of them drifts from its pin.
+
+A pull request that changes a pinned file re-pins the manifest in the same pull request:
+
+```sh
+python verify/check_validator_integrity.py --update
+```
+
+The manifest diff shows exactly which trusted files changed, and code-owner review of that diff is what accepts them. A new file under a pinned directory must be pinned before it can run. Run `--update` after every edit, and commit the manifest if it changed.
+
+## The suite
+
+The tasks are defined in `suite/suite.json` and built by `suite/build.py` from the pinned commit of qldpc-challenge. Only `suite/tasks/MANIFEST.json` is committed; the circuits and models are rebuilt and must match it byte for byte. `suite/build.py --update` rewrites the manifest after a deliberate change.
+
+A frozen task is never edited. A later change becomes a new task version, which resets the attempt counts on that task alone ([`RULES.md`](RULES.md), "Significant records").
+
+## The baselines
+
+The pinned baselines are in `baselines/baselines.py`, with their settings recorded under `baselines` in `suite/suite.json`. `freeze/make_baselines.py` writes each one as an ordinary submission, `submissions/baseline-<name>/`, so it goes through the same pull request, preflight, official run and board as any other entry. Only maintainers may add a submission with `"baseline": true`.
+
+The freeze measurements in `freeze/` (timing, the pilot, the main run and the baseline-strength sweep) are run by the `measure` workflow on `measure/` branches. Their receipts stay in the workflow's artifacts and are never committed. `freeze/main_run.json` records the main run's draft baseline figures that the board shows.
+
+## Results and reigning records
+
+An official result arrives as its own pull request that adds `board/results/<id>.json`. A results pull request that moves a reigning record also changes `board/leaders.json`, and so re-pins the manifest. When a run moves a reigning record, merge the submission's pull request first, unchanged since the evaluated commit, then the results pull request ([`RULES.md`](RULES.md), "What a result is bound to").
+
+## The board
+
+`site/build.py` builds the board into a directory with the standard library only:
+
+```sh
+python3 site/build.py --out build/site
+```
+
+`.github/workflows/site.yml` builds it on every push to `main` and deploys it to GitHub Pages. The built site is never committed. Add or update tests in `tests/test_site.py` for every change to the board.
+
+## Pull request descriptions
+
+The prose check reads the description and every line a pull request adds. It refuses:
+
+- a repository path that does not exist in the pull request's tree;
+- an absolute local path, or a never-committed directory such as `build/` cited as evidence;
+- the name of a Unitary Foundation repository that is not public;
+- leftover scaffolding: HTML comments, unticked checklist boxes and to-do markers.
+
+Run it locally with `python3 verify/check_prose.py --root . --base origin/main --body-file <pr-body.md> --pr-author <your-login>`.
+
+## Copied files
+
+Files copied from unitaryfoundation/synthesis-challenge or unitaryfoundation/qldpc-challenge start with a provenance header:
+
+```text
+# Provenance: copied from unitaryfoundation/<repo>
+#   path: <path upstream>
+#   commit: <full commit>
+#   adapted: <what changed here>
+```
+
+Keep the header accurate when you change such a file, and add one to any file you copy. The weekly `drift` workflow (`verify/check_upstream_drift.py`) compares each copied file with its source upstream and opens an issue when the source changed; it never changes a pin.
