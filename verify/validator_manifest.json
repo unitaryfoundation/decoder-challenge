@@ -1,5 +1,5 @@
 {
-  "_comment": "Pinned SHA-256 of every trusted file: the evaluator, the runner, the worker image, the hostile suite, the repository checks, the workflows, the suite pins and build requirements, the baselines, the board, the main freeze run's figures, the site build and refs.bib. CI (check_validator_integrity.py) fails if any of these files drifts from this pin. Re-pin deliberately with `python verify/check_validator_integrity.py --update` and get the diff reviewed.",
+  "_comment": "Pinned SHA-256 of every trusted file: the evaluator, the runner, the worker image, the hostile suite, the repository checks, the workflows, the suite pins and build requirements, the test requirements, the freeze tooling, the baselines, the board, the main freeze run's figures, the site build and refs.bib. CI (check_validator_integrity.py) fails if any of these files drifts from this pin. Re-pin deliberately with `python verify/check_validator_integrity.py --update`; the maintainer who merges reads the manifest diff.",
   "files": {
     ".github/CODEOWNERS": "b151c30dcfafe3f5b46f5c68e5c592c2f69b66b14e0c99c7c2fb4637a90e43bc",
     "suite/suite.json": "dc30548160c65fe6c02c7b12e0524924fdb09c1fc5a1a56c2afb1406273b87bc",
@@ -7,6 +7,9 @@
     "suite/build.py": "e59f92ab9cd21aef246a8b8569e4646dba66693e9018aac4cfdf28758ba895a9",
     "suite/requirements-build.in": "ff76289ede3bc402f3eb74950784d94a92cf204425fa6c96142a5aa22d3d1cbc",
     "suite/requirements-build.txt": "1dae90362b54072c1fcdcb923a6a7cb9c12bf6a81e673b4a1d5d2ebd29d36f40",
+    "tests/requirements.in": "543a97dbbb696f6cc90304e2b2a3140e70ec7bb2b9545949c612578e789e0b39",
+    "tests/requirements.txt": "1459ab36360c5d58213b8414e48462fe945c413f75d77da1e76d731f33ef33a1",
+    "freeze/params.json": "58c1102caf25c11067ca83035af2fd7452e5a0693ad4452a2ea9fa3e4e7ca864",
     "baselines/baselines.py": "2457f94e77614d26208f231002efe4dfc92e4bff9ee2f435a984140a4cfae146",
     "board/leaders.json": "a4c90d974223432f4cc0820d98064677d12d6898a967af10926a1ced396743e3",
     "freeze/main_run.json": "47ac9bebc64006029eac42ff2b935e8ead1f6a63e2a3979b1ddddbfbb9792558",
@@ -35,14 +38,14 @@
     "verify/check_added_blobs.py": "3f3eedea58f5a6a3527138387e112f80584c9e79a26023daaaac85dfda740435",
     "verify/check_authorship.py": "2d12d8c04ba416c1b4025eddc7b406fdbfa2504304cc69205ea98f52f7336195",
     "verify/check_pr_duplicates.py": "b12122325c4be918507b440e42cb47ecaca85ad345f46c7f87b9b462a7fa1595",
-    "verify/check_prose.py": "ca69c4dae5d447625fdc13f2e84348f6bc5ef9d7ef4b99aa01bb0e1472098129",
+    "verify/check_prose.py": "b27aedfcc741be902aa82dc9c49e0d5d737b02e0b7958f6831b61d2d1fa8b46a",
     "verify/check_result_bindings.py": "35956a62ab10a395a0958abea17534f6c4e9cbd584b371d5d0b61a07092097f7",
     "verify/check_size_budget.py": "37a07f18e78e6cdf5a6b1ddcf211bc13033f8723c7de3b1e65b6091f13d5c58a",
     "verify/check_submission_scope.py": "2cb337d0996e7d0e99d9b64da447de88ded54f40a33b527e8207fdb3aec0b5c7",
     "verify/check_submission_tree.py": "88175ffe73e0f8015a9960621b938eaaa266e7e73f52cfa2b5f67ca277108390",
     "verify/check_submissions_format.py": "74132e752f187398399aecd1dacfdab82577c51abea70d6ac86e71c79d9629d6",
     "verify/check_upstream_drift.py": "9c5cfa95937a2404924c500303c0718a9877e0cd613b6c3e8b07fbd64f658145",
-    "verify/check_validator_integrity.py": "4456d5aa10886a0f82435333ad5fda047ed1bd28ee734b9a6fc4abcc12231a77",
+    "verify/check_validator_integrity.py": "333677dcf56540689be3fa269205d3b39c1e0f34310d2d6ebd9c607f8a814313",
     "verify/envelope_schema.py": "37b93f352132cb804db4254992c1461de3e0a368d07b2c557f764f8d67981605",
     "verify/pr_diagnosis_comment.py": "02067cccde05553b8640900dfb330a9b2bceaa167da676c578f596c9f9be3fc9",
     "verify/run_pr_checks.py": "b0e93be0022d8016ecc001148798df14575386422b21a1dc9a8028a29c1e3624",
@@ -69,6 +72,13 @@
     "site/site_pages.py": "d0709d976c1774bb84e1768461d4730e25c848b50d18971d4e88646110f7da53",
     "site/site_refs.py": "704750424a4602fa3873a911b70d5d1093d061cd6f39043391c8fac76146d8d2",
     "site/site_render.py": "f3d3ebc5fa37304affbaec2271a6e62f6ff12d1ca80ed65e8f03bf42cdde2e71",
+    "freeze/common.py": "dbfec25db8ccdcf841f65c00b4e8e6844c539bc8171289b4f1815e8728dd2e69",
+    "freeze/d1.py": "66fd6f4b8e83cae0a7c2d812fae6001f5b259ad39d59304b8f1cfe0c30c018a1",
+    "freeze/make_baselines.py": "94f97451362ae4ca14450f86f28d173a39df8131c077d76aab4af85fd4ef74dd",
+    "freeze/plan.py": "b0997bd2fb8036b76e73f9b7f99e12905429f0111a13173322c7d3aafdadff93",
+    "freeze/sweep.py": "c554b40680408d4ecae37dcfb4a2e8b6c01bf068e58904b328af8b8907178f99",
+    "freeze/timing.py": "3a2e48cce7b8eed2ffbdc249ff1ac6b368a0449685aacd1eefa9d47c35f43e82",
+    "freeze/timing_summary.py": "513f4219105c6fecfb5d0fbef6ac8bac8af2907497a028a197570139be914ea0",
     "cli/decoder.py": "c1227c7d6c6a783a8cea245facd694dca77ba55ab63a707226ec5ea4125e4687"
   }
 }

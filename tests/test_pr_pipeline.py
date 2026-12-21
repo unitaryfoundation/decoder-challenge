@@ -9,6 +9,7 @@ import json
 import pathlib
 import re
 import shutil
+import subprocess
 
 import pytest
 
@@ -65,6 +66,44 @@ def test_bytecode_outside_a_cache_is_not_pinned(tmp_path):
     assert cvi.check(str(root)) == 0
 
 
+@pytest.mark.parametrize("rel", ["evaluator/__pycache__/stats.cpython-312.pyc", "runner/helper.pyc",
+                                 "verify/__pycache__/notes.txt"])
+def test_bytecode_tracked_by_git_fails(tmp_path, capsys, rel):
+    # .gitignore does not stop `git add -f`: a tracked cache or sourceless .pyc would be imported in place
+    # of (or without) a pinned source, so it fails the check rather than being skipped.
+    root = _copy_trusted(tmp_path)
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / rel).write_bytes(b"\0")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "-f", "--", rel], check=True)
+    capsys.readouterr()
+    assert cvi.check(str(root)) == 1
+    assert f"{rel}: compiled bytecode tracked by Git" in capsys.readouterr().out
+
+
+def test_untracked_bytecode_in_a_git_checkout_passes(tmp_path):
+    root = _copy_trusted(tmp_path)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+    (root / "evaluator" / "__pycache__").mkdir()
+    (root / "evaluator" / "__pycache__" / "stats.cpython-312.pyc").write_bytes(b"\0")
+    (root / "runner" / "helper.pyc").write_bytes(b"\0")
+    assert cvi.check(str(root)) == 0
+
+
+def test_a_git_checkout_whose_index_cannot_be_read_fails_closed(tmp_path, capsys, monkeypatch):
+    # With Git out of reach, tracked bytecode cannot be ruled out: a tree with a .git fails rather than
+    # report none. A tree with no .git is not a checkout and tracks nothing, so it still passes.
+    root = _copy_trusted(tmp_path)
+    monkeypatch.setenv("PATH", "")
+    assert cvi.check(str(root)) == 0
+    subprocess.run(["/usr/bin/env", "git", "init", "-q", str(root)], check=True,
+                   env={"PATH": "/usr/local/bin:/usr/bin:/bin"})
+    capsys.readouterr()
+    assert cvi.check(str(root)) == 1
+    assert "could not list the files Git tracks" in capsys.readouterr().out
+
+
 def test_re_pinning_only_the_board_cannot_absorb_drift_elsewhere(tmp_path, capsys):
     # The publish job moves a record and re-pins board/leaders.json alone: an edit to the evaluator
     # on main still fails the check afterwards, where a full --update would have pinned it.
@@ -100,8 +139,9 @@ def test_only_goes_with_update():
 @pytest.mark.parametrize("rel", [".github/workflows/evil.yaml", ".github/actions/a/action.yml", "verify/sub/mod.py",
                                  "verify/extra.json", "evaluator/new.py", "runner/new.py", "container/extra.txt",
                                  "evaluator/sub/mod.py", "runner/sub/mod.py", "container/sub/extra.txt",
-                                 "hostile/new.py", "cli/statistics.py", "cli/sub/mod.py", "GNUmakefile",
-                                 "makefile"])
+                                 "hostile/new.py", "baselines/helper.py", "baselines/sub/mod.py", "suite/helper.py",
+                                 "suite/extra.json", "freeze/helper.py", "cli/statistics.py", "cli/sub/mod.py",
+                                 "GNUmakefile", "makefile"])
 def test_any_new_trusted_file_must_be_pinned(tmp_path, capsys, rel):
     root = _copy_trusted(tmp_path)
     (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -119,9 +159,25 @@ def test_the_trusted_files_are_pinned():
                 "suite/tasks/MANIFEST.json", "suite/build.py", "baselines/baselines.py", "board/leaders.json",
                 "site/build.py", "site/site_refs.py", "site/site_exports.py", "refs.bib",
                 "suite/requirements-build.in", "suite/requirements-build.txt", "hostile/hostile.py",
-                "hostile/jit.py", "freeze/main_run.json", "cli/decoder.py", "Makefile", ".githooks/pre-push"):
+                "hostile/jit.py", "freeze/main_run.json", "tests/requirements.in", "tests/requirements.txt",
+                "freeze/params.json", "freeze/timing.py", "freeze/plan.py", "freeze/d1.py",
+                "cli/decoder.py", "Makefile", ".githooks/pre-push"):
         assert rel in files, rel
         assert scope.is_critical(rel), rel
+
+
+@pytest.mark.parametrize("rel", ["suite/tasks/x.stim", "suite/tasks/x.dem", "suite/tasks/x.emlint.json",
+                                 "board/attempts.json", "tests/conftest.py", "tests/test_new.py"])
+def test_generated_tasks_the_attempt_ledger_and_test_code_are_not_pinned(tmp_path, rel):
+    # suite/build.py writes the circuits and models (only their MANIFEST.json is pinned); the publish
+    # job updates board/attempts.json on every results pull request; the tests job runs the pull
+    # request's own test code, conftest.py included, by design.
+    root = _copy_trusted(tmp_path)
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("x\n")
+    assert rel not in cvi.trusted_files(str(root))
+    assert cvi.check(str(root)) == 0
 
 
 def test_a_planted_cli_module_and_gnumakefile_are_flagged(tmp_path, capsys):
@@ -133,6 +189,29 @@ def test_a_planted_cli_module_and_gnumakefile_are_flagged(tmp_path, capsys):
     assert cvi.check(str(root)) == 1
     out = capsys.readouterr().out
     assert "cli/statistics.py: not pinned" in out and "GNUmakefile: not pinned" in out
+
+
+@pytest.mark.parametrize("package", ["suite/json/__init__.py", "freeze/json/__init__.py"])
+def test_a_planted_package_beside_the_suite_or_freeze_scripts_is_flagged(tmp_path, capsys, package):
+    # suite/build.py and freeze/plan.py have their own directory first on sys.path, so a package there
+    # named json shadows the standard library's: it is a trusted file, and a branch adding it fails.
+    root = _copy_trusted(tmp_path)
+    (root / package).parent.mkdir(parents=True)
+    (root / package).write_text("raise SystemExit('planted')\n")
+    assert package in cvi.trusted_files(str(root))
+    assert cvi.check(str(root)) == 1
+    assert f"{package}: not pinned" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("rel", ["suite/tasks/json/__init__.py", "suite/tasks/sub/x.stim", "suite/tasks/helper.py",
+                                 "freeze/sub/main_run.json"])
+def test_only_the_generated_tasks_are_left_out_of_the_suite(tmp_path, rel):
+    # Only the circuits, models and emlint reports directly under suite/tasks/ are build output.
+    root = _copy_trusted(tmp_path)
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / rel).write_text("x\n")
+    assert rel in cvi.trusted_files(str(root))
+    assert cvi.check(str(root)) == 1
 
 
 def test_makefile_names_are_matched_by_case(tmp_path):
