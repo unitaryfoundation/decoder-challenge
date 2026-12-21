@@ -1,20 +1,176 @@
 {
- "_comment": "Shard sizes and pinned values for the freeze measurements. freeze/plan.py turns this into a job matrix. Values are filled in phase by phase, each from the receipts of the one before: timing sets the shard sizes, the pilot pins max_iter, and the pilot LFRs size the main run.",
+ "_comment": "Shard sizes and pinned values for the freeze measurements. freeze/plan.py turns this into a job matrix. Values are filled in phase by phase, each from the receipts of the one before: timing sets the shard sizes, the pilot pins max_iter, and the pilot LFRs size the main run (main holds the values of measure/main-1, run 50594975794). The baseline-strength check (freeze/sweep.py) has three stages. sweep: the screen, every variant on the first sweep.chunks chunks of the main run (sweep.source_run), whose merged receipts sweep.source_receipts pins by SHA-256; sweep.timing_run is the timing run whose receipts give the time ratios (a fixed run id, never the newest run). tune: Relay-BP's grid on fresh shots of its own seed range, tune.chunks chunks of tune.chunk shots per basis, one job per task, basis and stop_nconv group. confirm: the screen's clears and can't-tell variants plus each task's tuned Relay-BP (confirm.variants, filled from the screen and tune summaries), on the held-out main-run chunks confirm.chunks; confirm.screen_run and confirm.timing_run name the runs it reads.",
  "timing": {
   "repeats": 3,
   "decoders": {
-   "qldpc-memory": ["bplsd", "bposd", "bplsd_iter100", "bposd_iter100", "bplsd_iter300", "bposd_iter300", "bplsd_iter1000", "bposd_iter1000"],
-   "surface-memory": ["bplsd", "bposd", "pymatching", "beliefmatching", "bplsd_iter100", "bposd_iter100", "bplsd_iter300", "bposd_iter300", "bplsd_iter1000", "bposd_iter1000"]
+   "qldpc-memory": [
+    "bplsd",
+    "bposd",
+    "bposd_cs7",
+    "bposd_cs10",
+    "bplsd_cs7",
+    "bplsd_cs10",
+    "bplsd_iter100",
+    "bposd_cs7_iter100",
+    "bplsd_cs7_iter100",
+    "bplsd_s0500",
+    "bplsd_s0750",
+    "bplsd_s0875",
+    "bplsd_s1000",
+    "relay_nconv1",
+    "relay_nconv5",
+    "pdm_relay_nconv1",
+    "pdm_relay_nconv5",
+    "pdm_bplsd",
+    "pdm_bposd_cs7"
+   ],
+   "surface-memory": [
+    "bplsd",
+    "beliefmatching",
+    "bposd_cs7",
+    "bplsd_cs7",
+    "bplsd_iter100",
+    "relay_nconv1",
+    "relay_nconv5",
+    "pdm_relay_nconv1",
+    "pdm_bplsd",
+    "relay_surface_nconv1",
+    "relay_surface_nconv5",
+    "pdm_relay_surface_nconv1",
+    "pdm_relay_surface_nconv5"
+   ]
   }
  },
  "pilot": {
   "chunks": 10,
-  "iters": [30, 100, 300, 1000],
+  "iters": [
+   30,
+   100,
+   300,
+   1000
+  ],
   "chunks_per_shard": {}
  },
  "main": {
-  "max_iter": {},
-  "chunks": {},
-  "chunks_per_shard": {}
+  "max_iter": {
+   "qldpc-memory.72-12-6": 30,
+   "qldpc-memory.56-6-7": 30,
+   "qldpc-memory.48-4-7": 30,
+   "surface-memory.49-1-7": 30
+  },
+  "chunks": {
+   "qldpc-memory.72-12-6": 42,
+   "qldpc-memory.56-6-7": 71,
+   "qldpc-memory.48-4-7": 60,
+   "surface-memory.49-1-7": 350
+  },
+  "chunks_per_shard": {
+   "qldpc-memory.72-12-6": 12,
+   "qldpc-memory.56-6-7": 12,
+   "qldpc-memory.48-4-7": 20,
+   "surface-memory.49-1-7": 120
+  }
+ },
+ "sweep": {
+  "source_run": 50594975794,
+  "source_receipts": {
+   "qldpc-memory.72-12-6": "60c3459f44ff056d6ef64ecd228834abeee122dc87e4622f7dd5503445a0a9d6",
+   "qldpc-memory.56-6-7": "4c98240d3db727731740cd5d12c97caf6c4b912c5e33a9a0e78e17cfc9a925cb",
+   "qldpc-memory.48-4-7": "b5bea4fcb2962a60154cf3036a1e4d4a7b09e6bcc7b57784febbabad05f0eb07",
+   "surface-memory.49-1-7": "e5bc213286c4a926dde5b4ec88a4710cc2969df4910ea68b82d1e1442aa7d495"
+  },
+  "timing_run": 50655119400,
+  "variants": {
+   "qldpc-memory": [
+    "bposd_cs7",
+    "bposd_cs10",
+    "bplsd_cs7",
+    "bplsd_cs10",
+    "bplsd_iter100",
+    "bposd_cs7_iter100",
+    "bplsd_cs7_iter100",
+    "bplsd_s0500",
+    "bplsd_s0750",
+    "bplsd_s0875",
+    "bplsd_s1000",
+    "relay_nconv1",
+    "relay_nconv5",
+    "pdm_relay_nconv1",
+    "pdm_relay_nconv5",
+    "pdm_bplsd"
+   ],
+   "surface-memory": [
+    "bposd_cs7",
+    "bplsd_cs7",
+    "bplsd_iter100",
+    "relay_surface_nconv1",
+    "relay_surface_nconv5",
+    "pdm_relay_surface_nconv1",
+    "pdm_relay_surface_nconv5",
+    "pdm_bplsd"
+   ]
+  },
+  "over_cap_by_timing": {
+   "qldpc-memory": {
+    "pdm_bposd_cs7": "12 to 13 times serial BP+LSD-0 in timing run 50655119400 on every qLDPC task, and about 10 s per shot, so one 2,000-shot chunk would outlast the step limit"
+   }
+  },
+  "chunks": {
+   "qldpc-memory.72-12-6": 10,
+   "qldpc-memory.56-6-7": 10,
+   "qldpc-memory.48-4-7": 10,
+   "surface-memory.49-1-7": 20
+  },
+  "chunks_per_shard": {
+   "bplsd_iter100": 5,
+   "bposd_cs7_iter100": 5,
+   "bplsd_cs7_iter100": 5,
+   "pdm_relay_nconv1": 4,
+   "pdm_relay_nconv5": 4,
+   "pdm_bplsd": 2,
+   "pdm_relay_surface_nconv1": 4,
+   "pdm_relay_surface_nconv5": 4
+  }
+ },
+ "tune": {
+  "chunk": 500,
+  "chunks": {
+   "qldpc-memory.72-12-6": 8,
+   "qldpc-memory.56-6-7": 8,
+   "qldpc-memory.48-4-7": 8,
+   "surface-memory.49-1-7": 16
+  },
+  "groups": {
+   "n1": "relay_n1_",
+   "n3": "relay_n3_",
+   "n5": "relay_n5_",
+   "n10": "relay_n10_"
+  }
+ },
+ "confirm": {
+  "screen_run": null,
+  "timing_run": null,
+  "variants": {},
+  "chunks": {
+   "qldpc-memory.72-12-6": "10:32",
+   "qldpc-memory.56-6-7": "10:61",
+   "qldpc-memory.48-4-7": "10:50",
+   "surface-memory.49-1-7": "20:100"
+  },
+  "chunks_per_shard": {
+   "default": 8,
+   "slow": 2,
+   "slow_variants": [
+    "pdm_bplsd",
+    "pdm_relay_nconv5",
+    "bplsd_iter100",
+    "bposd_cs7_iter100",
+    "bplsd_cs7_iter100",
+    "pdm_relay_surface_nconv5"
+   ],
+   "by_task": {
+    "surface-memory.49-1-7": 20
+   }
+  }
  }
 }
