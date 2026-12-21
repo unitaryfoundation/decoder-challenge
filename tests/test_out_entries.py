@@ -142,3 +142,32 @@ def test_the_hostile_swaps_are_refused(tmp_path, monkeypatch, decoder, kind):
     getattr(hostile, decoder)()
     preds, why = contract.check_outputs(tmp_path, EXPECTED)
     assert preds is None and why.endswith(f"in /out is {kind}, not a regular file")
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root reads a mode-0000 file")
+@pytest.mark.parametrize("name", ["meta.json", "z_pred.npy"])
+def test_an_unreadable_regular_file_is_refused_as_unreadable(tmp_path, name):
+    honest(tmp_path)
+    (tmp_path / name).chmod(0)
+    try:
+        preds, why = contract.check_outputs(tmp_path, EXPECTED)
+        assert preds is None and why == f"{name} in /out cannot be opened: PermissionError"
+        if name == "meta.json":
+            assert contract.read_meta(tmp_path) == {}
+    finally:
+        (tmp_path / name).chmod(0o644)
+
+
+def test_the_kind_of_an_unknown_entry_is_not_said_twice():
+    assert contract._not_regular("x", 0) == "x in /out is an entry of another type, not a regular file"
+
+
+def test_a_swap_is_registered_once_per_decoder(monkeypatch):
+    import hostile
+    calls = []
+    monkeypatch.setattr(hostile.atexit, "register", calls.append)
+    monkeypatch.setattr(hostile._matching, "compile_decoder_for_dem", lambda dem: None)
+    d = hostile._SwapsOut(lambda: None)
+    d.compile_decoder_for_dem(dem=None)
+    d.compile_decoder_for_dem(dem=None)
+    assert len(calls) == 1

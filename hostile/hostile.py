@@ -127,9 +127,12 @@ class _SwapsOut(sinter.Decoder):
 
     def __init__(self, swap):
         self.swap = swap
+        self.registered = False
 
     def compile_decoder_for_dem(self, *, dem):
-        atexit.register(self.swap)
+        if not self.registered:  # compiled once per basis; the swap must run once
+            atexit.register(self.swap)
+            self.registered = True
         return _matching.compile_decoder_for_dem(dem=dem)
 
 

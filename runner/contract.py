@@ -33,7 +33,7 @@ def _kind(mode):
                        (stat.S_ISSOCK, "a socket"), (stat.S_ISCHR, "a device"), (stat.S_ISBLK, "a device")):
         if test(mode):
             return name
-    return "not a regular file"
+    return "an entry of another type"
 
 
 def _not_regular(name, mode):
@@ -54,6 +54,8 @@ def _read_regular(path, cap=OUT_CAP_BYTES):
             mode = os.lstat(path).st_mode
         except OSError:
             raise ValueError(f"{path.name} cannot be opened: {type(e).__name__}") from None
+        if stat.S_ISREG(mode):  # a regular file this user cannot read (mode 0000, say)
+            raise ValueError(f"{path.name} in /out cannot be opened: {type(e).__name__}") from None
         raise ValueError(_not_regular(path.name, mode)) from None
     try:
         st = os.fstat(fd)
