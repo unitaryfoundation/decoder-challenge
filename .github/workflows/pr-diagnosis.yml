@@ -16,7 +16,10 @@ name: pr-diagnosis
 # pull_request event, and the base-branch variant of it that issue #75 plans
 # for the checks job (the startsWith below). Both record the pull request's
 # head branch and commit, and the script accepts a pull request only at that
-# commit. Runs of pr-checks on a push to main or a dispatch are skipped.
+# commit. Runs of pr-checks on a push to main or a dispatch are skipped, so the
+# results pull request of an official run, checked by a dispatched run, gets no
+# diagnosis. It follows pr-checks only: tests, gonogo and the suite build report
+# on their own.
 on:
   workflow_run:
     workflows: [pr-checks]

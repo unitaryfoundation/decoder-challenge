@@ -200,3 +200,51 @@ def test_workflow_is_read_only_pinned_and_never_runs_pull_request_code():
             assert "${{" not in line, line
     assert re.search(r"^on:\n((?:  .*\n)+)", text, re.M).group(1).split() == [
         "workflow_run:", "workflows:", "[pr-checks]", "types:", "[completed]"]
+
+
+def test_job_logs_are_read_with_escape_sequences_allowed(monkeypatch):
+    # gh api refuses a response holding escape sequences, and every Actions log has ANSI colour codes:
+    # without the flag every log read fails and the comment quotes nothing. clean() strips them after.
+    calls = []
+
+    def gh(*args, input_text=None):
+        calls.append(args)
+        if args[-1].endswith("/jobs?filter=latest&per_page=50"):
+            return json.dumps({"jobs": [{"id": 9, "conclusion": "failure"}]})
+        return "\x1b[36;1mcoloured\x1b[0m\n"
+
+    monkeypatch.setattr(P, "gh", gh)
+    assert "coloured" in P.failed_logs("o/r", "7")
+    assert calls[-1] == ("api", "--allow-escape-sequences", "repos/o/r/actions/jobs/9/logs")
+
+
+def test_an_unreadable_job_log_is_reported_in_the_workflow_log(monkeypatch, capsys):
+    def gh(*args, input_text=None):
+        if args[-1].endswith("/jobs?filter=latest&per_page=50"):
+            return json.dumps({"jobs": [{"id": 9, "conclusion": "failure"}]})
+        raise subprocess.CalledProcessError(1, ["gh", *args])
+
+    monkeypatch.setattr(P, "gh", gh)
+    assert P.failed_logs("o/r", "7") == ""
+    assert "could not read the log of job 9" in capsys.readouterr().err
+
+
+def test_soft_hyphen_word_joiner_and_tag_characters_are_stripped():
+    assert P.clean("a­b⁠c⁣d\U000e0041e\U000e007ff") == "abcdef"
+
+
+def test_a_gh_without_the_escape_flag_falls_back_to_the_plain_call(monkeypatch):
+    # gh before 2.97.0 rejects --allow-escape-sequences as an unknown flag, and has no guard to skip.
+    calls = []
+
+    def gh(*args, input_text=None):
+        calls.append(args)
+        if args[-1].endswith("/jobs?filter=latest&per_page=50"):
+            return json.dumps({"jobs": [{"id": 9, "conclusion": "failure"}]})
+        if "--allow-escape-sequences" in args:
+            raise subprocess.CalledProcessError(1, ["gh", *args])
+        return "plain\n"
+
+    monkeypatch.setattr(P, "gh", gh)
+    assert "plain" in P.failed_logs("o/r", "7")
+    assert calls[-1] == ("api", "repos/o/r/actions/jobs/9/logs")

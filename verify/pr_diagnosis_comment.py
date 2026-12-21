@@ -14,7 +14,9 @@ the checks it marks FAILED and the runner's error lines, each bounded, inside
 one fenced block that no line can close: backticks are replaced, control and
 ANSI sequences stripped, and `@` mentions and `](` links broken. One comment per pull request, marked with MARKER and written by
 github-actions[bot], is edited in place on every run; a later successful run
-marks it resolved.
+marks it resolved. It covers the pr-checks workflow only: tests, gonogo and the
+suite build report on their own. Dispatched pr-checks runs (an official run's
+results pull request) are skipped, so a results pull request never gets one.
 
 Environment (from the workflow, never interpolated into a shell command):
 GH_TOKEN, REPO, EVENT, HEAD_SHA, HEAD_OWNER, HEAD_BRANCH, RUN_ID, CONCLUSION,
@@ -34,13 +36,16 @@ EVENTS = ("pull_request", "pull_request_target")
 MAX_LINES = 80           # quoted lines in the comment, in all
 MAX_GROUP_LINES = 25     # quoted lines from one failed check's output
 MAX_LINE_CHARS = 300
-MAX_LOG_BYTES = 4_000_000  # of each job's log; the tail is kept, where the summary is
+# Of each job's log, the tail parsed, where the summary is. It bounds what is parsed, not what is
+# read: gh buffers the whole log first, and the workflow's 10-minute timeout bounds that.
+MAX_LOG_BYTES = 4_000_000
 MAX_JOBS = 10
 MAX_COMMENT_PAGES = 30
 
 _TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?")
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b.")
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\xad"
+                      r"\U000e0000-\U000e007f]")  # soft hyphen, word joiner and invisible operators, tag block
 _ROW = re.compile(r"^  (\S(?:.*\S)?) {2,}(ok|FAILED\b.*)$")
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
@@ -122,9 +127,9 @@ def summary(log: str):
 def render(lines, head_sha, run_url, resolved=False):
     sha = head_sha[:7] if _SHA.match(head_sha or "") else "unknown"
     if resolved:
-        return f"{MARKER}\n**Pull-request checks: passing** at `{sha}`. The earlier failures are resolved.\n"
+        return f"{MARKER}\n**pr-checks: passing** at `{sha}`. The earlier failures are resolved. The other required checks report on their own.\n"
     body = "\n".join(lines) or "(no check summary found in the log; open the run for details)"
-    return (f"{MARKER}\n**Pull-request checks failed** at `{sha}`. [The run]({run_url}) has the full log.\n\n"
+    return (f"{MARKER}\n**pr-checks failed** at `{sha}`. [The run]({run_url}) has the full log.\n\n"
             f"```text\n{body}\n```\n\n"
             "To reproduce, commit, write the pull request description to a file and run "
             "`python3 verify/run_pr_checks.py --root . --base origin/main --author <your login> "
@@ -180,6 +185,20 @@ def find_pr(repo: str, head: str, prs: list, head_owner: str = "", head_branch: 
     return None
 
 
+def _job_log(repo, job_id):
+    """One job's log, or None. Every Actions log holds ANSI colour codes, and gh api refuses a response
+    with escape sequences unless passed --allow-escape-sequences (since gh 2.97.0), even into a pipe;
+    an older gh does not know the flag and refuses it, so the plain call is the fallback. clean() strips
+    the sequences either way."""
+    path = f"repos/{repo}/actions/jobs/{job_id}/logs"
+    for args in (("api", "--allow-escape-sequences", path), ("api", path)):
+        try:
+            return gh(*args)
+        except subprocess.CalledProcessError:
+            continue
+    return None
+
+
 def failed_logs(repo, run_id):
     """The tail of each failed job's log in the run, joined."""
     jobs = json.loads(gh("api", f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=50"))
@@ -187,9 +206,9 @@ def failed_logs(repo, run_id):
     for job in (jobs.get("jobs") or [])[:MAX_JOBS]:
         if job.get("conclusion") != "failure" or not isinstance(job.get("id"), int):
             continue
-        try:
-            text = gh("api", f"repos/{repo}/actions/jobs/{job['id']}/logs")
-        except subprocess.CalledProcessError:
+        text = _job_log(repo, job["id"])
+        if text is None:
+            print(f"could not read the log of job {job['id']}; it is not quoted", file=sys.stderr)
             continue
         logs.append(text[-MAX_LOG_BYTES:])
     return "\n".join(logs)
