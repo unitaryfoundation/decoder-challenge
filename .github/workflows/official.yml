@@ -467,13 +467,16 @@ jobs:
           tag="official/$SID/$GITHUB_RUN_ID"
           sha=$(python3 evaluator/official.py archive --results results --out "$RUNNER_TEMP/$name" \
             | python3 -c "import json,sys; print(json.load(sys.stdin)['sha256'])")
+          # A fresh-seed-pair run of an attempt is appended to board/results/$SID.json after the runs already
+          # there on main (official.py publish), so its rescore names it: --run N.
+          rerun=$(python3 -c 'import json, pathlib, sys; plan = json.load(open(sys.argv[1])); rec = pathlib.Path(sys.argv[2]); n = len(json.loads(rec.read_text()).get("fresh_seed_pair_runs", [])) + 1 if plan.get("protocol_rerun") and rec.exists() else 0; print(f" --run {n}" if n else "")' candidate/plan.json "board/results/$SID.json")
           # A rerun of this job rebuilds the same bytes (the archive is reproducible) and replaces the asset.
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --latest=false --title "Official run arrays: $SID (run $GITHUB_RUN_ID)" \
-              --notes "The detection events, observables and per-shot failure masks of the official run $RUN_URL (pull request #$PR). Archive SHA-256: $sha. Re-score with: python evaluator/evaluate.py rescore --archive $name --envelope board/results/$SID.json"
+              --notes "The detection events, observables and per-shot failure masks of the official run $RUN_URL (pull request #$PR). Archive SHA-256: $sha. Re-score with: python evaluator/evaluate.py rescore --archive $name --envelope board/results/$SID.json$rerun"
           fi
           # Read the asset back, so the link on the board is known to serve these exact bytes.
           mkdir -p "$RUNNER_TEMP/readback"

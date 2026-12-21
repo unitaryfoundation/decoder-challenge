@@ -3,7 +3,7 @@
     python evaluator/evaluate.py checks     --submission DIR --decoder MOD:ATTR --regime general --out OUT
     python evaluator/evaluate.py task       --submission DIR --decoder MOD:ATTR --task T --stage A --out OUT
     python evaluator/evaluate.py adjudicate --claim CLAIM.json --results OUT --stage A|final --out OUT
-    python evaluator/evaluate.py rescore    --archive ARRAYS.tar.gz --envelope board/results/<id>.json
+    python evaluator/evaluate.py rescore    --archive ARRAYS.tar.gz --envelope board/results/<id>.json [--run N]
 
 Three steps, so an official run can spread tasks over jobs (one task per
 fresh runner) and judge them together:
@@ -31,7 +31,10 @@ fresh runner) and judge them together:
   (fresh_seed_pair_tasks; see official.py prepare).
 
 rescore recomputes a published result from the run's archived arrays (see
-evaluator/official.py archive), with no new shots and no decoder run.
+evaluator/official.py archive), with no new shots and no decoder run. A
+board record holds its first run, and after it any fresh-seed-pair run of
+the same attempt (fresh_seed_pair_runs), each with its own archive and
+envelope: --run 0 (the default) rescores the first, --run N the Nth of those.
 
 `--draft-seed N` replaces the fresh seed with a fixed one, for development
 and the public preflight. Every result made that way is labelled draft.
@@ -941,25 +944,21 @@ def cmd_adjudicate(args):
             v["replaces_instance_specific"] = False
             v["against_instance_specific"]["significant_record"] = False
             v["against_instance_specific"]["reason"] = v["reason"]
+    for task, v in verdicts.items():
+        if v.get("rerun_fresh_seed_pair") and not out["valid_tasks"].get(task):
+            # No fresh seed pair for an entry that could not become a record on this task anyway. This
+            # comes first, so an invalid entry is told why, not that the reigning record was DNF.
+            del v["rerun_fresh_seed_pair"]
+            v["reason"] = "not a valid entry on this task" if checks.get("passed") else "the validity checks failed"
     if claim.get("protocol_rerun"):
         # This run is the attempt's one fresh seed pair: a reigning record DNF again owes nothing more.
         for v in verdicts.values():
             if v.pop("rerun_fresh_seed_pair", None):
                 v["reason"] = FRESH_PAIR_SPENT % ("A" if v["reason"] == FRESH_PAIR_REASON % "A" else "B")
-    for task, v in verdicts.items():
-        if v.get("rerun_fresh_seed_pair") and not out["valid_tasks"].get(task):
-            # No fresh seed pair for an entry that could not become a record on this task anyway.
-            del v["rerun_fresh_seed_pair"]
-            v["reason"] = "not a valid entry on this task" if checks.get("passed") else "the validity checks failed"
-    # A fresh-pair rerun claims only the tasks it reruns; the attempt's other verdicts stand as the
-    # earlier run gave them, carried by the plan, so this envelope covers the whole attempt.
-    earlier = claim.get("protocol_rerun") or {}
-    for task, v in (earlier.get("verdicts") or {}).items():
-        if task not in claim.get("claims", []):
-            verdicts[task] = {"carried_from": earlier["run_url"], **v}
+    # A fresh-pair rerun runs and claims only the owed tasks: its envelope covers those alone, and the
+    # attempt's settled tasks stay in the first run's envelope (official.py publish appends this one).
     out["protocol_reruns"] = protocol_reruns(a, b, verdicts)
     out["fresh_seed_pair_tasks"] = [t for t, v in verdicts.items() if v.get("rerun_fresh_seed_pair")]
-
 
     # Set after the validity gate above, and before the hash, so the level is bound with the result.
     for task in tasks:
@@ -985,9 +984,19 @@ def cmd_rescore(args):
     the masks, and every job of a task must have decoded the same inputs. Then the adjudication reruns
     on the archive, and the rescored envelope is compared field by field with the published one, whose
     own hash is checked too. Any difference exits 1, except in the fields read from suite.json
-    (SUITE_FIELDS), which are reported as notes."""
+    (SUITE_FIELDS), which are reported as notes.
+
+    A board record may hold more than one run of the attempt: ``--run 0`` (the default) is its first
+    run, ``--run N`` the Nth of its ``fresh_seed_pair_runs``, each checked against its own archive."""
     src = pathlib.Path(args.archive)
     record = json.loads(pathlib.Path(args.envelope).read_text())
+    n = getattr(args, "run", 0) or 0
+    if n:
+        runs = record.get("fresh_seed_pair_runs") or []
+        if not 1 <= n <= len(runs):
+            raise SystemExit(f"--run {n}: {pathlib.Path(args.envelope).name} holds {len(runs)} fresh-seed-pair "
+                             "run(s) after its first run")
+        record = runs[n - 1]
     env = record.get("envelope", record)  # a board/results/<id>.json record, or the envelope itself
     problems, notes = [], []
     want = (record.get("arrays_archive") or {}).get("sha256")
@@ -1031,6 +1040,14 @@ def cmd_rescore(args):
         body = {k: v for k, v in again.items() if k != "envelope_sha256"}
         again["envelope_sha256"] = sha256_bytes(json.dumps(body, sort_keys=True, separators=(",", ":")).encode())
         notes.append("the published envelope predates evidence levels: they are left out of the comparison")
+    absent = [k for k in ("protocol_reruns", "fresh_seed_pair_tasks") if k not in env and k in again]
+    if absent:
+        # An envelope published before protocol reruns were recorded has neither field.
+        again = {k: v for k, v in again.items() if k not in absent}
+        body = {k: v for k, v in again.items() if k != "envelope_sha256"}
+        again["envelope_sha256"] = sha256_bytes(json.dumps(body, sort_keys=True, separators=(",", ":")).encode())
+        notes.append("the published envelope predates the record of protocol reruns: "
+                     f"{' and '.join(absent)} are left out of the comparison")
     for key in sorted(set(again) | set(env)):
         if key == "envelope_sha256" or again.get(key) == env.get(key):
             continue
@@ -1161,6 +1178,8 @@ def main(argv=None):
     p = sub.add_parser("rescore", help="recompute a published result from its archived arrays")
     p.add_argument("--archive", required=True, help="the run's arrays archive (.tar.gz), or its extracted directory")
     p.add_argument("--envelope", required=True, help="the published envelope, or board/results/<id>.json")
+    p.add_argument("--run", type=int, default=0,
+                   help="which run of a board record: 0 its first run (default), N its Nth fresh_seed_pair_runs entry")
     args = ap.parse_args(argv)
     return {"checks": cmd_checks, "task": cmd_task, "adjudicate": cmd_adjudicate, "rescore": cmd_rescore}[args.cmd](args)
 

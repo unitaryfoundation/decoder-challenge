@@ -187,3 +187,21 @@ def test_the_rerun_job_reruns_the_decode_that_was_dnf(tmp_path, role, mode):
     call = log.read_text().strip()
     assert call.startswith("evaluator/evaluate.py task ") and f" {mode} " in call
     assert '--inputs-from results/qldpc-memory.72-12-6.A' in call and "--stage A" in call
+
+
+@pytest.mark.parametrize("protocol, runs, want", [(False, None, ""), (True, 0, " --run 1"), (True, 1, " --run 2")])
+def test_the_archive_notes_name_a_fresh_seed_pair_run_for_rescore(tmp_path, protocol, runs, want):
+    # The archive step's rescore hint: a fresh-seed-pair run is appended after the runs on main, so it is --run N.
+    line = re.search(r"^ *(rerun=\$\(python3 -c .*)$", job("publish"), re.M).group(1)
+    assert "'" not in line.split("'", 2)[1]  # no apostrophe inside the single-quoted program
+    (tmp_path / "candidate").mkdir()
+    (tmp_path / "candidate" / "plan.json").write_text(json.dumps({"protocol_rerun": {"tasks": ["t"]}} if protocol else {}))
+    (tmp_path / "board" / "results").mkdir(parents=True)
+    rec = {"submission_id": "s"}
+    if runs is not None:
+        rec["fresh_seed_pair_runs"] = [{}] * runs
+    (tmp_path / "board" / "results" / "s.json").write_text(json.dumps(rec))
+    p = subprocess.run(["bash", "-e", "-c", line + '\nprintf "%s" "$rerun"'], env=dict(os.environ, SID="s"),
+                       cwd=tmp_path, capture_output=True, text=True, check=True)
+    assert p.stdout == want
+    assert "--envelope board/results/$SID.json$rerun" in job("publish")

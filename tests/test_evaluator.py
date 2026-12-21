@@ -493,21 +493,47 @@ def test_no_fresh_seed_pair_when_the_claimant_is_dnf_too(tmp_path):
     assert [x["role"] for x in env["protocol_reruns"]] == ["claimant", "leader"]
 
 
-def test_a_fresh_pair_rerun_carries_the_attempts_other_verdicts(tmp_path):
+def test_a_fresh_pair_rerun_covers_only_the_owed_tasks(tmp_path):
+    # The rerun runs and claims only the owed task: the attempt's settled tasks stay in the first run's
+    # envelope (official.py publish appends this one to that record), so nothing is carried over.
     other = "qldpc-memory.56-6-7"
     for stage in ("A", "B"):
         masked(tmp_path, TASK, stage, {"claimant": CL, "leader": LD})
     claim = tmp_path / "claim.json"
-    claim.write_text(json.dumps({"submission_id": "t", "tasks": [TASK, other], "claims": [TASK],
-                                 "protocol_rerun": {"run_url": "https://example.org/1", "tasks": [TASK],
-                                                    "verdicts": {other: {"significant_record": True}}}}))
+    claim.write_text(json.dumps({"submission_id": "t", "tasks": [TASK], "claims": [TASK],
+                                 "protocol_rerun": {"attempt_run_url": "https://example.org/1", "tasks": [TASK],
+                                                    "envelope_sha256": "ee" * 32}}))
     (tmp_path / "checks.json").write_text(json.dumps({"passed": True}))
     evaluate.main(["adjudicate", "--claim", str(claim), "--results", str(tmp_path), "--stage", "final",
                    "--checks", str(tmp_path / "checks.json"), "--out", str(tmp_path)])
     env = json.loads((tmp_path / "envelope.json").read_text())
     assert env["verdicts"][TASK]["significant_record"]
-    assert env["verdicts"][other] == {"carried_from": "https://example.org/1", "significant_record": True}
-    assert env["stage_a"][other]["p"] == 1.0  # not claimed again in this run
+    assert env["verdicts"][other] == {"significant_record": False}  # not claimed, and nothing carried
+    assert list(env["tasks"]) == [TASK] and env["stage_a"][other]["p"] == 1.0
+    assert "carried_from" not in json.dumps(env)
+
+
+@pytest.mark.parametrize("checks, all_zeros, reason", [
+    (False, 2000, "the validity checks failed"),
+    (True, 900, "not a valid entry on this task"),
+])
+def test_an_invalid_entry_in_the_fresh_pair_is_told_why_not_that_the_leader_was_dnf(tmp_path, checks, all_zeros,
+                                                                                     reason):
+    # The validity gate runs before the spent-fresh-pair rule: an entry that could not be a record on the
+    # task is told so, even when the reigning record was DNF again.
+    masked(tmp_path, TASK, "A", {"claimant": CL}, all_zeros_failures=all_zeros)
+    masked(tmp_path, TASK, "A", {"leader": None}, dirsuffix="-leader", leader_only=True)
+    leader_rerun(tmp_path, "A", None)
+    claim = tmp_path / "claim.json"
+    claim.write_text(json.dumps({"submission_id": "t", "tasks": [TASK], "claims": [TASK],
+                                 "protocol_rerun": {"attempt_run_url": "https://example.org/1", "tasks": [TASK]}}))
+    (tmp_path / "checks.json").write_text(json.dumps({"passed": checks}))
+    evaluate.main(["adjudicate", "--claim", str(claim), "--results", str(tmp_path), "--stage", "final",
+                   "--checks", str(tmp_path / "checks.json"), "--out", str(tmp_path)])
+    env = json.loads((tmp_path / "envelope.json").read_text())
+    v = env["verdicts"][TASK]
+    assert not v["significant_record"] and "rerun_fresh_seed_pair" not in v
+    assert v["reason"] == reason and env["fresh_seed_pair_tasks"] == []
 
 
 @pytest.mark.parametrize("stage", ["A", "B"])
@@ -523,8 +549,7 @@ def test_a_leader_dnf_again_in_the_owed_fresh_pair_fails_the_claim(tmp_path, sta
     leader_rerun(tmp_path, stage, None)
     claim = tmp_path / "claim.json"
     claim.write_text(json.dumps({"submission_id": "t", "tasks": [TASK], "claims": [TASK],
-                                 "protocol_rerun": {"run_url": "https://example.org/1", "tasks": [TASK],
-                                                    "verdicts": {}}}))
+                                 "protocol_rerun": {"attempt_run_url": "https://example.org/1", "tasks": [TASK]}}))
     (tmp_path / "checks.json").write_text(json.dumps({"passed": True}))
     evaluate.main(["adjudicate", "--claim", str(claim), "--results", str(tmp_path), "--stage", "final",
                    "--checks", str(tmp_path / "checks.json"), "--out", str(tmp_path)])

@@ -51,7 +51,9 @@ def leaderboard_rows(board):
                 "ci95_low": ci[0], "ci95_high": ci[1], "cp_upper95": po.get("cp_upper95"),
                 "per_round_failure_rate": d.get("per_round_failure_rate"), "memory_quop_proxy": d.get("memory_quop_proxy"),
                 "wall_seconds": cl.get("wall_seconds"), "peak_memory_bytes": cl.get("peak_memory_bytes"),
-                "authors": [str(a) for a in e.get("authors", [])], "run_url": e.get("run_url"),
+                "authors": [str(a) for a in e.get("authors", [])],
+                # A task an attempt's fresh seed pair settled links that run, not the first.
+                "run_url": (e["envelope"].get("task_runs") or {}).get(task) or e.get("run_url"),
             }
             for b in BASES:
                 for k in ("failures", "shots"):
