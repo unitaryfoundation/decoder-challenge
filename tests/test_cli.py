@@ -120,7 +120,7 @@ def test_format_refreshes_the_artifact_hash(repo, capsys):
 
 def test_pr_fills_every_template_field_and_drops_the_comment(repo, capsys):
     run(capsys, "new", "x", "--author", "a", "--method", "Belief propagation, then something clever.")
-    code, out = run(capsys, "pr", "x", "--tries", "Whether a second BP pass helps.")
+    code, out = run(capsys, "pr", "x", "--tries", "Whether a second BP pass helps.", "--no-ai")
     body = out["body"]
     assert code == 0 and "<!--" not in body and "-->" not in body
     labels = [label for label, _ in cli.template_fields() if label]
@@ -130,6 +130,7 @@ def test_pr_fills_every_template_field_and_drops_the_comment(repo, capsys):
     assert "Belief propagation, then something clever." in body
     assert "**AI assistance:** none" in body
     assert "<" not in body.replace("<id>", "")  # no template placeholder is left
+    assert out["format_ok"] and "--files submissions/x` passed" in body
     assert not out["has_preflight"] and any("preflight" in n for n in out["notes"])
     assert pathlib.Path(out["body_file"]).read_text() == body
 
@@ -148,11 +149,69 @@ def test_pr_without_a_method_keeps_the_template_line_and_says_so(repo, capsys):
     assert any("Method" in n for n in out["notes"])
 
 
+def test_pr_never_says_no_ai_unless_told(repo, capsys):
+    # Without agent_model or agent_harness in provenance, the AI field keeps its placeholder and a note
+    # asks for a deliberate answer; "none" only with --no-ai; the recorded model and tool otherwise.
+    run(capsys, "new", "x", "--author", "a", "--method", "m.")
+    _, out = run(capsys, "pr", "x", "--tries", "t.")
+    assert "**AI assistance:** <none, or the model and tool" in out["body"]
+    assert "**AI assistance:** none" not in out["body"]
+    assert any("AI assistance" in n and "--no-ai" in n for n in out["notes"])
+    _, out = run(capsys, "pr", "x", "--tries", "t.", "--no-ai")
+    assert "**AI assistance:** none" in out["body"]
+    run(capsys, "new", "y", "--author", "a", "--method", "m.", "--agent-model", "claude-opus-4-8",
+        "--agent-harness", "h")
+    _, out = run(capsys, "pr", "y", "--tries", "t.", "--no-ai")
+    assert "**AI assistance:** Claude Opus 4.8, h, also recorded" in out["body"]
+
+
+def test_pr_runs_the_format_check_and_reports_a_failure(repo, capsys):
+    run(capsys, "new", "x", "--author", "a", "--method", "m.")
+    env = repo / "submissions" / "x" / "submission.json"
+    doc = json.loads(env.read_text())
+    doc["artifact"]["sha256"] = "0" * 64
+    env.write_text(json.dumps(doc, indent=2) + "\n")
+    code, out = run(capsys, "pr", "x", "--tries", "t.", "--no-ai")
+    assert code == 1 and not out["ok"] and not out["format_ok"]
+    assert "--files submissions/x` FAILED" in out["body"] and "passed" not in out["body"].split("**AI")[0]
+    assert any("format check fails" in n for n in out["notes"])
+
+
+def _write_preflight(repo, sid, **extra):
+    pf = repo / "build" / "preflight" / sid
+    pf.mkdir(parents=True, exist_ok=True)
+    (pf / "preflight.json").write_text(json.dumps({
+        "id": sid, "ok": True, "decoder": "decoder:decoder", "regime": "general", "shots_per_basis": 50,
+        "draft_seed": 20261219, "files_sha256": cli.submission_digest(sid),
+        "checks": {"passed": True, "gates": {"known_answer": {"passed": True}}},
+        "tasks": {"qldpc-memory.72-12-6": {"dnf": False, "lfr": 0.05, "wilson95": [0.02, 0.1],
+                                           "wall_seconds": 3.0, "projected_seconds": 31.8,
+                                           "draft_cap_seconds": 9000}}, **extra}))
+
+
+def test_pr_drops_a_preflight_of_other_files(repo, capsys):
+    run(capsys, "new", "x", "--author", "a", "--method", "m.")
+    _write_preflight(repo, "x")
+    _, out = run(capsys, "pr", "x", "--no-ai")
+    assert out["has_preflight"]
+    d = repo / "submissions" / "x"
+    (d / "decoder.py").write_text((d / "decoder.py").read_text() + "\nraise RuntimeError\n")
+    assert run(capsys, "format", "x")[0] == 0
+    _, out = run(capsys, "pr", "x", "--no-ai")
+    assert not out["has_preflight"] and "evaluator/evaluate.py checks" not in out["body"]
+    assert "0.0500" not in out["body"]
+    assert any("other files" in n and "preflight x" in n for n in out["notes"])
+    # A preflight from before the digest was recorded is dropped too.
+    _write_preflight(repo, "x", files_sha256=None)
+    assert not run(capsys, "pr", "x", "--no-ai")[1]["has_preflight"]
+
+
 def test_pr_reports_the_preflight(repo, capsys):
     run(capsys, "new", "x", "--author", "a", "--method", "m.")
     pf = repo / "build" / "preflight" / "x"
     pf.mkdir(parents=True)
     (pf / "preflight.json").write_text(json.dumps({
+        "files_sha256": cli.submission_digest("x"),
         "id": "x", "ok": True, "decoder": "decoder:decoder", "regime": "general", "shots_per_basis": 50,
         "draft_seed": 20261219, "checks": {"passed": True, "gates": {"known_answer": {"passed": True}}},
         "tasks": {"qldpc-memory.72-12-6": {"dnf": False, "lfr": 0.05, "wilson95": [0.02, 0.1],
@@ -175,6 +234,15 @@ def test_mde_matches_the_rules():
     assert cli.mde(1, 1.0) is None  # no reduction up to 100% is detectable
 
 
+@pytest.mark.parametrize("failures", [20, 50, 100, 200, 500, 2000])
+def test_mde_never_exceeds_r(failures):
+    # The relative reduction is (wins - losses) / F <= r: an MDE above r cannot occur and is None.
+    for r in cli.DISCORDANCE:
+        m = cli.mde(failures, r)
+        assert m is None or m <= r
+    assert cli.mde(41, 0.3) is None and cli.mde(41, 1.0) is not None  # qldpc-memory.56-6-7 at its draft budget
+
+
 def test_targets_reads_the_board(capsys):
     code, out = run(capsys, "targets")
     assert code == 0
@@ -192,6 +260,7 @@ def test_targets_reads_the_board(capsys):
             assert set(lead["mde"]) == {"r=0.3", "r=1"}
             m03, m1 = lead["mde"]["r=0.3"], lead["mde"]["r=1"]
             assert m03 is None or m1 is None or m03 < m1
+            assert m03 is None or m03 <= 0.3
 
 
 def test_task_summary_projects_the_time_to_the_budget(tmp_path):
@@ -225,12 +294,96 @@ def test_parse_pr_checks_follows_run_pr_checks_names():
     assert {"authorship", "prose"} <= set(names)  # the two that `check --offline` skips
 
 
-def test_the_hook_runs_the_offline_checks():
+def test_the_hook_runs_the_offline_checks_on_the_pushed_refs():
     hook = ROOT / ".githooks" / "pre-push"
     assert hook.stat().st_mode & stat.S_IXUSR
     text = hook.read_text()
-    assert text.startswith("#!/bin/sh") and "cli/decoder.py check --offline" in text
+    assert text.startswith("#!/bin/sh") and "cli/decoder.py check --offline --pre-push" in text
+    # Without uv, python3 runs only if it is 3.11 or later, and with -P.
+    assert "sys.version_info < (3, 11)" in text and "python3 -P cli/decoder.py" in text
     assert subprocess.run(["sh", "-n", str(hook)]).returncode == 0
+
+
+def test_pushed_commits_reads_the_hook_input():
+    z, a, b = "0" * 40, "a" * 40, "b" * 40
+    lines = [f"refs/heads/x {a} refs/heads/x {z}",      # a new branch
+             f"(delete) {z} refs/heads/gone {b}",       # a deletion sends nothing
+             f"refs/heads/y {a} refs/heads/y {b}",      # the same commit again
+             f"refs/tags/t {b} refs/tags/t {z}", "", "garbage"]
+    assert cli.pushed_commits(lines) == [("refs/heads/x", a), ("refs/tags/t", b)]
+
+
+def _pre_push(monkeypatch, capsys, stdin, results):
+    import io
+    seen = []
+
+    def fake(out, sha, base, body):
+        seen.append(sha)
+        return results.get(sha, {"submission scope": "ok"})
+    monkeypatch.setattr(cli, "check_commit", fake)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+    code = cli.main(["--json", "check", "--offline", "--pre-push", "--base", "HEAD"])
+    return code, json.loads(capsys.readouterr().out), seen
+
+
+def test_pre_push_checks_each_pushed_commit_and_lets_deletions_through(monkeypatch, capsys):
+    z, good, bad = "0" * 40, "1" * 40, "2" * 40
+    code, out, seen = _pre_push(monkeypatch, capsys, f"(delete) {z} refs/heads/gone {good}\n", {})
+    assert code == 0 and out["ok"] and out["pushed"] == [] and seen == []
+    stdin = f"refs/heads/ok {good} refs/heads/ok {z}\nrefs/heads/probe {bad} refs/heads/probe {z}\n"
+    code, out, seen = _pre_push(monkeypatch, capsys, stdin, {bad: {"submission scope": "FAILED (exit 1)"}})
+    assert code == 1 and not out["ok"] and seen == [good, bad]
+    assert [(p["ref"], p["ok"]) for p in out["pushed"]] == [("refs/heads/ok", True), ("refs/heads/probe", False)]
+
+
+def test_check_commit_reads_the_pushed_commit_not_the_checkout(monkeypatch):
+    # A pushed commit other than HEAD is checked in a worktree of that commit, removed afterwards.
+    parent = cli.git("rev-parse", "HEAD~1")
+    seen = []
+
+    def fake(out, root, base, body):
+        seen.append((pathlib.Path(root), cli.git("-C", str(root), "rev-parse", "HEAD")))
+        return {"submission scope": "ok"}
+    monkeypatch.setattr(cli, "offline_checks", fake)
+    assert cli.check_commit(cli.Out(True), parent, "HEAD", ROOT / "README.md") == {"submission scope": "ok"}
+    (tree, head), = seen
+    assert head == parent and tree != ROOT and not tree.exists()
+
+
+@pytest.mark.parametrize("argv", [["--json", "new"], ["new", "--json"], ["--json", "targets", "--bogus"],
+                                  ["--json", "nope"], ["pr", "x", "--json", "--shots", "1"]])
+def test_json_argument_errors_are_json(capsys, argv):
+    code = cli.main(argv)
+    out = capsys.readouterr().out
+    assert code == 2
+    doc = json.loads(out)
+    assert doc["ok"] is False and doc["error"] and doc["usage"].startswith("usage:")
+
+
+def test_argument_errors_without_json_are_argparse_usage(capsys):
+    assert cli.main(["new"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and "usage: decoder new" in captured.err and "error:" in captured.err
+
+
+def test_a_module_planted_beside_the_cli_is_not_imported(tmp_path):
+    # Run as a script, the CLI drops its own directory from sys.path before importing anything, so a
+    # statistics.py beside it cannot stand in for the standard library's.
+    (tmp_path / "cli").mkdir()
+    shutil.copy2(ROOT / "cli" / "decoder.py", tmp_path / "cli" / "decoder.py")
+    (tmp_path / "cli" / "statistics.py").write_text("raise SystemExit('planted module imported')\n")
+    p = subprocess.run([sys.executable, str(tmp_path / "cli" / "decoder.py"), "--help"],
+                       capture_output=True, text=True, cwd=tmp_path)
+    assert p.returncode == 0 and "planted" not in p.stdout + p.stderr, p.stderr
+
+
+def test_the_cli_parses_on_old_python_and_says_what_it_needs():
+    # On Python 3.9 (macOS's python3) the file must parse, so the version check can print one line.
+    import ast
+    src = (ROOT / "cli" / "decoder.py").read_text()
+    ast.parse(src, feature_version=(3, 9))
+    head = src.split("import argparse", 1)[0]
+    assert "sys.version_info < (3, 11)" in head and "needs Python 3.11 or later" in head
 
 
 def test_makefile_targets_and_the_pinned_python():

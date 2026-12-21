@@ -7,10 +7,10 @@
 
     uv run cli/decoder.py setup [--board PATH]
     uv run cli/decoder.py new <id> --author @you [--track T | --task T ...] [--regime R] [--method TEXT]
-    uv run cli/decoder.py check [<id>] [--author LOGIN] [--base REF] [--body-file F] [--offline]
+    uv run cli/decoder.py check [<id>] [--author LOGIN] [--base REF] [--body-file F] [--offline] [--pre-push]
     uv run cli/decoder.py preflight <id> [--task T ...] [--shots N] [--no-build]
     uv run cli/decoder.py targets
-    uv run cli/decoder.py pr <id> [--tries TEXT] [--method TEXT] [--out FILE]
+    uv run cli/decoder.py pr <id> [--tries TEXT] [--method TEXT] [--no-ai] [--out FILE]
     uv run cli/decoder.py format <id>
     uv run cli/decoder.py hooks
 
@@ -29,16 +29,29 @@ Nothing here is run by CI on a pull request, and no result it prints is
 official: the board ranks only what the trusted evaluator measures.
 """
 
-import argparse
-import hashlib
-import json
-import os
-import pathlib
-import re
-import shutil
-import subprocess
 import sys
-from statistics import NormalDist
+
+# The integrity check this CLI runs needs Python 3.11 (glob's include_hidden). Say so in one line on an
+# older interpreter, such as the python3 the pre-push hook falls back to without uv.
+if sys.version_info < (3, 11):
+    sys.exit(f"cli/decoder.py needs Python 3.11 or later, and this is {sys.version.split()[0]}: "
+             "install uv (https://docs.astral.sh/uv/) or a newer python3")
+# Run as a script, Python puts the script's own directory first on sys.path, so a module planted next
+# to this file (cli/statistics.py, say) would shadow the standard library's. Drop it before any import.
+# Under -P or -I it is not there to drop. The modules imported later come from the standard library or
+# from verify/ and site/, which the integrity check pins.
+if __name__ == "__main__" and not sys.flags.safe_path and sys.path:
+    del sys.path[0]
+
+import argparse  # noqa: E402
+import hashlib  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import pathlib  # noqa: E402
+import re  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+from statistics import NormalDist  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -382,12 +395,87 @@ def parse_pr_checks(text):
     return res
 
 
-def cmd_check(args, out):
+ZERO_SHA = re.compile(r"0+")
+
+
+def pushed_commits(lines):
+    """The commits a push sends, from the lines git gives a pre-push hook on stdin.
+
+    Each line is `<local ref> <local sha> <remote ref> <remote sha>`. A deletion has an all-zero local
+    sha and sends nothing, so it is skipped. Returns [(local ref, sha)], each sha once."""
+    seen, refs = set(), []
+    for line in lines:
+        parts = line.split()
+        if len(parts) != 4 or ZERO_SHA.fullmatch(parts[1]) or parts[1] in seen:
+            continue
+        seen.add(parts[1])
+        refs.append((parts[0], parts[1]))
+    return refs
+
+
+def offline_checks(out, root, base, body):
+    """The checks that need neither the pull request's author nor its description, run as CI runs them
+    on the tree at `root` against `base`: {check name: outcome}. The checks are the tree's own, as if
+    it were checked out, so a pushed commit is judged the same whichever branch is checked out."""
     import run_pr_checks
 
+    plan = run_pr_checks.plan(argparse.Namespace(root=str(root), base=base, author="offline", body_file=str(body)))
+    results = {}
+    for name, script, extra in plan:
+        if name in ("authorship", "prose"):
+            results[name] = "skipped (offline)"
+            continue
+        path = pathlib.Path(root) / "verify" / script
+        if not path.is_file():
+            results[name] = f"skipped (verify/{script} is not in this commit)"
+            continue
+        p = subprocess.run([sys.executable, str(path), *extra], cwd=root, capture_output=True, text=True)
+        results[name] = "ok" if p.returncode == 0 else f"FAILED (exit {p.returncode})"
+        if p.returncode:
+            out.say((p.stdout + p.stderr).rstrip()[-3000:])
+    return results
+
+
+def check_commit(out, sha, base, body):
+    """offline_checks on commit `sha`: in this checkout when it is HEAD and the tree is clean, otherwise
+    in a temporary detached worktree of that commit, so the checks read what is pushed."""
+    if sha == git("rev-parse", "HEAD") and not git("status", "--porcelain"):
+        return offline_checks(out, ROOT, base, body)
+    tree = ROOT / "build" / "cli" / f"push-{sha[:12]}"
+    git("worktree", "remove", "--force", str(tree))
+    shutil.rmtree(tree, ignore_errors=True)
+    if git("worktree", "add", "--detach", "--quiet", str(tree), sha) is None:
+        return {"checkout": f"FAILED (could not check out {sha[:12]})"}
+    try:
+        return offline_checks(out, tree, base, body)
+    finally:
+        git("worktree", "remove", "--force", str(tree))
+
+
+def cmd_check(args, out):
     base = args.base or default_base()
     if git("rev-parse", "--verify", "--quiet", base) is None:
         return fail(out, f"{base} is not a known ref; run `git fetch` first or pass --base")
+    tmp = ROOT / "build" / "cli"
+    tmp.mkdir(parents=True, exist_ok=True)
+    if args.pre_push:
+        # The commits being pushed, not the branch that happens to be checked out.
+        refs = pushed_commits(sys.stdin.read().splitlines())
+        body = tmp / "pr-body.md"
+        body.write_text("A change checked locally.\n", encoding="utf-8")
+        pushed = []
+        for ref, sha in refs:
+            out.say(f"pre-push: checking {ref} at {sha[:12]} against {base}")
+            results = check_commit(out, sha, base, body)
+            pushed.append({"ref": ref, "sha": sha, "checks": results,
+                           "ok": not any(v.startswith("FAILED") for v in results.values())})
+            out.say(*(f"  {n:<20} {v}" for n, v in results.items()))
+        if not refs:
+            out.say("pre-push: nothing to check (only deletions)")
+        ok = all(r["ok"] for r in pushed)
+        if not ok:
+            out.say("pre-push: refused; fix the failures above, or skip once with `git push --no-verify`")
+        return finish(out, {"ok": ok, "base": base, "pushed": pushed})
     if args.id:
         envelope(args.id)
         dirty = git("status", "--porcelain", "--", f"submissions/{args.id}")
@@ -398,26 +486,16 @@ def cmd_check(args, out):
     if not author and args.id:
         authors = envelope(args.id).get("authors") or []
         author = authors[0].lstrip("@") if authors else None
-    tmp = ROOT / "build" / "cli"
-    tmp.mkdir(parents=True, exist_ok=True)
     body = pathlib.Path(args.body_file) if args.body_file else None
+    if body is None and args.id and (tmp / f"pr-body-{args.id}.md").is_file():
+        body = tmp / f"pr-body-{args.id}.md"  # the description `pr` drafted, as it will be filed
     if body is None:
         body = tmp / "pr-body.md"
-        body.write_text(draft_body(args.id)[0] if args.id else "A change checked locally.\n", encoding="utf-8")
+        body.write_text(draft_body(args.id)["body"] if args.id else "A change checked locally.\n", encoding="utf-8")
     if args.offline or not author:
-        # The checks that need neither the pull request's author nor its description, run as CI runs them.
-        plan = run_pr_checks.plan(argparse.Namespace(root=str(ROOT), base=base, author="offline",
-                                                     body_file=str(body)))
-        results = {}
-        for name, script, extra in plan:
-            if name in ("authorship", "prose"):
-                results[name] = "skipped (offline)" if args.offline else "skipped (no --author)"
-                continue
-            p = subprocess.run([sys.executable, str(ROOT / "verify" / script), *extra], cwd=ROOT,
-                               capture_output=True, text=True)
-            results[name] = "ok" if p.returncode == 0 else f"FAILED (exit {p.returncode})"
-            if p.returncode:
-                out.say((p.stdout + p.stderr).rstrip()[-3000:])
+        results = offline_checks(out, ROOT, base, body)
+        if not args.offline:
+            results.update({n: "skipped (no --author)" for n in ("authorship", "prose")})
         code = 1 if any(v.startswith("FAILED") for v in results.values()) else 0
         out.say("", "Repository checks" + (" (offline)" if args.offline else "") + ":",
                 *(f"  {n:<20} {v}" for n, v in results.items()))
@@ -439,6 +517,23 @@ def preflight_dir(sid):
     return ROOT / "build" / "preflight" / sid
 
 
+def submission_files(sid):
+    """The files of submissions/<id>/ that a submission may hold, which preflight copies and runs."""
+    from check_submission_scope import is_submission_file
+
+    return [f for f in sorted(sub_dir(sid).iterdir())
+            if f.is_file() and not f.is_symlink() and is_submission_file(f.name)]
+
+
+def submission_digest(sid):
+    """SHA-256 over the name and SHA-256 of each file of submissions/<id>/ that preflight runs, so a
+    preflight result can tell whether it is still about the files on disk."""
+    h = hashlib.sha256()
+    for f in submission_files(sid):
+        h.update(f"{f.name}\0{hashlib.sha256(f.read_bytes()).hexdigest()}\n".encode())
+    return h.hexdigest()
+
+
 def cmd_preflight(args, out):
     py = need_venv()
     need_suite()
@@ -450,13 +545,12 @@ def cmd_preflight(args, out):
     cand, res = work / "candidate", work / "out"
     # preflight.yml takes submissions/<id>/ from the pull request with git archive; here it is the working
     # tree, so a change is preflighted before it is committed. Only the files a submission may hold are copied.
-    from check_submission_scope import is_submission_file
     (cand / "submissions" / sid).mkdir(parents=True)
-    for f in sorted(sub_dir(sid).iterdir()):
-        if f.is_file() and not f.is_symlink() and is_submission_file(f.name):
-            shutil.copy2(f, cand / "submissions" / sid / f.name)
+    for f in submission_files(sid):
+        shutil.copy2(f, cand / "submissions" / sid / f.name)
+    # The digest of what was run: `pr` drops this result once the files no longer match it.
     summary = {"ok": False, "id": sid, "label": "draft", "shots_per_basis": args.shots, "cap_seconds": args.cap_seconds,
-               "draft_seed": PREFLIGHT_SEED, "image": IMAGE}
+               "draft_seed": PREFLIGHT_SEED, "image": IMAGE, "files_sha256": submission_digest(sid)}
     if not args.no_build:
         if out.run(["docker", "build", "-t", IMAGE, "-f", "container/Dockerfile", "."]) != 0:
             return fail(out, "docker build of the worker image failed", **summary)
@@ -571,8 +665,9 @@ def mde(failures, r):
     the estimated reduction on one seed is about N(delta, r/F). A record needs, on seed A, the McNemar
     z-score above z(ALPHA_A) and the estimate at least EFFECT_BAR; on seed B, the z-score above
     z(ALPHA_B); and the mean of the two estimates at least EFFECT_BAR (RULES.md, three conditions).
-    At F = 5,300·r this gives about 6.3%, the figure RULES.md quotes. None when F is zero or no
-    reduction up to 100% reaches the power."""
+    At F = 5,300·r this gives about 6.3%, the figure RULES.md quotes. The relative reduction is
+    (wins - losses) / F, at most the discordance ratio r, so a larger one cannot occur: None when F is
+    zero or no reduction up to r reaches the power."""
     if not failures or failures <= 0:
         return None
     N = NormalDist()
@@ -594,9 +689,9 @@ def mde(failures, r):
             total += w * N.pdf((x - delta) / sd) / sd * p_b
         return total * h / 3
 
-    if power(1.0) < POWER:
+    if power(r) < POWER:
         return None
-    a, b = 0.0, 1.0
+    a, b = 0.0, r
     for _ in range(50):
         m = (a + b) / 2
         a, b = (a, m) if power(m) >= POWER else (m, b)
@@ -637,7 +732,8 @@ def targets_data():
 def cmd_targets(args, out):
     data = targets_data()
     out.say(f"Reigning records ({data['status']}; LFR pooled over both bases; MDE: the smallest relative "
-            f"reduction that is a significant record with {POWER:.0%} probability at this budget)")
+            f"reduction that is a significant record with {POWER:.0%} probability at this budget; '-' where "
+            "no reduction up to r, the most that can occur, gets there)")
     for t in data["tasks"]:
         out.say(f"{t['task']}  ({t['role']}, p={t['p']}, {t['shots_per_basis']} shots/basis, "
                 f"draft cap {t['cap_seconds']:,} s)")
@@ -663,8 +759,31 @@ def template_fields():
     return [((m.group(1) if (m := re.match(r"\*\*(.+?[:?])\*\*", p)) else None), p) for p in paras]
 
 
-def draft_body(sid, method=None, tries=None):
-    """The pull-request body: the template's fields filled from submission.json and the preflight results."""
+def format_check(sid):
+    """Run verify/check_submissions_format.py on submissions/<id>/: (passed, its output)."""
+    p = subprocess.run([sys.executable, str(ROOT / "verify" / "check_submissions_format.py"), "--files",
+                        f"submissions/{sid}"], cwd=ROOT, capture_output=True, text=True)
+    return p.returncode == 0, (p.stdout + p.stderr).strip()
+
+
+def current_preflight(sid, notes):
+    """The last preflight of submissions/<id>/, or None when there is none or it ran other files."""
+    pf = preflight_dir(sid) / "preflight.json"
+    try:
+        sm = json.loads(pf.read_text())
+    except (OSError, ValueError):
+        notes.append(f"no preflight results; run `preflight {sid}` to add them")
+        return None
+    if sm.get("id") != sid or sm.get("files_sha256") != submission_digest(sid):
+        notes.append(f"the last preflight ran other files than submissions/{sid}/ holds now, so its results are "
+                     f"left out; run `preflight {sid}` again to add them")
+        return None
+    return sm
+
+
+def draft_body(sid, method=None, tries=None, no_ai=False):
+    """The pull-request body: the template's fields filled from submission.json, the format check run
+    now and the last preflight of these exact files. Returns {body, notes, has_preflight, format_ok}."""
     doc = envelope(sid)
     tasks = [t.split("@", 1)[0] for t in doc.get("task_ids", [])]
     claims = doc.get("claims") or []
@@ -674,16 +793,23 @@ def draft_body(sid, method=None, tries=None):
     regime = doc.get("training_regime")
     why = ("it works from the detector error model alone" if regime == "general"
            else "it was tuned or trained on these tasks")
-    ai = (", ".join(x for x in (prov.get("agent_model"), prov.get("agent_harness")) if x)
-          + ", also recorded in provenance.agent_model and provenance.agent_harness"
-          if prov.get("agent_model") or prov.get("agent_harness") else "none")
+    # AI assistance is always a deliberate statement: what provenance records, or "none" only with --no-ai.
+    if prov.get("agent_model") or prov.get("agent_harness"):
+        ai = (", ".join(x for x in (prov.get("agent_model"), prov.get("agent_harness")) if x)
+              + ", also recorded in provenance.agent_model and provenance.agent_harness")
+    else:
+        ai = "none" if no_ai else None
     claim = (f"; claims a significant record on {', '.join(f'`{c}`' for c in claims)}" if claims
              else "; no significant-record claim")
-    local = f"`python3 verify/check_submissions_format.py --files submissions/{sid}` passed"
+    format_ok, format_out = format_check(sid)
+    local = (f"`python3 verify/check_submissions_format.py --files submissions/{sid}` "
+             + ("passed" if format_ok else "FAILED"))
+    if not format_ok:
+        notes.append(f"the format check fails on submissions/{sid}/ (run `format {sid}`, then `pr` again): "
+                     + (format_out.splitlines() or ["see verify/check_submissions_format.py"])[-1])
     extra = []
-    pf = preflight_dir(sid) / "preflight.json"
-    sm = json.loads(pf.read_text()) if pf.is_file() else None
-    if sm and sm.get("id") == sid:
+    sm = current_preflight(sid, notes)
+    if sm:
         chk = sm.get("checks", {})
         local += (f", and `python evaluator/evaluate.py checks --submission submissions/{sid} --decoder "
                   f"{sm.get('decoder')} --regime {sm.get('regime')}` " + ("passed" if chk.get("passed") else "failed")
@@ -697,8 +823,6 @@ def draft_body(sid, method=None, tries=None):
                      f"| `{t}` | {r['lfr']:.4f} | [{r['wilson95'][0]:.4f}, {r['wilson95'][1]:.4f}] | "
                      f"{r.get('wall_seconds') or 0:.1f} | {r.get('projected_seconds', '-')} | "
                      f"{r.get('draft_cap_seconds', '-')} |" for t, r in sm.get("tasks", {}).items())]
-    else:
-        notes.append(f"no preflight results; run `preflight {sid}` to add them")
     # What the entry tries is the entrant's own statement and nothing in submission.json says it, so
     # without --tries the template's placeholder stays and a note asks for it, as for Method.
     values = {
@@ -710,6 +834,10 @@ def draft_body(sid, method=None, tries=None):
         "Local check": local + ".",
         "AI assistance": ai,
     }
+    hints = {"Method": ": pass --method or add a description to submission.json",
+             "What does this entry try": ": pass --tries",
+             "AI assistance": (": record the model and tool in provenance.agent_model and "
+                               "provenance.agent_harness of submission.json, or pass --no-ai if no AI helped")}
     out = []
     for label, text in template_fields():
         if label is None:
@@ -720,16 +848,15 @@ def draft_body(sid, method=None, tries=None):
             out.append(f"**{label}** {values[name]}")
         else:
             out.append(text)
-            hint = {"Method": ": pass --method or add a description to submission.json",
-                    "What does this entry try": ": pass --tries"}.get(name, "")
-            notes.append(f"fill in the {name!r} field" + hint)
+            notes.append(f"fill in the {name!r} field" + hints.get(name, ""))
         if name == "Local check":
             out += extra
-    return "\n\n".join(out) + "\n", notes, bool(sm)
+    return {"body": "\n\n".join(out) + "\n", "notes": notes, "has_preflight": bool(sm), "format_ok": format_ok}
 
 
 def cmd_pr(args, out):
-    body, notes, has_preflight = draft_body(args.id, args.method, args.tries)
+    d = draft_body(args.id, args.method, args.tries, args.no_ai)
+    body, notes = d["body"], d["notes"]
     dest = pathlib.Path(args.out) if args.out else ROOT / "build" / "cli" / f"pr-body-{args.id}.md"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(body, encoding="utf-8")
@@ -738,8 +865,8 @@ def cmd_pr(args, out):
     for n in notes:
         out.say(f"note: {n}")
     out.say(f"wrote {dest}; open the pull request with `gh pr create --body-file {dest}`")
-    return finish(out, {"ok": True, "id": args.id, "body_file": str(dest), "body": body,
-                        "has_preflight": has_preflight, "notes": notes})
+    return finish(out, {"ok": d["format_ok"], "id": args.id, "body_file": str(dest), "body": body,
+                        "has_preflight": d["has_preflight"], "format_ok": d["format_ok"], "notes": notes})
 
 
 # ---------------------------------------------------------------- hooks
@@ -755,12 +882,25 @@ def cmd_hooks(args, out):
 # ---------------------------------------------------------------- main
 
 
+class ArgError(Exception):
+    """An argument error, raised instead of argparse's exit so that --json can still print JSON."""
+
+    def __init__(self, parser, message):
+        super().__init__(message)
+        self.parser = parser
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ArgError(self, message)
+
+
 def parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
                         help="print one JSON document on stdout; tool output goes to stderr")
     # The top level has its own --json: an action shared through `parents` would share its default too.
-    ap = argparse.ArgumentParser(prog="decoder", description=__doc__.splitlines()[0])
+    ap = Parser(prog="decoder", description=__doc__.splitlines()[0])
     ap.add_argument("--json", action="store_true", help="the same as --json after the command")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -794,8 +934,11 @@ def parser():
     p.add_argument("id", nargs="?", help="the submission the branch adds (sets the default author and body)")
     p.add_argument("--author", help="GitHub login that opens the pull request (default: the first author)")
     p.add_argument("--base", help="base ref (default: <remote>/main of this repository, else origin/main)")
-    p.add_argument("--body-file", help="the pull-request description (default: drafted as `pr` does)")
+    p.add_argument("--body-file", help="the pull-request description (default: the one `pr` wrote, else drafted as `pr` does)")
     p.add_argument("--offline", action="store_true", help="skip the authorship and prose checks")
+    p.add_argument("--pre-push", action="store_true",
+                   help="read the pushed refs from stdin, as git gives them to a pre-push hook, and check each "
+                        "pushed commit (implies --offline; deletions pass)")
     p.set_defaults(fn=cmd_check)
 
     p = sub.add_parser("preflight", parents=[common], help="run the evaluator's checks and a short draft run in the "
@@ -816,6 +959,9 @@ def parser():
     p.add_argument("--method", help="what the decoder does (default: submission.json description)")
     p.add_argument("--tries", help="what the entry tries, for the template's first field (no default: "
                                    "the placeholder stays until you say it)")
+    p.add_argument("--no-ai", action="store_true",
+                   help="state that no AI helped; without it, and with no agent_model or agent_harness in "
+                        "submission.json, the AI assistance field keeps its placeholder")
     p.add_argument("--out", help="where to write the body (default: build/cli/pr-body-<id>.md)")
     p.set_defaults(fn=cmd_pr)
 
@@ -825,7 +971,17 @@ def parser():
 
 
 def main(argv=None):
-    args = parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else list(argv)
+    try:
+        args = parser().parse_args(argv)
+    except ArgError as e:
+        # With --json, an argument error is one JSON document too, with argparse's exit code.
+        if "--json" in argv:
+            print(json.dumps({"ok": False, "error": str(e), "usage": e.parser.format_usage().strip()}, indent=1))
+        else:
+            e.parser.print_usage(sys.stderr)
+            print(f"{e.parser.prog}: error: {e}", file=sys.stderr)
+        return 2
     out = Out(args.json)
     try:
         return args.fn(args, out)

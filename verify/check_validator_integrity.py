@@ -56,9 +56,7 @@ TRUSTED = (
     "freeze/main_run.json",
     # The bibliography the site build reads for the references page.
     "refs.bib",
-    # The contributor CLI and the Makefile: .githooks/pre-push runs the CLI, and both run on the
-    # machine of whoever checks out a branch, so they are pinned like the hooks.
-    "cli/decoder.py",
+    # The Makefile; see TRUSTED_GLOBS for the other names GNU make reads.
     "Makefile",
 )
 
@@ -71,7 +69,15 @@ TRUSTED = (
 # contain; and every file of the site build that renders the board. Each is
 # recursive, so a helper module in a subdirectory is pinned too.
 TRUSTED_GLOBS = (".github/**", ".githooks/**", "schemas/**", "verify/**", "evaluator/**", "runner/**",
-                 "container/**", "hostile/**", "site/**")
+                 "container/**", "hostile/**", "site/**",
+                 # The contributor CLI, every file of it: .githooks/pre-push runs it, and a module beside
+                 # it is importable from it. With the makefiles, it runs on the machine of whoever checks
+                 # out a branch, so it is pinned like the hooks.
+                 "cli/**",
+                 # Every makefile GNU make reads, in its order: GNUmakefile, makefile, then Makefile. The
+                 # bracket makes each a pattern, matched case-sensitively against the directory listing,
+                 # so a case-insensitive file system does not report Makefile under the other names.
+                 "GNUmakefil[e]", "[m]akefile", "[M]akefile")
 # Never pinned: the manifest itself, and caches and compiled bytecode, which
 # .gitignore keeps out of the tree.
 UNTRACKED = ("verify/validator_manifest.json",)

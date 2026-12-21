@@ -64,6 +64,7 @@ def _check(tmp_path, change, base_files=BASE):
     "container/Dockerfile", "evaluator/evaluate.py", "freeze/params.json", "hostile/hostile.py",
     "runner/sandbox.py", "schemas/submission.schema.json", "site/build.py", "suite/suite.json",
     "tests/test_evaluator.py", "verify/check_submission_scope.py", "conftest.py", "refs.bib",
+    "cli/decoder.py", "cli/statistics.py", "GNUmakefile", "makefile", "Makefile",
 ])
 def test_trusted_code_is_critical_and_not_submission_data(rel):
     assert S.is_critical(rel) and not S.is_submission(rel)
@@ -203,3 +204,12 @@ def test_classify_mode_always_exits_0(tmp_path, capsys):
 def test_paths_git_would_quote_are_seen_and_refused(tmp_path, capsys, rel):
     assert _check(tmp_path, {rel: MODULE}) == 1
     assert "no submission changed" not in capsys.readouterr().out
+
+
+def test_a_planted_cli_module_and_makefile_are_challenge_operations(tmp_path, capsys):
+    # A module beside the CLI shadows the standard library for it, and GNU make reads GNUmakefile
+    # before Makefile: a branch adding only those is trusted code, never a non-critical change.
+    root, base = _repo(tmp_path, BASE, {"cli/statistics.py": "x = 1\n", "GNUmakefile": "all:\n"})
+    assert S.main(["--root", root, "--base", base, "--classify"]) == 0
+    out = capsys.readouterr().out
+    assert "tier: 1" in out and "cli/statistics.py" in out and "GNUmakefile" in out

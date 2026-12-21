@@ -25,14 +25,14 @@ The contributor CLI, [`cli/decoder.py`](cli/decoder.py), runs each step below th
 uv run cli/decoder.py --json setup                   # .venv, the board, the suite checked against its manifest
 uv run cli/decoder.py --json targets                 # reigning records, their LFR, caps and MDE
 uv run cli/decoder.py --json new <id> --author @<login> --method "<one sentence>" \
-  [--agent-model <model> --agent-harness <tool>]     # scaffold submissions/<id>/
+  --agent-model <model> --agent-harness <tool>       # scaffold submissions/<id>/
 uv run cli/decoder.py --json format <id>             # after editing decoder.py: refresh artifact.sha256
 uv run cli/decoder.py --json preflight <id>          # the validity gates and a draft run in the worker image
 uv run cli/decoder.py --json pr <id> --tries "<the idea>"  # the pull-request body, from the template and the preflight
 uv run cli/decoder.py --json check <id>              # after committing: verify/run_pr_checks.py, as CI runs it
 ```
 
-The CLI never opens, pushes or merges anything. `SUBMIT.md` describes each command.
+An agent always passes `--agent-model` and `--agent-harness` to `new`, naming itself: you are the AI assistance, and `pr` takes the pull request's AI assistance statement from them. Never pass `pr --no-ai`, which states that no AI helped. The CLI never opens, pushes or merges anything. `SUBMIT.md` describes each command.
 
 1. **Pick the tasks** from `suite/suite.json`. Every task runs in both memory bases, and the ranked number pools them.
 2. **Write the decoder** as in [`SUBMIT.md`](SUBMIT.md). It runs on one CPU, with no network and a read-only file system, and may import only the packages pinned in `container/requirements.txt`. It must give the same predictions for the same shots, whatever their order, so seed any randomness from the shots themselves.

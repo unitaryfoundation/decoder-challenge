@@ -1,11 +1,19 @@
 #!/bin/sh
-# The fast pull-request checks before every push, offline: the submission scope, the size budget, the
-# added blobs, the submission format, the validator integrity and the result bindings, run from this
-# checkout against <remote>/main as verify/run_pr_checks.py runs them. The authorship and prose checks
-# need the pull request's author and description: run `uv run cli/decoder.py check <id>` for those.
+# The fast pull-request checks before every push, offline, on each commit being pushed: the submission
+# scope, the size budget, the added blobs, the submission format, the validator integrity and the result
+# bindings, run against <remote>/main as verify/run_pr_checks.py runs them. Git gives the pushed refs on
+# stdin, one "<local ref> <local sha> <remote ref> <remote sha>" line each; `check --pre-push` reads them,
+# checks every pushed commit and lets a branch deletion through. The authorship and prose checks need the
+# pull request's author and description: run `uv run cli/decoder.py check <id>` for those.
 # Install with `uv run cli/decoder.py hooks` (or `make hooks`); skip once with `git push --no-verify`.
 cd "$(git rev-parse --show-toplevel)" || exit 1
 if command -v uv >/dev/null 2>&1; then
-    exec uv run --quiet cli/decoder.py check --offline
+    exec uv run --quiet cli/decoder.py check --offline --pre-push
 fi
-exec python3 cli/decoder.py check --offline
+# Without uv: python3, if it is recent enough for the checks (cli/decoder.py says the same).
+if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+    echo "pre-push: the checks need Python 3.11 or later and python3 is older or missing; install uv" \
+         "(https://docs.astral.sh/uv/) or a newer python3, or skip once with git push --no-verify" >&2
+    exit 1
+fi
+exec python3 -P cli/decoder.py check --offline --pre-push
