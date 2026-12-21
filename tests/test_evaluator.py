@@ -136,9 +136,10 @@ def test_no_better_than_all_zeros_is_never_a_record(tmp_path):
     assert not v["significant_record"]
 
 
-def masked(tmp, task, stage, roles, shots=1000, dirsuffix="", **extra):
+def masked(tmp, task, stage, roles, shots=1000, dirsuffix="", decoded=None, **extra):
     """A result with real failure masks: roles = {role: (n_fail_only_x, n_both, n_fail_only_y)} is awkward,
-    so roles maps a role to a boolean array of per-shot failures over both bases (2 * shots)."""
+    so roles maps a role to a boolean array of per-shot failures over both bases (2 * shots). Each decode
+    is of the entry the record names for its role, unless `decoded` maps the role to another id."""
     tids = [f"{task}-x-p0.004", f"{task}-z-p0.004"]
     d = tmp / f"{task}.{stage}{dirsuffix}"
     (d / "arrays").mkdir(parents=True)
@@ -148,14 +149,17 @@ def masked(tmp, task, stage, roles, shots=1000, dirsuffix="", **extra):
            "environment": {}, "evaluator": {}, "claimant": "t", "leader": "baseline", "leader_is": "is-entry",
            "decoders": {}}
     rec.update(extra)
+    ids = {"claimant": rec["claimant"], "leader": rec["leader"], "leader_is": rec["leader_is"]}
+    ids.update(decoded or {})
     for role, fails in roles.items():
         if fails is None:
-            rec["decoders"][role] = {"dnf": True}
+            rec["decoders"][role] = {"id": ids[role], "dnf": True}
             continue
         for i, tid in enumerate(tids):
             np.save(d / "arrays" / f"{tid}.fail-{role}.npy",
                     np.packbits(fails[i * shots:(i + 1) * shots], bitorder="little"))
-        rec["decoders"][role] = {"dnf": False, "pooled": {"failures": int(fails.sum()), "shots": 2 * shots}}
+        rec["decoders"][role] = {"id": ids[role], "dnf": False,
+                                 "pooled": {"failures": int(fails.sum()), "shots": 2 * shots}}
     if "claimant" in roles and "leader" in roles and roles["claimant"] is not None and roles["leader"] is not None:
         c, ld = roles["claimant"], roles["leader"]
         rec["paired"] = {"wins": int((ld & ~c).sum()), "losses": int((c & ~ld).sum())}
@@ -282,3 +286,46 @@ def test_draft_suite_provides_provisional_budgets_and_labels_envelopes_draft(tmp
     env = adjudicate(tmp_path, "final")
     assert env["label"] == "draft"
     assert env["task_version"] == s["version"]
+
+
+def test_a_leader_decode_of_another_entry_than_recorded_is_dropped(tmp_path):
+    # A results pull request merged between stage-a and leader-a: the leader job loaded another entry.
+    masked(tmp_path, TASK, "A", {"claimant": CL})
+    masked(tmp_path, TASK, "A", {"leader": LD}, dirsuffix="-leader", leader="newer", leader_only=True)
+    r = evaluate.load_results(tmp_path, "A")[TASK]
+    assert "leader" not in r["decoders"] and "paired" not in r
+    assert r["dropped"][0]["role"] == "leader" and r["dropped"][0]["decoded"] == "newer"
+    assert r["dropped"][0]["recorded"] == "baseline"
+    a = adjudicate(tmp_path, "A")
+    assert a["stage_a"][TASK]["p"] == 1.0 and a["seed_b_tasks"] == []
+
+
+def test_a_leader_is_decode_of_another_entry_than_recorded_is_dropped(tmp_path):
+    masked(tmp_path, TASK, "A", {"claimant": CL, "leader": LD})
+    masked(tmp_path, TASK, "A", {"leader_is": WEAK_IS}, dirsuffix="-is", decoded={"leader_is": "other"})
+    r = evaluate.load_results(tmp_path, "A")[TASK]
+    assert "leader_is" not in r["decoders"] and "paired_is" not in r
+    assert r["dropped"] == [dict(r["dropped"][0], role="leader_is", decoded="other", recorded="is-entry")]
+    assert r["paired"] == {"wins": 100, "losses": 0}
+
+
+def test_seed_b_against_another_instance_specific_leader_replaces_nothing(tmp_path):
+    # Seed A against is-entry, seed B against a different entry that merged in between: each job agrees
+    # with its own stage's record, and the seed-B decode is still dropped, so nothing is replaced.
+    masked(tmp_path, TASK, "A", {"claimant": CL, "leader": LD})
+    masked(tmp_path, TASK, "A", {"leader_is": WEAK_IS}, dirsuffix="-is")
+    masked(tmp_path, TASK, "B", {"claimant": CL, "leader": LD}, leader_is="later")
+    masked(tmp_path, TASK, "B", {"leader_is": WEAK_IS}, dirsuffix="-is", leader_is="later")
+    env = adjudicate(tmp_path, "final", regime="general")
+    v = env["verdicts"][TASK]
+    assert v["significant_record"] and not v["replaces_instance_specific"]
+    assert env["tasks"][TASK]["stage_b"]["dropped"][0]["decoded"] == "later"
+
+
+def test_leader_decodes_of_the_recorded_entries_are_kept(tmp_path):
+    masked(tmp_path, TASK, "A", {"claimant": CL})
+    masked(tmp_path, TASK, "A", {"leader": LD}, dirsuffix="-leader", leader_only=True)
+    masked(tmp_path, TASK, "A", {"leader_is": WEAK_IS}, dirsuffix="-is")
+    r = evaluate.load_results(tmp_path, "A")[TASK]
+    assert "dropped" not in r
+    assert r["paired"] == {"wins": 100, "losses": 0} and r["paired_is"] == {"wins": 300, "losses": 0}
