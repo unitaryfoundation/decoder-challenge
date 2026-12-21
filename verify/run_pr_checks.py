@@ -1,7 +1,7 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: verify/run_pr_checks.py
 #   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: the duplicate check dropped (it compares circuits); no --repo or --pr-number
+#   adapted: the duplicate check compares decoders; --repo and --pr-number default to the Actions environment
 """Run every repository check on a pull request, from the trusted checkout.
 
 CI checks out the pull request as submitted/ and the base branch as trusted/,
@@ -13,12 +13,18 @@ removing a check from main cannot quietly turn it off. Every check runs, so
 one failure does not hide another.
 
     python3 verify/run_pr_checks.py --root ../submitted --base origin/main \\
-        --author LOGIN --body-file PATH
+        --author LOGIN --body-file PATH [--repo OWNER/NAME --pr-number N]
+
+In Actions, --repo defaults to $GITHUB_REPOSITORY and --pr-number to the
+pull request of the triggering event, read from $GITHUB_EVENT_PATH (a file
+GitHub writes, not the pull request).
 
 Exit 0 if every check that ran passed, 1 otherwise. Standard library only.
 """
 
 import argparse
+import json
+import os
 import pathlib
 import re
 import subprocess
@@ -56,6 +62,21 @@ def maintainers(codeowners_path):
     return logins
 
 
+def event_pr_number(path):
+    """The pull request number of the triggering event: a pull request event's, or a dispatch's input; 0 if none."""
+    try:
+        event = json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError, TypeError):
+        return 0
+    if not isinstance(event, dict):
+        return 0
+    number = (event.get("pull_request") or {}).get("number")
+    if number is None:
+        number = (event.get("inputs") or {}).get("pr_number")
+    number = str(number) if isinstance(number, (int, str)) else ""
+    return int(number) if number.isdigit() else 0
+
+
 def plan(args):
     root, base = args.root, args.base
     owners = ",".join(maintainers(HERE.parent / ".github" / "CODEOWNERS"))
@@ -66,6 +87,9 @@ def plan(args):
         ("size budget", "check_size_budget.py", ["--root", root]),
         ("added blobs", "check_added_blobs.py", ["--root", root, "--base", base]),
         ("submission format", "check_submissions_format.py", ["--root", root, "--base", base]),
+        ("duplicates", "check_pr_duplicates.py", ["--root", root, "--base", base,
+                                                  "--repo", getattr(args, "repo", "") or "",
+                                                  "--pr-number", str(getattr(args, "pr_number", 0) or 0)]),
         ("prose", "check_prose.py", ["--root", root, "--base", base, "--body-file", args.body_file,
                                      "--pr-author", args.author]),
         ("validator integrity", "check_validator_integrity.py", ["--root", root]),
@@ -79,7 +103,12 @@ def main(argv=None):
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--author", required=True)
     ap.add_argument("--body-file", required=True)
+    ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""),
+                    help="OWNER/NAME, for the comparison with open pull requests")
+    ap.add_argument("--pr-number", type=int, default=None, help="this pull request's number")
     args = ap.parse_args(argv)
+    if args.pr_number is None:
+        args.pr_number = event_pr_number(os.environ.get("GITHUB_EVENT_PATH", ""))
     results = []
     for name, script, extra in plan(args):
         path = HERE / script
