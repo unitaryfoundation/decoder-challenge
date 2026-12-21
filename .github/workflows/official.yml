@@ -6,8 +6,9 @@ name: official
 # submission's code runs only inside the hardened container.
 #
 #   prepare    check the commit, extract the submission and check it, refuse a decoder already on
-#              main on a shared task and an id already run (unless the rerun input is set), fix the
-#              claim, check the attempt cap, and hold a claiming run while a results pull request is open
+#              main or in another open pull request on a shared task and an id already run (unless the
+#              rerun input is set), fix the claim, check the attempt cap, and hold a claiming run while a
+#              results pull request is open
 #   checks     the validity checks that need no fresh shots
 #   stage-a    one task per fresh runner: fresh seeds, the claimant under that runner's calibrated cap
 #   leader-a   the reigning record on the same shots, in its own job under its own runner's cap, so no
@@ -110,11 +111,17 @@ jobs:
       # pr-checks compared the decoder with main when the pull request was last pushed, but main may have
       # gained the same decoder since (a pull request's number is not its filing order). Compare again with
       # main as it is now, with the trusted checkout's check, so a copy is refused before any compute is spent.
-      - name: the decoder is not already on main
+      # Any other open pull request carrying the same decoder on a shared task also stops the run, whatever
+      # the numbers, until a maintainer picks one: otherwise both could be prepared before either merges.
+      # The listing needs this job's pull-requests: read token; the heads are fetched from the public origin.
+      - name: the decoder is not already on main or in another open pull request
         env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr_number }}
           SID: ${{ inputs.submission_id }}
         run: |
-          python3 verify/check_pr_duplicates.py --root . --base HEAD --candidate "candidate/submissions/$SID"
+          python3 verify/check_pr_duplicates.py --root . --base HEAD --candidate "candidate/submissions/$SID" \
+            --repo "$GITHUB_REPOSITORY" --pr-number "$PR"
       # prepare checks the candidate with this trusted checkout's verify/ code (never the candidate's), and
       # refuses an id whose result is already on main unless the maintainer set the rerun input.
       - id: plan

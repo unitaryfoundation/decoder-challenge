@@ -81,19 +81,91 @@ def test_prepare_checks_the_records_bindings_on_main():
     assert "continue-on-error" not in prepare
 
 
+DUP_STEP = "- name: the decoder is not already on main or in another open pull request"
+
+
 def test_prepare_refuses_a_decoder_already_on_main_before_the_plan():
     # A pull request's number is not its filing order, so pr-checks may have passed a copy of a decoder that
     # reached main later: prepare compares again, with main as it is now, before any compute is spent.
     prepare = job("prepare")
-    step = prepare.index("- name: the decoder is not already on main")
+    step = prepare.index(DUP_STEP)
     assert prepare.index("git archive") < step < prepare.index("evaluator/official.py prepare")
-    script = step_script("- name: the decoder is not already on main")
+    script = step_script(DUP_STEP)
     assert 'verify/check_pr_duplicates.py --root . --base HEAD --candidate "candidate/submissions/$SID"' in script
+    # ... and with the other open pull requests, excluding the run's own (#96, second review, note 3).
+    assert '--repo "$GITHUB_REPOSITORY" --pr-number "$PR"' in script
+    block = prepare[step:prepare.index("\n      - ", step + 1)]
+    assert "GH_TOKEN: ${{ github.token }}" in block and "PR: ${{ inputs.pr_number }}" in block
+    # The listing needs the job's read access to pull requests, and nothing more.
+    assert "    permissions:\n      contents: read\n      pull-requests: read\n" in prepare
 
 
 def _git(cwd, *args):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
                    capture_output=True)
+
+
+_FAKE_GH = """#!/usr/bin/env python3
+# Stands in for gh: the open pull requests and their files, as the duplicate check's --jq prints them.
+import json, os, sys
+url = next(a for a in sys.argv if a.startswith("repos/"))
+prs = json.loads(os.environ["FAKE_PRS"])
+if "/files" in url:
+    n = url.split("/pulls/")[1].split("/")[0]
+    print("\\n".join(prs[n]["files"]))
+else:
+    for n, pr in prs.items():
+        print(json.dumps({"number": int(n), "author": "x", "title": "t", "head": pr["head"], "branch": "b",
+                          "head_repo": "o/r"}))
+"""
+
+
+def _run_dup_step(tmp_path, sid, others=None):
+    """Run the prepare step's duplicate check, with gh stubbed and the other PRs' heads served by origin."""
+    others = others or {}
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    (bindir / "gh").write_text(_FAKE_GH)
+    (bindir / "gh").chmod(0o755)
+    origin = tmp_path / "origin.git"
+    if not origin.exists():
+        _git(tmp_path, "init", "-q", "--bare", str(origin))
+        _git(tmp_path, "remote", "add", "origin", str(origin))
+    prs = {"7": {"head": "0" * 40, "files": [f"submissions/{sid}/decoder.py"]}}  # the run's own PR
+    for number, (oid, files) in others.items():
+        _git(tmp_path, "checkout", "-q", "-B", f"p{number}", "main")
+        d = tmp_path / "submissions" / oid
+        d.mkdir(parents=True)
+        for name, data in files.items():
+            (d / name).write_bytes(data)
+        _git(tmp_path, "add", "-A", "submissions")
+        _git(tmp_path, "commit", "-q", "-m", oid)
+        _git(tmp_path, "push", "-q", str(origin), f"HEAD:refs/pull/{number}/head")
+        _git(tmp_path, "checkout", "-q", "main")
+        prs[str(number)] = {"head": "0" * 40, "files": [f"submissions/{oid}/{n}" for n in files]}
+    env = dict(os.environ, SID=sid, PR="7", GITHUB_REPOSITORY="o/r", GH_TOKEN="t", FAKE_PRS=json.dumps(prs),
+               PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    return subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step_script(DUP_STEP)],
+                          env=env, cwd=tmp_path, capture_output=True, text=True)
+
+
+def _main_with_baseline(tmp_path):
+    sub = ROOT / "submissions" / "baseline-bplsd0"
+    shutil.copytree(sub, tmp_path / "submissions" / "baseline-bplsd0")
+    shutil.copytree(ROOT / "verify", tmp_path / "verify", ignore=shutil.ignore_patterns("__pycache__"))
+    (tmp_path / ".gitignore").write_text("candidate/\nbin/\norigin.git/\n")
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "main")
+    return sub
+
+
+def _candidate(tmp_path, sub, sid, change):
+    cand = tmp_path / "candidate" / "submissions" / sid
+    shutil.copytree(sub, cand)
+    for module in cand.glob("*.py"):
+        module.write_bytes(module.read_bytes() + change)
+    return cand
 
 
 @pytest.mark.parametrize("sid, change, refused", [
@@ -102,22 +174,33 @@ def _git(cwd, *args):
     ("baseline-bplsd0", b"", False),  # a deliberate rerun of the entry itself
 ])
 def test_the_duplicate_step_compares_the_candidate_with_main(tmp_path, sid, change, refused):
-    sub = ROOT / "submissions" / "baseline-bplsd0"
-    shutil.copytree(sub, tmp_path / "submissions" / "baseline-bplsd0")
-    shutil.copytree(ROOT / "verify", tmp_path / "verify", ignore=shutil.ignore_patterns("__pycache__"))
-    _git(tmp_path, "init", "-q", "-b", "main")
-    _git(tmp_path, "add", "-A")
-    _git(tmp_path, "commit", "-q", "-m", "main")
-    cand = tmp_path / "candidate" / "submissions" / sid
-    shutil.copytree(sub, cand)
-    for module in cand.glob("*.py"):
-        module.write_bytes(module.read_bytes() + change)
-    env = dict(os.environ, SID=sid)
-    p = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step_script("- name: the decoder is not already on main")],
-                       env=env, cwd=tmp_path, capture_output=True, text=True)
+    sub = _main_with_baseline(tmp_path)
+    _candidate(tmp_path, sub, sid, change)
+    p = _run_dup_step(tmp_path, sid)
     assert (p.returncode != 0) == refused, p.stdout + p.stderr
     if refused:
         assert "submissions/baseline-bplsd0/ on the board" in p.stdout
+    else:
+        assert "or in the 0 other open PR(s)" in p.stdout  # its own PR, #7, is not another
+
+
+def test_the_duplicate_step_stops_on_another_open_pr_with_the_same_decoder(tmp_path):
+    # Two open PRs with one decoder could both pass if both runs were prepared before either merged: prepare
+    # stops on the other one whatever the numbers, here a higher one, until a maintainer picks one.
+    sub = _main_with_baseline(tmp_path)
+    cand = _candidate(tmp_path, sub, "my-decoder", b"# mine\n")
+    copy = {f.name: f.read_bytes() for f in cand.iterdir()}
+    p = _run_dup_step(tmp_path, "my-decoder", {30: ("copy-1", copy)})
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert "submissions/copy-1/ in open PR #30" in p.stdout and "a maintainer picks one" in p.stdout.lower()
+    # A different decoder in another open PR does not stop it.
+    other = dict(copy, **{n: d + b"# other\n" for n, d in copy.items() if n.endswith(".py")})
+    tmp2 = tmp_path / "second"
+    tmp2.mkdir()
+    sub = _main_with_baseline(tmp2)
+    _candidate(tmp2, sub, "my-decoder", b"# mine\n")
+    p = _run_dup_step(tmp2, "my-decoder", {30: ("other-1", other)})
+    assert p.returncode == 0, p.stdout + p.stderr
 
 
 def test_publish_checks_the_pins_before_it_writes_and_re_pins_only_the_board():

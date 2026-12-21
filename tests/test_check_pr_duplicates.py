@@ -46,6 +46,15 @@ def test_the_identity_is_the_entry_point_modules_and_weights():
     pair = {"a.py": DEC, "b.py": OTHER}
     assert (D.identity({"submission.json": meta((T1,), "a:decoder"), **pair})[0]
             != D.identity({"submission.json": meta((T1,), "b:decoder"), **pair})[0])
+    # Helper modules and weights count by name and contents: two that exchange contents are another decoder,
+    # and the entry module renamed with them is still caught.
+    helpers = {"submission.json": meta((T1,)), "decoder.py": DEC, "h1.py": b"x = 1\n", "h2.py": b"x = 2\n"}
+    swapped = dict(helpers, **{"h1.py": b"x = 2\n", "h2.py": b"x = 1\n"})
+    assert D.identity(helpers)[0] != D.identity(swapped)[0]
+    weights = dict(entry(), **{"a.npz": b"1", "b.npz": b"2"})
+    assert D.identity(weights)[0] != D.identity(dict(weights, **{"a.npz": b"2", "b.npz": b"1"}))[0]
+    moved = {"submission.json": meta((T1,), "main:decoder"), "main.py": DEC, "h1.py": b"x = 1\n", "h2.py": b"x = 2\n"}
+    assert D.identity(moved)[0] == D.identity(helpers)[0]
     # Left to review, as the docstring says: an appended comment or an unused module changes the identity.
     assert D.identity({**entry(), "unused.py": b"x = 1\n"})[0] != ident
     # No module, no identity; a submission.json that does not parse has no tasks.
@@ -162,7 +171,7 @@ def test_a_candidate_directory_is_compared_with_the_base_only(repo, tmp_path, ca
         cand.mkdir(parents=True, exist_ok=True)
         for name, data in files.items():
             (cand / name).write_bytes(data)
-        assert D.main(["--root", repo, "--base", "HEAD", "--candidate", str(cand), "--repo", "o/r"]) == code, ident
+        assert D.main(["--root", repo, "--base", "HEAD", "--candidate", str(cand)]) == code, ident
         out = capsys.readouterr().out
         if code:
             assert "::error::submissions/alice-1/" in out and "submissions/baseline-b/ on the board" in out
@@ -215,7 +224,7 @@ def test_a_local_run_skips_its_own_open_pr(github, monkeypatch, capsys):
     monkeypatch.setattr(D, "pr_entries", lambda r, n: {10: ["bob-1"], 20: ["alice-1"]}[n])
     assert D.main(["--root", github, "--base", "main", "--repo", "o/r"]) == 0
     out = capsys.readouterr().out
-    assert "open PR #20 has the checked-out commit as its head" in out and "::error::" not in out
+    assert "open PR #20 is the checked-out branch" in out and "::error::" not in out
     # A copy of #10's decoder is still refused, as the later filing #20.
     _commit(github, "alice-2", entry((T3,)))
     prs[20]["head"] = _git(github, "rev-parse", "HEAD").decode().strip()
@@ -258,3 +267,112 @@ def test_run_pr_checks_passes_the_repo_and_the_event_pr_number(tmp_path, monkeyp
                           "repo": "o/r", "pr_number": 42})()
     step = {name: extra for name, _, extra in run_pr_checks.plan(args)}["duplicates"]
     assert step == ["--root", "r", "--base", "origin/main", "--repo", "o/r", "--pr-number", "42"]
+
+
+def test_a_local_commit_on_top_of_the_pushed_head_is_still_its_own_pr(github, monkeypatch, capsys):
+    # Commit, preflight, then push: the run sees one commit more than #20's head. #20 is still this PR,
+    # by its head being an ancestor of HEAD, or by its branch name for a PR from this repository.
+    _commit(github, "alice-1", entry((T1,), code=OTHER + b"# alice\n"))
+    pushed = _git(github, "rev-parse", "HEAD").decode().strip()
+    _commit(github, "alice-1", entry((T1,), code=OTHER + b"# alice, again\n"))
+    origin = _git(github, "remote", "get-url", "origin").decode().strip()
+    _git(github, "push", "-q", origin, f"{pushed}:refs/pull/20/head")
+    prs = {10: {"author": "bob", "title": "t", "head": "0" * 40},
+           20: {"author": "alice", "title": "t", "head": pushed, "branch": "elsewhere", "same_repo": False}}
+    monkeypatch.setattr(D, "open_prs", lambda r, exclude: {n: dict(p) for n, p in prs.items() if n != exclude})
+    monkeypatch.setattr(D, "pr_entries", lambda r, n: {10: ["bob-1"], 20: ["alice-1"]}[n])
+    assert D.main(["--root", github, "--base", "main", "--repo", "o/r"]) == 0
+    out = capsys.readouterr().out
+    assert "open PR #20 is the checked-out branch" in out and "::error::" not in out
+    # By branch name: #20's head is not known locally, but it is the branch "pr" of this repository.
+    prs[20].update(head="1" * 40, branch="pr", same_repo=True)
+    assert D.own_pr({n: dict(p) for n, p in prs.items()}, github) == 20
+    # A fork's branch of the same name is not this one.
+    prs[20].update(same_repo=False)
+    assert D.own_pr({n: dict(p) for n, p in prs.items()}, github) == 0
+    # Two ancestors are ambiguous: neither is taken for this PR.
+    base = _git(github, "rev-parse", "main").decode().strip()
+    assert D.own_pr({20: {"head": pushed}, 21: {"head": base}}, github) == 0
+
+
+def _push_pr(root, number, ident, stage, gitlink=False):
+    """Push a PR head to the local origin whose submissions/<ident>/ is built by `stage(dir)`.
+
+    With `gitlink`, its decoder.py is a submodule's commit (mode 160000), with no .gitmodules.
+    """
+    origin = _git(root, "remote", "get-url", "origin").decode().strip()
+    _git(root, "checkout", "-q", "-B", f"p{number}", "main")
+    d = os.path.join(root, "submissions", ident)
+    os.makedirs(d)
+    stage(d)
+    _git(root, "add", "-A")
+    if gitlink:
+        _git(root, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},submissions/{ident}/decoder.py")
+    _git(root, "commit", "-q", "-m", ident)
+    _git(root, "push", "-q", origin, f"p{number}:refs/pull/{number}/head")
+    _git(root, "checkout", "-q", "pr")
+
+
+def _envelope_only(d):
+    with open(os.path.join(d, "submission.json"), "wb") as f:
+        f.write(meta((T3,)))
+
+
+def _symlink(d):
+    with open(os.path.join(d, "submission.json"), "wb") as f:
+        f.write(meta((T3,)))
+    os.symlink("../../README.md", os.path.join(d, "decoder.py"))
+
+
+def test_another_prs_gitlink_or_symlink_is_a_warning_not_a_failure(github, monkeypatch, capsys):
+    # A gitlink (mode 160000) or a symbolic link (120000) in another PR used to crash every PR's check.
+    _push_pr(github, 40, "mallory-1", _envelope_only, gitlink=True)
+    _push_pr(github, 50, "mallory-2", _symlink)
+    prs = {10: {"author": "bob", "title": "t"}, 40: {"author": "m", "title": "t"}, 50: {"author": "m", "title": "t"}}
+    monkeypatch.setattr(D, "open_prs", lambda r, exclude: {n: p for n, p in prs.items() if n != exclude})
+    monkeypatch.setattr(D, "pr_entries", lambda r, n: {10: ["bob-1"], 40: ["mallory-1"], 50: ["mallory-2"]}[n])
+    _commit(github, "alice-1", entry((T3,), code=OTHER + b"# alice\n"))
+    assert D.main(["--root", github, "--base", "main", "--repo", "o/r", "--pr-number", "60"]) == 0
+    out = capsys.readouterr().out
+    assert "::warning::submissions/mallory-1/ in open PR #40 could not be read (decoder.py has mode 160000" in out
+    assert "::warning::submissions/mallory-2/ in open PR #50 could not be read (decoder.py has mode 120000" in out
+    # The readable PRs are still compared: a copy of #10's decoder is refused.
+    _commit(github, "alice-2", entry((T3,)))
+    assert D.main(["--root", github, "--base", "main", "--repo", "o/r", "--pr-number", "60"]) == 1
+    assert "waits until #10" in capsys.readouterr().out
+
+
+def test_this_prs_own_unreadable_entry_fails_closed(repo, capsys):
+    d = os.path.join(repo, "submissions", "alice-1")
+    os.makedirs(d)
+    with open(os.path.join(d, "submission.json"), "wb") as f:
+        f.write(meta((T3,)))
+    os.symlink("../baseline-b/decoder.py", os.path.join(d, "decoder.py"))
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "link")
+    assert D.main(["--root", repo, "--base", "main"]) == 1
+    assert "could not read submissions/alice-1/ (decoder.py is not a regular file)" in capsys.readouterr().out
+
+
+def test_an_unparsable_cat_file_answer_is_a_value_error(monkeypatch):
+    for out in (b"abc\n", b"abc commit 5\nxxxxx\n", b"abc blob x\n", b"abc blob 99\nshort\n", b""):
+        monkeypatch.setattr(D, "_run", lambda *a, **k: out)
+        with pytest.raises(ValueError):
+            D._read_blobs(["git"], ["abc"])
+
+
+def test_a_candidate_is_compared_with_every_other_open_pr(github, tmp_path, capsys):
+    # The official run's prepare job: a copy in any other open PR on a shared task stops the run, whatever
+    # the numbers, until a maintainer picks one; the run's own PR is excluded by its number.
+    cand = tmp_path / "candidate" / "alice-1"
+    cand.mkdir(parents=True)
+    for name, data in entry((T3,)).items():
+        (cand / name).write_bytes(data)
+    args = ["--root", github, "--base", "main", "--candidate", str(cand), "--repo", "o/r"]
+    assert D.main([*args, "--pr-number", "5"]) == 1
+    out = capsys.readouterr().out
+    assert "in open PR #10 by bob" in out and "a maintainer picks one" in out.lower()
+    assert D.main([*args, "--pr-number", "10"]) == 0  # #10 is the run's own PR
+    # Without --pr-number its own PR could be taken for another: refused.
+    assert D.main(args) == 1
+    assert "needs --pr-number" in capsys.readouterr().out
