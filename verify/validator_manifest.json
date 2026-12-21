@@ -1,12 +1,13 @@
 {
-  "_comment": "Pinned SHA-256 of every trusted file: the evaluator, the runner, the worker image, the repository checks, the workflows, the suite pins, the baselines and the board. CI (check_validator_integrity.py) fails if any of these files drifts from this pin. Re-pin deliberately with `python verify/check_validator_integrity.py --update` and get the diff reviewed.",
+  "_comment": "Pinned SHA-256 of every trusted file: the evaluator, the runner, the worker image, the repository checks, the workflows, the suite pins, the baselines, the board, the site build and refs.bib. CI (check_validator_integrity.py) fails if any of these files drifts from this pin. Re-pin deliberately with `python verify/check_validator_integrity.py --update` and get the diff reviewed.",
   "files": {
     ".github/CODEOWNERS": "3b6476182abfb22c51aba97ecec23f28cf501b20512206146597145e74aedd60",
     "suite/suite.json": "dc30548160c65fe6c02c7b12e0524924fdb09c1fc5a1a56c2afb1406273b87bc",
     "suite/tasks/MANIFEST.json": "3e628c84c6f3905d5f63be7ef31672f34a000d1fe893a6082c6073197b99a490",
     "suite/build.py": "e59f92ab9cd21aef246a8b8569e4646dba66693e9018aac4cfdf28758ba895a9",
     "baselines/baselines.py": "2457f94e77614d26208f231002efe4dfc92e4bff9ee2f435a984140a4cfae146",
-    "board/leaders.json": "0d7cfc8c496415e878b5a604342770138937af53204462d066d21633941cf113",
+    "board/leaders.json": "a4c90d974223432f4cc0820d98064677d12d6898a967af10926a1ced396743e3",
+    "refs.bib": "8a615b25fa93e96f0f78ee8acb664430e10f3fe09bf706b5a8d8034f41754d51",
     ".github/pull_request_template.md": "5c06a09f56e968d8a40a6eb3aca94d5f3e16ca36e5f5fa590fdf57d0814bb108",
     ".github/workflows/drift.yml": "eac6e8a33f8525d12d1aa5cb9faa318191ef36b52756ef301b07250157ab614e",
     ".github/workflows/gonogo.yml": "811e7e639db76d84a5817338124f8763d75ffbb0e86368939f0a4ca6669d1c65",
@@ -25,11 +26,11 @@
     "verify/check_prose.py": "c475f1722f5c2eb7ff1d9af2cb7ac28ef0e543edafe0220e51e918c1fa003e62",
     "verify/check_result_bindings.py": "a420994db08ca8ba67c3ee2b8365fda4c97a9ecff3e2b51a90686ab07d96ada9",
     "verify/check_size_budget.py": "23f5dcfebf26ed5df3faa202d8c1d33c0596c24d494acae9cf488ef3816a0d10",
-    "verify/check_submission_scope.py": "d4524618f139df2d6f53aeca01dfe196042d40b6dea2384d90ed16088e61826a",
+    "verify/check_submission_scope.py": "c0a0845f2bec889db5a2ea225f847c347badcc17c4e9a70b6aafb85bb23c5264",
     "verify/check_submission_tree.py": "88175ffe73e0f8015a9960621b938eaaa266e7e73f52cfa2b5f67ca277108390",
     "verify/check_submissions_format.py": "122591bc48ab29aa7d9f4e1718a5b2588dba1ca1d662f81c278c6e05d018100b",
     "verify/check_upstream_drift.py": "9c5cfa95937a2404924c500303c0718a9877e0cd613b6c3e8b07fbd64f658145",
-    "verify/check_validator_integrity.py": "664c3a109e5de8c970c0e4bb0732413e1ef0d8a1afaa104b4352e7bea302a31a",
+    "verify/check_validator_integrity.py": "66d9b42197b01d72d7db7093743e1186722f9f9f0618df403e67c23cd2e25d36",
     "verify/envelope_schema.py": "37b93f352132cb804db4254992c1461de3e0a368d07b2c557f764f8d67981605",
     "verify/run_pr_checks.py": "ac76ca84709475c16edea69cd1ed9d2622ce1d01a399e7760f5d2eafbfacdd18",
     "verify/suite_drift_report.py": "4c49b949dbe60bab778b2e38e8c5c4049b870f326ffd35e51c5b2f8914a68d19",
@@ -44,6 +45,13 @@
     "runner/worker.py": "a14b936d08f8fe0466a3ba90166d73e8862b9968754778793884dac497480147",
     "container/Dockerfile": "803892fc5f84233bb54504e623ab5e5ed4e5c0bb249e4e0c19e861ad982f5466",
     "container/requirements.in": "a838c13465300000692e43b58b5dbc6daa24c83e213a41990e2bcbf079eb0305",
-    "container/requirements.txt": "46b3fb8592e6578e4861b320860ddf80718a5c7b9e3dc1f3ab4ec9abd6d698ea"
+    "container/requirements.txt": "46b3fb8592e6578e4861b320860ddf80718a5c7b9e3dc1f3ab4ec9abd6d698ea",
+    "site/build.py": "1fa453be23165b9844b2ee1f26f60f01205e4f120f2c52688cca1cd4aa644697",
+    "site/site_assets.py": "293b61e3c619fb8ec289dc1853a549f3c6ccbfb0cf760279bce8f754a965577a",
+    "site/site_data.py": "1e9b9c280060dcf95292180b1acb325cff6f622e09e6f3cdf4269c829265ee50",
+    "site/site_exports.py": "d692ec5de1d1aa1d804e534fa6a7724e8eb7f0f3e0bd7bbaeaf8bede1f7dbb03",
+    "site/site_pages.py": "06359a102a89ece67ba136f62ec4637547bc8242f1c920a993af41aef7031b87",
+    "site/site_refs.py": "704750424a4602fa3873a911b70d5d1093d061cd6f39043391c8fac76146d8d2",
+    "site/site_render.py": "29caafd16f58b92e88f60c64cc5e976d772c3530839cd4d7dd9ee9bdd0f7a0b3"
   }
 }
