@@ -1,0 +1,829 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
+"""decoder: set up, scaffold, check and preflight a decoder submission locally, the way CI does.
+
+    uv run cli/decoder.py setup [--board PATH]
+    uv run cli/decoder.py new <id> --author @you [--track T | --task T ...] [--regime R] [--method TEXT]
+    uv run cli/decoder.py check [<id>] [--author LOGIN] [--base REF] [--body-file F] [--offline]
+    uv run cli/decoder.py preflight <id> [--task T ...] [--shots N] [--no-build]
+    uv run cli/decoder.py targets
+    uv run cli/decoder.py pr <id> [--method TEXT] [--out FILE]
+    uv run cli/decoder.py format <id>
+    uv run cli/decoder.py hooks
+
+Every command takes --json and then prints one JSON document on stdout (the
+output of the tools it runs goes to stderr). The script itself needs only the
+standard library: `setup` creates .venv from the hash-locked requirements, and
+the steps that need stim, numpy or the worker image run in .venv or in Docker,
+with the same commands the workflows run:
+
+- `setup` mirrors the environment and suite steps of .github/workflows/tests.yml;
+- `check` runs verify/run_pr_checks.py as .github/workflows/pr-checks.yml does;
+- `preflight` runs evaluator/official.py prepare, then evaluator/evaluate.py
+  checks and task in the worker image, as .github/workflows/preflight.yml does.
+
+Nothing here is run by CI on a pull request, and no result it prints is
+official: the board ranks only what the trusted evaluator measures.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+from statistics import NormalDist
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent
+REPO = "unitaryfoundation/decoder-challenge"
+BOARD_URL = "https://github.com/unitaryfoundation/qldpc-challenge"
+VENV_PY = ROOT / ".venv" / "bin" / "python"
+REQUIREMENTS = ("container/requirements.txt", "suite/requirements-build.txt", "tests/requirements.txt")
+IMAGE = "decoder-challenge-worker:local"  # runner/sandbox.py IMAGE, the evaluator's default --image
+# preflight.yml's fixed settings: a few shots per basis on every declared task, a fixed public seed,
+# and a fixed 900 s cap that only warns (the official cap is calibrated per runner).
+PREFLIGHT_SHOTS = 50
+PREFLIGHT_CAP_S = 900
+PREFLIGHT_SEED = 20261219
+# The significance rule (RULES.md, "Significant records"): one claimed task in the Holm family of 4
+# at family-wise 0.01, the 5% effect-size bar on seed A and on A and B pooled, and seed B at 0.05.
+ALPHA_A = 0.01 / 4
+ALPHA_B = 0.05
+EFFECT_BAR = 0.05
+POWER = 0.8
+DISCORDANCE = (0.3, 1.0)
+
+sys.path.insert(0, str(ROOT / "verify"))
+sys.path.insert(0, str(ROOT / "site"))
+
+
+# ---------------------------------------------------------------- output
+
+
+class Out:
+    """Human lines on stdout, or (with --json) human lines on stderr and one JSON document on stdout."""
+
+    def __init__(self, as_json):
+        self.json = as_json
+        self.stream = sys.stderr if as_json else sys.stdout
+
+    def say(self, *lines):
+        for line in lines:
+            print(line, file=self.stream, flush=True)
+
+    def run(self, cmd, **kw):
+        """Run a command from the repository root, its output on this stream; returns the exit code."""
+        self.say("$ " + " ".join(str(c) for c in cmd))
+        try:
+            self.stream.fileno()
+        except (AttributeError, OSError, ValueError):
+            stream = None  # a stream without a file descriptor (a test's capture): pass the output through
+        else:
+            stream = self.stream
+        try:
+            p = subprocess.run([str(c) for c in cmd], cwd=kw.pop("cwd", ROOT), stdout=stream or subprocess.PIPE,
+                               stderr=stream or subprocess.STDOUT, text=True, **kw)
+        except FileNotFoundError as e:
+            self.say(f"cannot run {cmd[0]}: {e}")
+            return 127
+        if stream is None and p.stdout:
+            self.say(p.stdout.rstrip())
+        return p.returncode
+
+
+def finish(out, payload):
+    if out.json:
+        print(json.dumps(payload, indent=1, default=str))
+    return 0 if payload.get("ok", True) else 1
+
+
+def fail(out, message, **extra):
+    out.say(f"FAILED: {message}")
+    return finish(out, {"ok": False, "error": message, **extra})
+
+
+# ---------------------------------------------------------------- repository data
+
+
+def suite():
+    return json.loads((ROOT / "suite" / "suite.json").read_text())
+
+
+def ranked_tasks(s=None):
+    """[(name, track)] of the scored and reference tasks, in suite order."""
+    names = {}
+    for t in (s or suite())["tasks"]:
+        if t.get("role") in ("scored", "reference"):
+            names.setdefault(f"{t['track']}.{t['code']}", t["track"])
+    return list(names.items())
+
+
+def git(*args, check=False):
+    p = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True)
+    if check and p.returncode:
+        raise SystemExit(f"git {' '.join(args)} failed: {p.stderr.strip()}")
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def default_base():
+    """`<remote>/main` for the remote that points at this repository (origin when none does)."""
+    for line in (git("remote", "-v") or "").splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[2] == "(fetch)":
+            url = parts[1].lower().removesuffix("/").removesuffix(".git")
+            if url.endswith("github.com/" + REPO) or url.endswith("github.com:" + REPO):
+                if git("rev-parse", "--verify", "--quiet", f"refs/remotes/{parts[0]}/main") is not None:
+                    return f"{parts[0]}/main"
+    return "origin/main"
+
+
+def sub_dir(sid):
+    return ROOT / "submissions" / sid
+
+
+def envelope(sid):
+    path = sub_dir(sid) / "submission.json"
+    if not path.is_file():
+        raise SystemExit(f"no submissions/{sid}/submission.json; scaffold one with `new {sid}`")
+    return json.loads(path.read_text())
+
+
+def canonical(doc):
+    """The envelope's one accepted form (verify/check_submissions_format.py)."""
+    return json.dumps(doc, indent=1, ensure_ascii=False) + "\n"
+
+
+def need_venv():
+    if not VENV_PY.exists():
+        raise SystemExit(".venv is missing; run `uv run cli/decoder.py setup` first")
+    return VENV_PY
+
+
+def need_suite():
+    man = json.loads((ROOT / "suite" / "tasks" / "MANIFEST.json").read_text())["tasks"]
+    missing = [t for t in man if not (ROOT / "suite" / "tasks" / f"{t}.dem").exists()]
+    if missing:
+        raise SystemExit(f"the suite is not built ({len(missing)} task models missing); run `setup` first")
+
+
+# ---------------------------------------------------------------- setup
+
+
+def cmd_setup(args, out):
+    s = suite()
+    commit = s["source"]["commit"]
+    board = pathlib.Path(args.board).resolve() if args.board else ROOT / "build" / "qldpc-challenge"
+    steps = []
+
+    def step(name, code):
+        steps.append({"step": name, "ok": code == 0})
+        return code == 0
+
+    uv = shutil.which("uv")
+    if not uv:
+        return fail(out, "uv is not on PATH; install it from https://docs.astral.sh/uv/", steps=steps)
+    ok = True
+    if not VENV_PY.exists():
+        ok = step("venv", out.run([uv, "venv", "--python", "3.12", ".venv"]))
+    reqs = [a for r in REQUIREMENTS for a in ("-r", r)]
+    ok = ok and step("install", out.run([uv, "pip", "install", "--python", VENV_PY, "--require-hashes", *reqs]))
+    if ok:
+        if not (board / ".git").exists():
+            board.parent.mkdir(parents=True, exist_ok=True)
+            ok = step("clone board", out.run(["git", "clone", "--quiet", "--filter=blob:none", "--no-checkout",
+                                              BOARD_URL, board]))
+        if ok and out.run(["git", "-C", board, "cat-file", "-e", f"{commit}^{{commit}}"]) != 0:
+            ok = step("fetch pinned commit", out.run(["git", "-C", board, "fetch", "--quiet", "origin", commit]))
+    # suite/build.py fails on any byte of drift from suite/tasks/MANIFEST.json: that is the check.
+    ok = ok and step("build suite and check MANIFEST.json", out.run([VENV_PY, "suite/build.py", "--board", board]))
+    out.say("setup " + ("done" if ok else "FAILED") + f": .venv, the board at {commit[:12]} in {board}, "
+            "and the suite under suite/tasks/")
+    return finish(out, {"ok": ok, "board": str(board), "board_commit": commit, "python": str(VENV_PY),
+                        "steps": steps})
+
+
+# ---------------------------------------------------------------- new
+
+STUB = '''"""{sid}: a decoder for the Decoder Challenge.
+
+A sinter.Decoder in pure Python (SUBMIT.md). Only compile_decoder_for_dem is
+called. It runs on one CPU, with no network and a read-only file system, and
+may import only the packages pinned in container/requirements.txt.
+
+This starting point is a plain serial BP+LSD-0 decoder, the challenge's own
+time-cap reference, so it passes the validity checks as written. Replace it
+with your method.
+"""
+
+import numpy as np
+import scipy.sparse as sp
+import sinter
+from ldpc import BpLsdDecoder
+
+
+def check_matrices(dem):
+    """The check matrix, the observable matrix and the priors: one column per error mechanism."""
+    rows, cols, orows, ocols, priors = [], [], [], [], []
+    for j, inst in enumerate(e for e in dem.flattened() if e.type == "error"):
+        dets, obs = set(), set()
+        for t in inst.targets_copy():
+            if t.is_relative_detector_id():
+                dets ^= {{t.val}}
+            elif t.is_logical_observable_id():
+                obs ^= {{t.val}}
+        rows += sorted(dets)
+        cols += [j] * len(dets)
+        orows += sorted(obs)
+        ocols += [j] * len(obs)
+        priors.append(inst.args_copy()[0])
+    n = len(priors)
+    H = sp.csr_matrix((np.ones(len(rows), np.uint8), (rows, cols)), shape=(dem.num_detectors, n))
+    L = sp.csr_matrix((np.ones(len(orows), np.uint8), (orows, ocols)), shape=(dem.num_observables, n))
+    return H, L, np.array(priors)
+
+
+class Compiled(sinter.CompiledDecoder):
+    def __init__(self, dem):
+        self.H, self.L, priors = check_matrices(dem)
+        self.num_dets, self.num_obs = dem.num_detectors, dem.num_observables
+        self.bp = BpLsdDecoder(self.H, error_channel=list(priors), bp_method="minimum_sum",
+                               ms_scaling_factor=0.625, max_iter=30, schedule="serial", lsd_order=0)
+
+    def decode_shots_bit_packed(self, *, bit_packed_detection_event_data):
+        dets = np.unpackbits(bit_packed_detection_event_data, axis=1, bitorder="little")[:, :self.num_dets]
+        predictions = np.zeros((len(dets), self.num_obs), dtype=np.uint8)
+        for i, syndrome in enumerate(dets):
+            predictions[i] = (self.L @ self.bp.decode(syndrome)) % 2
+        # uint8, bit-packed little-endian, padding bits zero
+        return np.packbits(predictions, axis=1, bitorder="little")
+
+
+class Decoder(sinter.Decoder):
+    def compile_decoder_for_dem(self, *, dem):
+        return Compiled(dem)
+
+
+decoder = Decoder()
+'''
+
+
+def handle(a):
+    a = a.strip()
+    return a if a.startswith("@") else "@" + a
+
+
+def cmd_new(args, out):
+    import attribution
+    import check_authorship
+    from check_submission_scope import SUBMISSION_ID_RE
+
+    sid = args.id
+    if not SUBMISSION_ID_RE.fullmatch(sid):
+        return fail(out, f"{sid!r} is not a submission id: 1-128 lowercase letters, digits and hyphens")
+    if sid.startswith("baseline-"):
+        return fail(out, "ids starting with baseline- are reserved for the pinned baselines")
+    d = sub_dir(sid)
+    if d.exists() and not args.force:
+        return fail(out, f"submissions/{sid}/ already exists (entries are immutable; pick a new id, or --force "
+                         "to overwrite an unmerged draft)")
+    s = suite()
+    names = [n for n, _ in ranked_tasks(s)]
+    if args.task:
+        bad = [t for t in args.task if t not in names]
+        if bad:
+            return fail(out, f"not a ranked task: {bad}; the ranked tasks are {names}")
+        tasks = list(dict.fromkeys(args.task))
+    else:
+        tasks = [n for n, track in ranked_tasks(s) if args.track in ("all", track)]
+    tracks = sorted({t.split(".", 1)[0] for t in tasks})
+    track = tracks[0] if len(tracks) == 1 else "all"
+    claims = list(dict.fromkeys(args.claim or []))
+    if not set(claims) <= set(tasks):
+        return fail(out, "every --claim must be one of the entry's tasks")
+    version = s["version"].split("-", 1)[0]
+    module = STUB.format(sid=sid).encode()
+    doc = {
+        "schema_version": "0.1",
+        "challenge_id": s["challenge_id"],
+        "challenge_version": version,
+        "track_id": track,
+        "task_ids": [f"{t}@{version}" for t in tasks],
+        **({"claims": claims} if claims else {}),
+        "submission_id": sid,
+        "authors": [handle(a) for a in args.author],
+        "decoder": "decoder:decoder",
+        "training_regime": args.regime,
+        **({"description": args.method} if args.method else {}),
+        "artifact": {"kind": "python-module", "path": "decoder.py", "sha256": hashlib.sha256(module).hexdigest()},
+        "provenance": {
+            "source_repository": args.source_repository,
+            "source_revision": args.source_revision,
+            # The authorship check accepts a model only in its canonical spelling (verify/attribution.py).
+            **({"agent_model": attribution.canonical_model(args.agent_model)} if args.agent_model else {}),
+            **({"agent_harness": args.agent_harness} if args.agent_harness else {}),
+        },
+    }
+    why = check_authorship.attribution_violation(doc)
+    if why:
+        return fail(out, f"the authorship check would refuse this entry: {why}")
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "decoder.py").write_bytes(module)
+    (d / "submission.json").write_text(canonical(doc), encoding="utf-8")
+    code = out.run([sys.executable, "verify/check_submissions_format.py", "--files", f"submissions/{sid}"])
+    out.say(f"wrote submissions/{sid}/decoder.py and submission.json ({len(tasks)} task(s), {args.regime})",
+            "Edit decoder.py, then run `format` to refresh artifact.sha256, `preflight` and `check`.")
+    return finish(out, {"ok": code == 0, "id": sid, "path": f"submissions/{sid}", "files": ["decoder.py",
+                        "submission.json"], "submission": doc, "format_ok": code == 0})
+
+
+# ---------------------------------------------------------------- format
+
+
+def cmd_format(args, out):
+    """Refresh artifact.sha256 from the decoder module and rewrite the envelope in canonical form."""
+    doc = envelope(args.id)
+    module = sub_dir(args.id) / doc.get("artifact", {}).get("path", "decoder.py")
+    changed = []
+    if module.is_file():
+        sha = hashlib.sha256(module.read_bytes()).hexdigest()
+        if doc.get("artifact", {}).get("sha256") != sha:
+            doc.setdefault("artifact", {})["sha256"] = sha
+            changed.append("artifact.sha256")
+    path = sub_dir(args.id) / "submission.json"
+    text = path.read_text(encoding="utf-8")
+    if text != canonical(json.loads(text)):
+        changed.append("canonical form")
+    if text != canonical(doc):
+        path.write_text(canonical(doc), encoding="utf-8")
+    code = out.run([sys.executable, "verify/check_submissions_format.py", "--files", f"submissions/{args.id}"])
+    out.say(f"submissions/{args.id}/submission.json: " + (", ".join(changed) + " updated" if changed else "unchanged"))
+    return finish(out, {"ok": code == 0, "id": args.id, "updated": changed})
+
+
+# ---------------------------------------------------------------- check
+
+
+def parse_pr_checks(text):
+    """{check name: outcome} from run_pr_checks.py's closing summary."""
+    res, on = {}, False
+    for line in text.splitlines():
+        if line.strip() == "Repository checks:":
+            on = True
+        elif on and line.startswith("  ") and line.strip():
+            name, _, outcome = line.strip().partition("  ")
+            res[name.strip()] = outcome.strip()
+    return res
+
+
+def cmd_check(args, out):
+    import run_pr_checks
+
+    base = args.base or default_base()
+    if git("rev-parse", "--verify", "--quiet", base) is None:
+        return fail(out, f"{base} is not a known ref; run `git fetch` first or pass --base")
+    if args.id:
+        envelope(args.id)
+        dirty = git("status", "--porcelain", "--", f"submissions/{args.id}")
+        if dirty:
+            return fail(out, f"submissions/{args.id}/ has uncommitted changes; the checks read the committed "
+                             "diff against the base, as CI does, so commit them first", uncommitted=dirty.splitlines())
+    author = args.author
+    if not author and args.id:
+        authors = envelope(args.id).get("authors") or []
+        author = authors[0].lstrip("@") if authors else None
+    tmp = ROOT / "build" / "cli"
+    tmp.mkdir(parents=True, exist_ok=True)
+    body = pathlib.Path(args.body_file) if args.body_file else None
+    if body is None:
+        body = tmp / "pr-body.md"
+        body.write_text(draft_body(args.id)[0] if args.id else "A change checked locally.\n", encoding="utf-8")
+    if args.offline or not author:
+        # The checks that need neither the pull request's author nor its description, run as CI runs them.
+        plan = run_pr_checks.plan(argparse.Namespace(root=str(ROOT), base=base, author="offline",
+                                                     body_file=str(body)))
+        results = {}
+        for name, script, extra in plan:
+            if name in ("authorship", "prose"):
+                results[name] = "skipped (offline)" if args.offline else "skipped (no --author)"
+                continue
+            p = subprocess.run([sys.executable, str(ROOT / "verify" / script), *extra], cwd=ROOT,
+                               capture_output=True, text=True)
+            results[name] = "ok" if p.returncode == 0 else f"FAILED (exit {p.returncode})"
+            if p.returncode:
+                out.say((p.stdout + p.stderr).rstrip()[-3000:])
+        code = 1 if any(v.startswith("FAILED") for v in results.values()) else 0
+        out.say("", "Repository checks" + (" (offline)" if args.offline else "") + ":",
+                *(f"  {n:<20} {v}" for n, v in results.items()))
+    else:
+        cmd = [sys.executable, str(ROOT / "verify" / "run_pr_checks.py"), "--root", str(ROOT), "--base", base,
+               "--author", author, "--body-file", str(body)]
+        out.say("$ " + " ".join(cmd))
+        p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        out.say(p.stdout.rstrip(), p.stderr.rstrip())
+        code, results = p.returncode, parse_pr_checks(p.stdout)
+    return finish(out, {"ok": code == 0, "id": args.id, "base": base, "author": author, "body_file": str(body),
+                        "checks": results})
+
+
+# ---------------------------------------------------------------- preflight
+
+
+def preflight_dir(sid):
+    return ROOT / "build" / "preflight" / sid
+
+
+def cmd_preflight(args, out):
+    py = need_venv()
+    need_suite()
+    sid = args.id
+    envelope(sid)
+    s = suite()
+    work = preflight_dir(sid)
+    shutil.rmtree(work, ignore_errors=True)
+    cand, res = work / "candidate", work / "out"
+    # preflight.yml takes submissions/<id>/ from the pull request with git archive; here it is the working
+    # tree, so a change is preflighted before it is committed. Only the files a submission may hold are copied.
+    from check_submission_scope import is_submission_file
+    (cand / "submissions" / sid).mkdir(parents=True)
+    for f in sorted(sub_dir(sid).iterdir()):
+        if f.is_file() and not f.is_symlink() and is_submission_file(f.name):
+            shutil.copy2(f, cand / "submissions" / sid / f.name)
+    summary = {"ok": False, "id": sid, "label": "draft", "shots_per_basis": args.shots, "cap_seconds": args.cap_seconds,
+               "draft_seed": PREFLIGHT_SEED, "image": IMAGE}
+    if not args.no_build:
+        if out.run(["docker", "build", "-t", IMAGE, "-f", "container/Dockerfile", "."]) != 0:
+            return fail(out, "docker build of the worker image failed", **summary)
+    commit = git("rev-parse", "HEAD") or "0" * 40
+    plan_path = work / "plan.json"
+    if out.run([py, "evaluator/official.py", "prepare", "--candidate", cand, "--id", sid, "--commit", commit,
+                "--out", plan_path]) != 0:
+        return fail(out, "evaluator/official.py prepare refused the entry (see above)", **summary)
+    plan = json.loads(plan_path.read_text())
+    tasks = plan["tasks"]
+    if args.task:
+        bad = [t for t in args.task if t not in tasks]
+        if bad:
+            return fail(out, f"--task {bad} is not among the entry's tasks {tasks}", **summary)
+        tasks = [t for t in tasks if t in args.task]
+    summary.update(decoder=plan["decoder"], regime=plan["training_regime"], tasks={}, claims=plan["claims"])
+    sub = cand / "submissions" / sid
+    checks_code = out.run([py, "evaluator/evaluate.py", "checks", "--submission", sub, "--decoder", plan["decoder"],
+                           "--regime", plan["training_regime"], "--tracks", *plan["tracks"], "--out", res])
+    gates = {}
+    try:
+        rec = json.loads((res / "checks.json").read_text())
+        gates = {k: {"passed": v.get("passed"), **({"reason": v["reason"]} if v.get("reason") else {})}
+                 for k, v in rec["checks"].items()}
+    except (OSError, ValueError, KeyError):
+        pass
+    summary["checks"] = {"passed": checks_code == 0 and bool(gates) and all(g["passed"] for g in gates.values()),
+                         "gates": gates}
+    tgt = {t["task"]: t for t in targets_data()["tasks"]}
+    failed = not summary["checks"]["passed"]
+    for task in tasks:
+        code = out.run([py, "evaluator/evaluate.py", "task", "--submission", sub, "--submission-id", sid,
+                        "--decoder", plan["decoder"], "--regime", plan["training_regime"], "--task", task,
+                        "--stage", "A", "--shots", args.shots, "--cap-seconds", args.cap_seconds,
+                        "--draft-seed", PREFLIGHT_SEED, "--claimant-only", "--out", res])
+        summary["tasks"][task] = row = task_summary(res / f"{task}.A" / "result.json", task, s, args.shots, tgt.get(task),
+                                                    plan["training_regime"])
+        if code != 0 or (row.get("dnf") and not row.get("timed_out")):
+            failed = True
+    summary["ok"] = not failed
+    (work / "preflight.json").write_text(json.dumps(summary, indent=1) + "\n")
+    print_preflight(out, summary)
+    return finish(out, summary)
+
+
+def task_summary(path, task, s, shots, target, regime):
+    try:
+        c = json.loads(path.read_text())["decoders"]["claimant"]
+    except (OSError, ValueError, KeyError):
+        return {"dnf": True, "error": "no result.json"}
+    full = (s.get("shots_per_basis") or {}).get(task)
+    cap = (s.get("cap_seconds") or {}).get(task)
+    row = {"dnf": c["dnf"], "timed_out": c.get("timed_out", False), "error": c.get("error"),
+           "wall_seconds": c.get("wall_seconds"), "peak_memory_bytes": c.get("peak_memory_bytes")}
+    if c.get("pooled"):
+        row.update(failures=c["pooled"]["failures"], shots=c["pooled"]["shots"], lfr=c["pooled"]["lfr"],
+                   wilson95=c["pooled"]["wilson95"])
+    if row["wall_seconds"] and full and cap:
+        # The evaluator's own prediction (evaluate.py calibrate_cap): the fixed cost and the compile time
+        # once, the decode time per shot times the budget. Without the harness's timings, all of the
+        # wall-clock scales with the shots, which overstates a decoder with a slow compile step.
+        meta = c.get("self_reported") or {}
+        try:
+            comp = sum(float(v) for k, v in meta.items() if k.endswith("_compile_seconds"))
+            dec = sum(float(v) for k, v in meta.items() if k.endswith("_decode_seconds"))
+        except (TypeError, ValueError):
+            comp = dec = 0.0
+        if dec > 0:
+            proj = max(0.0, row["wall_seconds"] - comp - dec) + comp + dec / shots * full
+        else:
+            proj = row["wall_seconds"] * full / shots
+        row.update(full_shots_per_basis=full, draft_cap_seconds=cap, projected_seconds=round(proj, 1),
+                   within_draft_cap=proj <= cap)
+    if target:
+        lead = target["leaders"].get(regime) or {}
+        row["reigning_record"] = {"name": lead.get("name"), "lfr": lead.get("lfr")}
+    return row
+
+
+def print_preflight(out, sm):
+    out.say("", f"Preflight of submissions/{sm['id']} (draft, {sm['shots_per_basis']} shots per basis, seed "
+                f"{sm['draft_seed']}; not an official result)")
+    gates = sm.get("checks", {}).get("gates", {})
+    out.say("Validity gates: " + ("passed" if sm.get("checks", {}).get("passed") else "FAILED"))
+    for name, g in gates.items():
+        out.say(f"  {name:<14} {'ok' if g['passed'] else 'FAILED'}" + (f"  ({g['reason']})" if g.get("reason") else ""))
+    for task, r in sm.get("tasks", {}).items():
+        if r.get("dnf"):
+            what = "no result within the preflight cap (warning only)" if r.get("timed_out") else f"DNF: {r.get('error')}"
+            out.say(f"  {task:<24} {what}")
+            continue
+        lo, hi = r.get("wilson95", (None, None))
+        line = f"  {task:<24} LFR {r['lfr']:.4f} [{lo:.4f}, {hi:.4f}] ({r['failures']}/{r['shots']})"
+        rec = r.get("reigning_record") or {}
+        if rec.get("lfr") is not None:
+            line += f"  record {rec['lfr']:.4f}"
+        if "projected_seconds" in r:
+            line += (f"  time {r['wall_seconds']:.1f} s -> ~{r['projected_seconds']:,.0f} s at "
+                     f"{r['full_shots_per_basis']} shots/basis vs draft cap {r['draft_cap_seconds']:,} s"
+                     + ("" if r["within_draft_cap"] else "  OVER"))
+        out.say(line)
+    out.say("preflight " + ("passed" if sm["ok"] else "FAILED"))
+
+
+# ---------------------------------------------------------------- targets
+
+
+def mde(failures, r):
+    """Smallest true relative LFR reduction that becomes a significant record with probability POWER.
+
+    Normal approximation of the paired test: with F expected leader failures and r·F discordant shots,
+    the estimated reduction on one seed is about N(delta, r/F). A record needs, on seed A, the McNemar
+    z-score above z(ALPHA_A) and the estimate at least EFFECT_BAR; on seed B, the z-score above
+    z(ALPHA_B); and the mean of the two estimates at least EFFECT_BAR (RULES.md, three conditions).
+    At F = 5,300·r this gives about 6.3%, the figure RULES.md quotes. None when F is zero or no
+    reduction up to 100% reaches the power."""
+    if not failures or failures <= 0:
+        return None
+    N = NormalDist()
+    sd = (r / failures) ** 0.5
+    za, zb = N.inv_cdf(1 - ALPHA_A), N.inv_cdf(1 - ALPHA_B)
+
+    def power(delta):
+        lo = max(za * sd, EFFECT_BAR)
+        hi = delta + 9 * sd
+        if hi <= lo:
+            return 0.0
+        n = 400  # Simpson's rule over seed A's estimate
+        h = (hi - lo) / n
+        total = 0.0
+        for i in range(n + 1):
+            x = lo + i * h
+            w = 1 if i in (0, n) else (4 if i % 2 else 2)
+            p_b = 1 - N.cdf((max(zb * sd, 2 * EFFECT_BAR - x) - delta) / sd)
+            total += w * N.pdf((x - delta) / sd) / sd * p_b
+        return total * h / 3
+
+    if power(1.0) < POWER:
+        return None
+    a, b = 0.0, 1.0
+    for _ in range(50):
+        m = (a + b) / 2
+        a, b = (a, m) if power(m) >= POWER else (m, b)
+    return b
+
+
+def targets_data():
+    import site_data
+
+    board = site_data.load_board(ROOT)
+    rows = []
+    for name, entry in board["tasks"].items():
+        shots, cap = site_data.task_budget(board, name)
+        base = site_data.draft_baseline(board, name)
+        leaders = {}
+        for regime in site_data.REGIMES:
+            lead, initial = site_data.leader(board, name, regime)
+            lfr = source = None
+            if lead:
+                e = board["entries"].get(lead.get("id"))
+                res = site_data.task_result(e, name) if e else None
+                if res and (res.get("claimant") or {}).get("pooled"):
+                    lfr, source = res["claimant"]["pooled"]["lfr"], f"board/results/{lead['id']}.json"
+                elif initial and base:
+                    lfr, source = base[1], "freeze/main_run.json"  # the freeze run's draft figure
+            failures = 2 * shots * lfr if shots and lfr else None
+            leaders[regime] = {
+                "id": (lead or {}).get("id"), "name": site_data.leader_name(lead), "initial": initial,
+                "lfr": lfr, "lfr_source": source, "expected_failures": round(failures, 1) if failures else None,
+                "mde": {f"r={r:g}": (round(m, 4) if (m := mde(failures, r)) is not None else None)
+                        for r in DISCORDANCE},
+            }
+        rows.append({"task": name, "track": entry["track"], "code": entry["code"], "p": entry["p"],
+                     "role": entry["role"], "shots_per_basis": shots, "cap_seconds": cap, "leaders": leaders})
+    return {"status": board["status"], "main_run": (board.get("main_run") or {}).get("run"), "tasks": rows}
+
+
+def cmd_targets(args, out):
+    data = targets_data()
+    out.say(f"Reigning records ({data['status']}; LFR pooled over both bases; MDE: the smallest relative "
+            f"reduction that is a significant record with {POWER:.0%} probability at this budget)")
+    for t in data["tasks"]:
+        out.say(f"{t['task']}  ({t['role']}, p={t['p']}, {t['shots_per_basis']} shots/basis, "
+                f"draft cap {t['cap_seconds']:,} s)")
+        for regime, lead in t["leaders"].items():
+            lfr = "-" if lead["lfr"] is None else f"{lead['lfr']:.4f}"
+            m = "  ".join(f"MDE({k}) " + ("-" if v is None else f"{v:.1%}") for k, v in lead["mde"].items())
+            out.say(f"  {regime:<18} {lead['name'] or '-'}  LFR {lfr}  {m}")
+    return finish(out, {"ok": True, **data})
+
+
+# ---------------------------------------------------------------- pr
+
+TEMPLATE = ROOT / ".github" / "pull_request_template.md"
+
+
+def template_fields():
+    """The template's paragraphs, its comment removed: [(label or None, text)], label for a `**Label:**` field."""
+    text = re.sub(r"<!--.*?-->\s*", "", TEMPLATE.read_text(encoding="utf-8"), flags=re.S)
+    paras = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    return [((m.group(1) if (m := re.match(r"\*\*(.+?):\*\*", p)) else None), p) for p in paras]
+
+
+def draft_body(sid, method=None):
+    """The pull-request body: the template's fields filled from submission.json and the preflight results."""
+    doc = envelope(sid)
+    tasks = [t.split("@", 1)[0] for t in doc.get("task_ids", [])]
+    claims = doc.get("claims") or []
+    prov = doc.get("provenance") or {}
+    method = method or doc.get("description")
+    notes = []
+    regime = doc.get("training_regime")
+    why = ("it works from the detector error model alone" if regime == "general"
+           else "it was tuned or trained on these tasks")
+    ai = (", ".join(x for x in (prov.get("agent_model"), prov.get("agent_harness")) if x)
+          + ", also recorded in provenance.agent_model and provenance.agent_harness"
+          if prov.get("agent_model") or prov.get("agent_harness") else "none")
+    claim = (f"; claims a significant record on {', '.join(f'`{c}`' for c in claims)}" if claims
+             else "; no significant-record claim")
+    local = f"`python3 verify/check_submissions_format.py --files submissions/{sid}` passed"
+    extra = []
+    pf = preflight_dir(sid) / "preflight.json"
+    sm = json.loads(pf.read_text()) if pf.is_file() else None
+    if sm and sm.get("id") == sid:
+        chk = sm.get("checks", {})
+        local += (f", and `python evaluator/evaluate.py checks --submission submissions/{sid} --decoder "
+                  f"{sm.get('decoder')} --regime {sm.get('regime')}` " + ("passed" if chk.get("passed") else "failed")
+                  + " (" + ", ".join(f"{k} {'ok' if g['passed'] else 'failed'}" for k, g in chk.get("gates", {}).items())
+                  + ")")
+        extra = [f"Local draft run in the worker image, {sm['shots_per_basis']} shots per basis, seed "
+                 f"{sm['draft_seed']} (not an official result):",
+                 "| task | LFR | 95% interval | time (s) | projected at the budget (s) | draft cap (s) |\n"
+                 "|---|---|---|---|---|---|\n" + "\n".join(
+                     f"| `{t}` | DNF | | | | |" if r.get("dnf") else
+                     f"| `{t}` | {r['lfr']:.4f} | [{r['wilson95'][0]:.4f}, {r['wilson95'][1]:.4f}] | "
+                     f"{r.get('wall_seconds') or 0:.1f} | {r.get('projected_seconds', '-')} | "
+                     f"{r.get('draft_cap_seconds', '-')} |" for t, r in sm.get("tasks", {}).items())]
+    else:
+        notes.append(f"no preflight results; run `preflight {sid}` to add them")
+    values = {
+        "Decoder": f"`{doc.get('decoder')}`, a `sinter.Decoder` in pure Python",
+        "Training regime": f"`{regime}`: {why}",
+        "Tasks": ", ".join(f"`{t}`" for t in tasks) + claim,
+        "Method": method,
+        "Local check": local + ".",
+        "AI assistance": ai,
+    }
+    out = []
+    for label, text in template_fields():
+        if label is None:
+            out.append(text)
+            continue
+        if values.get(label):
+            out.append(f"**{label}:** {values[label]}")
+        else:
+            out.append(text)
+            notes.append(f"fill in the {label!r} field" + (": pass --method or add a description to "
+                                                           "submission.json" if label == "Method" else ""))
+        if label == "Local check":
+            out += extra
+    return "\n\n".join(out) + "\n", notes, bool(sm)
+
+
+def cmd_pr(args, out):
+    body, notes, has_preflight = draft_body(args.id, args.method)
+    dest = pathlib.Path(args.out) if args.out else ROOT / "build" / "cli" / f"pr-body-{args.id}.md"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(body, encoding="utf-8")
+    if not out.json:
+        out.say(body)
+    for n in notes:
+        out.say(f"note: {n}")
+    out.say(f"wrote {dest}; open the pull request with `gh pr create --body-file {dest}`")
+    return finish(out, {"ok": True, "id": args.id, "body_file": str(dest), "body": body,
+                        "has_preflight": has_preflight, "notes": notes})
+
+
+# ---------------------------------------------------------------- hooks
+
+
+def cmd_hooks(args, out):
+    code = out.run(["git", "config", "core.hooksPath", ".githooks"])
+    out.say("git now runs .githooks/pre-push: the offline pull-request checks before every push "
+            "(skip once with `git push --no-verify`)")
+    return finish(out, {"ok": code == 0, "hooks_path": ".githooks"})
+
+
+# ---------------------------------------------------------------- main
+
+
+def parser():
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
+                        help="print one JSON document on stdout; tool output goes to stderr")
+    # The top level has its own --json: an action shared through `parents` would share its default too.
+    ap = argparse.ArgumentParser(prog="decoder", description=__doc__.splitlines()[0])
+    ap.add_argument("--json", action="store_true", help="the same as --json after the command")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("setup", parents=[common], help="create .venv, fetch the board and build the suite")
+    p.add_argument("--board", help="an existing clone of qldpc-challenge (default: build/qldpc-challenge)")
+    p.set_defaults(fn=cmd_setup)
+
+    p = sub.add_parser("new", parents=[common], help="scaffold submissions/<id>/ with a decoder stub")
+    p.add_argument("id")
+    p.add_argument("--author", action="append", required=True,
+                   help="GitHub handle; repeat for co-authors. Include whoever opens the pull request")
+    sel = p.add_mutually_exclusive_group()
+    sel.add_argument("--track", choices=("qldpc-memory", "surface-memory", "all"), default="qldpc-memory",
+                     help="enter every ranked task of this track (default: qldpc-memory)")
+    sel.add_argument("--task", action="append", help="a ranked task, <track>.<code>; repeat for more")
+    p.add_argument("--claim", action="append", help="claim a significant record on this task (uses an attempt)")
+    p.add_argument("--regime", choices=("general", "instance_specific"), default="general")
+    p.add_argument("--method", help="what the decoder does, in a sentence (submission.json description)")
+    p.add_argument("--source-repository", default="unpublished")
+    p.add_argument("--source-revision", default="unpublished")
+    p.add_argument("--agent-model", help="the AI model that helped, if any")
+    p.add_argument("--agent-harness", help="the AI tool that helped, if any")
+    p.add_argument("--force", action="store_true", help="overwrite an existing, unmerged submissions/<id>/")
+    p.set_defaults(fn=cmd_new)
+
+    p = sub.add_parser("format", parents=[common], help="refresh artifact.sha256 and rewrite submission.json canonically")
+    p.add_argument("id")
+    p.set_defaults(fn=cmd_format)
+
+    p = sub.add_parser("check", parents=[common], help="run verify/run_pr_checks.py on the branch, as CI does")
+    p.add_argument("id", nargs="?", help="the submission the branch adds (sets the default author and body)")
+    p.add_argument("--author", help="GitHub login that opens the pull request (default: the first author)")
+    p.add_argument("--base", help="base ref (default: <remote>/main of this repository, else origin/main)")
+    p.add_argument("--body-file", help="the pull-request description (default: drafted as `pr` does)")
+    p.add_argument("--offline", action="store_true", help="skip the authorship and prose checks")
+    p.set_defaults(fn=cmd_check)
+
+    p = sub.add_parser("preflight", parents=[common], help="run the evaluator's checks and a short draft run in the "
+                                                          "worker image, as preflight.yml does")
+    p.add_argument("id")
+    p.add_argument("--task", action="append", help="only this task (repeatable; default: every declared task)")
+    p.add_argument("--shots", type=int, default=PREFLIGHT_SHOTS, help=f"shots per basis (default {PREFLIGHT_SHOTS})")
+    p.add_argument("--cap-seconds", type=int, default=PREFLIGHT_CAP_S,
+                   help=f"cap per task run (default {PREFLIGHT_CAP_S}, as in preflight.yml)")
+    p.add_argument("--no-build", action="store_true", help="reuse the worker image already built")
+    p.set_defaults(fn=cmd_preflight)
+
+    p = sub.add_parser("targets", parents=[common], help="each task's reigning record, LFR, cap and MDE")
+    p.set_defaults(fn=cmd_targets)
+
+    p = sub.add_parser("pr", parents=[common], help="draft the pull-request body from the template and preflight")
+    p.add_argument("id")
+    p.add_argument("--method", help="what the decoder does (default: submission.json description)")
+    p.add_argument("--out", help="where to write the body (default: build/cli/pr-body-<id>.md)")
+    p.set_defaults(fn=cmd_pr)
+
+    p = sub.add_parser("hooks", parents=[common], help="make git run .githooks/pre-push")
+    p.set_defaults(fn=cmd_hooks)
+    return ap
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    out = Out(args.json)
+    try:
+        return args.fn(args, out)
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            return fail(out, e.code)
+        raise
+
+
+if __name__ == "__main__":
+    sys.exit(main())

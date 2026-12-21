@@ -21,7 +21,7 @@ git clone --filter=blob:none --no-checkout https://github.com/unitaryfoundation/
 .venv/bin/python -m pytest -q tests
 ```
 
-Then run the pull-request checks on your branch, with the description in a file:
+`make setup` and `make test` do the same. Then run the pull-request checks on your branch, with the description in a file (or `uv run cli/decoder.py check --body-file <pr-body.md> --author <your-login>`):
 
 ```sh
 python3 verify/run_pr_checks.py --root . --base origin/main --author <your-login> --body-file <pr-body.md>
@@ -29,7 +29,7 @@ python3 verify/run_pr_checks.py --root . --base origin/main --author <your-login
 
 ## Re-pinning the validator manifest
 
-`verify/validator_manifest.json` pins the SHA-256 of every file that can change a verdict: the evaluator, the runner, the worker image's definition, the suite pins and builder, the baselines, `board/leaders.json`, the checks, the schemas, the site build under `site/`, `refs.bib`, the hooks under `.githooks/` and everything under `.github/`. `verify/check_validator_integrity.py` lists them. The `checks` job fails if any of them drifts from its pin.
+`verify/validator_manifest.json` pins the SHA-256 of every file that can change a verdict: the evaluator, the runner, the worker image's definition, the suite pins and builder, the baselines, `board/leaders.json`, the checks, the schemas, the site build under `site/`, `refs.bib`, the hooks under `.githooks/`, the contributor CLI `cli/decoder.py` and the `Makefile` (the hook runs the CLI, and both run on the machine of whoever checks out a branch) and everything under `.github/`. `verify/check_validator_integrity.py` lists them. The `checks` job fails if any of them drifts from its pin.
 
 A pull request that changes a pinned file re-pins the manifest in the same pull request:
 

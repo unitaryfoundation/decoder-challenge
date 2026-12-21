@@ -1,0 +1,11 @@
+#!/bin/sh
+# The fast pull-request checks before every push, offline: the submission scope, the size budget, the
+# added blobs, the submission format, the validator integrity and the result bindings, run from this
+# checkout against <remote>/main as verify/run_pr_checks.py runs them. The authorship and prose checks
+# need the pull request's author and description: run `uv run cli/decoder.py check <id>` for those.
+# Install with `uv run cli/decoder.py hooks` (or `make hooks`); skip once with `git push --no-verify`.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+if command -v uv >/dev/null 2>&1; then
+    exec uv run --quiet cli/decoder.py check --offline
+fi
+exec python3 cli/decoder.py check --offline

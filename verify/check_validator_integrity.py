@@ -50,6 +50,10 @@ TRUSTED = (
     "board/leaders.json",
     # The bibliography the site build reads for the references page.
     "refs.bib",
+    # The contributor CLI and the Makefile: .githooks/pre-push runs the CLI, and both run on the
+    # machine of whoever checks out a branch, so they are pinned like the hooks.
+    "cli/decoder.py",
+    "Makefile",
 )
 
 # Everything under .github/ (workflows in either extension, local actions,

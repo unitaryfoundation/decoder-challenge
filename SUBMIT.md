@@ -39,6 +39,33 @@ A decoder must give the same predictions for the same shots, whatever their orde
 
 ## 2. Test it locally
 
+The contributor CLI, [`cli/decoder.py`](cli/decoder.py), runs locally what the pull-request workflows run. It needs [uv](https://docs.astral.sh/uv/), git and, for `preflight`, Docker. Every command takes `--json`, which prints one JSON document on stdout for an agent to read.
+
+```sh
+uv run cli/decoder.py setup                          # .venv, the board at the pinned commit, the suite
+uv run cli/decoder.py targets                        # each task's reigning record, its LFR, cap and MDE
+uv run cli/decoder.py new my-decoder --author @your-github-handle \
+  --method "what the decoder does, in a sentence"    # scaffold submissions/my-decoder/
+# ... write the decoder in submissions/my-decoder/decoder.py ...
+uv run cli/decoder.py format my-decoder              # refresh artifact.sha256, canonical submission.json
+uv run cli/decoder.py preflight my-decoder           # the validity checks and a draft run in the worker image
+uv run cli/decoder.py pr my-decoder                  # draft the pull-request description
+git add submissions/my-decoder && git commit -m "Add my-decoder"
+uv run cli/decoder.py check my-decoder               # the pull-request checks, as CI runs them
+```
+
+- **`setup`** creates `.venv` from the hash-locked requirements, clones qldpc-challenge into `build/qldpc-challenge` (or uses `--board PATH`) at the commit pinned in `suite/suite.json`, and builds the suite, which fails on any difference from `suite/tasks/MANIFEST.json`.
+- **`new <id>`** writes `decoder.py`, a working serial BP+LSD-0 `sinter.Decoder` to replace with your method, and a `submission.json` in canonical form that passes `verify/check_submissions_format.py`. It enters every `qldpc-memory` task by default; `--track`, `--task`, `--claim`, `--regime`, `--agent-model` and `--agent-harness` set the other fields.
+- **`preflight <id>`** builds the worker image, then runs `evaluator/official.py prepare`, `evaluator/evaluate.py checks` and `evaluator/evaluate.py task` on every declared task, as `.github/workflows/preflight.yml` does: 50 shots per basis, seed 20261219, a 900 s cap. `--task` and `--shots` narrow or widen it. It prints the validity gates, each task's pooled LFR with its 95% interval next to the reigning record, and the time scaled to the task's full shot budget against its draft cap. The figures are draft and never reach the board.
+- **`targets`** reads the reigning records from `board/leaders.json`, their LFR from `board/results/` or `freeze/main_run.json`, and the budgets from `suite/suite.json`. The MDE is the smallest relative reduction that becomes a significant record with 80% probability at that budget, for a discordance ratio r of 0.3 and of 1 ([RULES.md](RULES.md), "Shot budgets").
+- **`pr <id>`** fills `.github/pull_request_template.md` from `submission.json` and the last preflight, and writes it to `build/cli/pr-body-<id>.md` for `gh pr create --body-file`.
+- **`check [<id>]`** runs `verify/run_pr_checks.py` on your committed branch against `origin/main`, with the drafted description and the first author as the pull request's author unless you pass `--body-file` and `--author`. `--offline` skips the authorship and prose checks.
+- **`hooks`** makes git run `.githooks/pre-push`, which runs `check --offline` before every push.
+
+The `Makefile` wraps the same commands: `make setup`, `make preflight ID=<id>`, `make check ID=<id>`, `make targets`, `make test`, `make site`.
+
+What the CLI runs, by hand:
+
 ```sh
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python --require-hashes -r container/requirements.txt -r suite/requirements-build.txt
