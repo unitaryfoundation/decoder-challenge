@@ -39,6 +39,10 @@ python verify/check_validator_integrity.py --update
 
 The manifest diff shows exactly which trusted files changed, and the maintainer who merges reads that diff to accept them. A new file under a pinned directory must be pinned before it can run. Run `--update` after every edit, and commit the manifest if it changed.
 
+The test requirements (`tests/requirements.in` and `tests/requirements.txt`), which `tests.yml` installs on the host runner, and every file under `freeze/`, which `measure.yml` runs there, are pinned too, and so is every file under `suite/` except the circuits, models and emlint reports `suite/build.py` writes into `suite/tasks/` (`suite/tasks/MANIFEST.json` stays pinned). Both are pinned recursively because a package planted beside `suite/build.py` or a freeze script, such as a `json/` directory, would be imported in place of the standard library's module. Neither `tests/conftest.py`, which the tests job runs from the pull request by design, nor the board's attempt ledger, which every results pull request updates, is pinned.
+
+The check reads every file under a pinned directory, hidden ones included, so a stray `.DS_Store` or editor swap file there (under `runner/` or `evaluator/`, say) fails it locally: delete the file rather than re-pinning it. Compiled bytecode is skipped unless Git tracks it; a tracked `.pyc` file or `__pycache__` directory always fails. The check reads Git's index for this, so in a Git checkout where `git ls-files` cannot run it fails rather than report no bytecode.
+
 ## The suite
 
 The tasks are defined in `suite/suite.json` and built by `suite/build.py` from the pinned commit of qldpc-challenge. Only `suite/tasks/MANIFEST.json` is committed; the circuits and models are rebuilt and must match it byte for byte. `suite/build.py --update` rewrites the manifest after a deliberate change.
@@ -72,7 +76,7 @@ The prose check reads the description and every line a pull request adds. It ref
 - a repository path that does not exist in the pull request's tree;
 - an absolute local path, or a never-committed directory, such as build output or the virtual environment, cited as evidence;
 - the name of a Unitary Foundation repository that is not public;
-- leftover scaffolding: HTML comments, unticked checklist boxes and to-do markers.
+- leftover scaffolding: HTML comments, unticked checklist boxes and to-do markers, and in the description any of the template's `<...>` placeholders left unfilled. Outside code, any `<...>` that is not an HTML tag, a link or an e-mail address counts as one; in code, a span made of placeholders alone, such as `<module>:<attribute>`, does, and so does any placeholder in the Local check paragraph. A path or flag with a placeholder in code, such as `submissions/<id>/`, is ordinary prose.
 
 Run it locally with `python3 verify/check_prose.py --root . --base origin/main --body-file <pr-body.md> --pr-author <your-login>`.
 
