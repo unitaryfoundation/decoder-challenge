@@ -31,7 +31,7 @@
     "schemas/submission.schema.json": "f1bc7da995a7b7f706e2f9ecb967a0bdbfddd117b31c53fee182b17eb9083079",
     "verify/attribution.py": "732156114524da668a2e5db9fcc8c69e70c261cf3282af93d1cd230423b59f43",
     "verify/check_added_blobs.py": "3f3eedea58f5a6a3527138387e112f80584c9e79a26023daaaac85dfda740435",
-    "verify/check_authorship.py": "4c80fabd387a00727b58127a82d5172347d2be02a0df38289c0793c6d6442912",
+    "verify/check_authorship.py": "2d12d8c04ba416c1b4025eddc7b406fdbfa2504304cc69205ea98f52f7336195",
     "verify/check_pr_duplicates.py": "0faba9dbd10c61a363dfe280e80a02cc81167380a48bce3c346b1f6c1da0aeca",
     "verify/check_prose.py": "ca69c4dae5d447625fdc13f2e84348f6bc5ef9d7ef4b99aa01bb0e1472098129",
     "verify/check_result_bindings.py": "35956a62ab10a395a0958abea17534f6c4e9cbd584b371d5d0b61a07092097f7",
@@ -60,11 +60,12 @@
     "hostile/hostile.py": "b268c7a31c41d48d4c3f7476548cc451e97017f1bfaea4352c0bbb9837d9dce2",
     "hostile/jit.py": "67247b829c235bc4ba10593a6de15cc5e81b65d06032ec8ca7c05ccff4bb31d3",
     "site/build.py": "27d59df84f4c43a7c417c2a6c186cf42f69304543761f4b34239af5d56342191",
-    "site/site_assets.py": "e1a704a97d5d63e005da40335d356c00cd77159bffe7877e496304bcc6a649ac",
-    "site/site_data.py": "a2c81dc64b21e301c975b37e6b635fab8372bee3ef27c7e1cc24483b7693cea0",
+    "site/site_assets.py": "7a7c44de6e23ae59692c3dfaadb2fce747a75df92e9bb16aa92892eb66beee16",
+    "site/site_charts.py": "22ca24607b39aac55e4bea878d6f36fa4a2c31e61031252ef73615f0900bcdeb",
+    "site/site_data.py": "1f853e5a248d639c07bd465715b3892ca0b3005a2640290c4b882ad53ef0d6ec",
     "site/site_exports.py": "ba98e08d70ec68e6ae64621ecfb144b438026967d6a5b93caeddc9ed36303509",
-    "site/site_pages.py": "3679e05e6f7adc359d0b96842a65667951deb3fd0c0e85a2d7738599dce55fe2",
+    "site/site_pages.py": "d0709d976c1774bb84e1768461d4730e25c848b50d18971d4e88646110f7da53",
     "site/site_refs.py": "704750424a4602fa3873a911b70d5d1093d061cd6f39043391c8fac76146d8d2",
-    "site/site_render.py": "4382cf8a67d91d4c6242f5d2f7883d63ff763a63183fc6f090b255501fda7250"
+    "site/site_render.py": "f3d3ebc5fa37304affbaec2271a6e62f6ff12d1ca80ed65e8f03bf42cdde2e71"
   }
 }

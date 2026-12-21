@@ -2,7 +2,7 @@
 #   path: tests/test_check_submission_scope.py
 #   commit: f80f39f50670e658179f6884896e9714d8677693
 #   adapted: decoder submissions (submission.json, .py modules, optional weights) and decoder-challenge's trusted paths;
-#     upstream's notes/<id>.md cases not ported (a submission here carries no note)
+#     upstream's notes/<id>.md cases replaced: a submission here carries no note, which arrives in its own pull request
 """The submission scope check: one new flat submissions/<id>/ per PR, and never trusted code with it."""
 
 import subprocess
@@ -203,3 +203,12 @@ def test_classify_mode_always_exits_0(tmp_path, capsys):
 def test_paths_git_would_quote_are_seen_and_refused(tmp_path, capsys, rel):
     assert _check(tmp_path, {rel: MODULE}) == 1
     assert "no submission changed" not in capsys.readouterr().out
+
+
+def test_a_note_arrives_in_its_own_pull_request(tmp_path):
+    (tmp_path / "mixed").mkdir()
+    (tmp_path / "alone").mkdir()
+    # A submission pull request carries nothing outside submissions/<id>/, so a note with it is refused;
+    # a pull request that adds only the note passes scope, and the authorship check binds it to the entry's authors.
+    assert _check(tmp_path / "mixed", {**_entry("x-1"), "notes/x-1.md": "# How\n"}) == 1
+    assert _check(tmp_path / "alone", {"notes/baseline-a.md": "# How\n"}) == 0
