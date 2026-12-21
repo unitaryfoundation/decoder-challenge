@@ -60,12 +60,16 @@ def plan(phase):
                          for b in ("X", "Z") for c in shards(p["chunks"][n], per)]
         return jobs
     if phase == "tune":
-        # Relay-BP's grid on fresh shots: one job per task, basis and stop_nconv group.
+        # Relay-BP's grid on fresh shots: one job per task, basis and group of settings, or per chunk range
+        # of those when tune.chunks_per_job is set. Only the tasks tune.chunks lists are tuned. The grid is
+        # the names under tune.grid (sweep.tune_settings checks them), or else baselines.RELAY_GRID's.
         p = PARAMS["tune"]
+        grid = sorted(p["grid"]) if "grid" in p else relay_grid_names()
         return [{"task": n, "basis": b, "group": g,
-                 "names": ",".join(sorted(x for x in relay_grid_names() if x.startswith(prefix))),
-                 "chunks": f"0:{p['chunks'][n]}", "chunk": p["chunk"]}
-                for n in names for b in ("X", "Z") for g, prefix in p["groups"].items()]
+                 "names": ",".join(sorted(x for x in grid if x.startswith(prefix))),
+                 "chunks": c, "chunk": p["chunk"]}
+                for n in names if n in p["chunks"] for b in ("X", "Z") for g, prefix in p["groups"].items()
+                for c in shards(p["chunks"][n], p.get("chunks_per_job") or p["chunks"][n])]
     if phase == "confirm":
         # The screen's survivors and the tuned Relay-BP, on the held-out main-run chunks.
         p = PARAMS["confirm"]

@@ -25,20 +25,56 @@ needs_suite = pytest.mark.skipif(not BUILT, reason="the suite is not built")
 
 
 def test_every_planned_variant_and_timed_decoder_is_a_baseline():
-    for phase in ("sweep", "timing", "tune"):
+    for phase in ("sweep", "timing"):
         for job in plan.plan(phase):
-            names = job.get("variant") or job.get("decoders") or job.get("names").replace(",", " ")
+            names = job.get("variant") or job.get("decoders")
             for name in names.split():
                 assert isinstance(getattr(B, name), B.sinter.Decoder), name
+    settings = sweep.tune_settings()
+    for job in plan.plan("tune"):
+        for name in job["names"].split(","):
+            assert isinstance(sweep.tune_decoder(name), B.sinter.Decoder), name
+            if name in B.RELAY_GRID:  # a setting tune-1 ran keeps its meaning
+                assert settings[name] == B.RELAY_GRID[name], name
 
 
-def test_the_planner_knows_the_tuning_grid_without_importing_it():
+def test_the_planner_knows_the_tuning_grid_without_importing_it(monkeypatch):
     assert plan.relay_grid_names() == sorted(B.RELAY_GRID)
-    jobs = plan.plan("tune")
-    for task in {j["task"] for j in jobs}:
-        for basis in ("X", "Z"):
-            names = [n for j in jobs if (j["task"], j["basis"]) == (task, basis) for n in j["names"].split(",")]
-            assert sorted(names) == sorted(B.RELAY_GRID)
+    for grid in (plan.PARAMS["tune"].get("grid"), None):
+        params = json.loads(json.dumps(plan.PARAMS))
+        if grid is None:
+            params["tune"].pop("grid", None)
+        monkeypatch.setattr(plan, "PARAMS", params)
+        monkeypatch.setattr(sweep, "PARAMS", params)
+        jobs = plan.plan("tune")
+        for task, n in params["tune"]["chunks"].items():
+            for basis in ("X", "Z"):
+                mine = [j for j in jobs if (j["task"], j["basis"]) == (task, basis)]
+                # every chunk of each group runs once, and each group runs its settings on all of them
+                for g in params["tune"]["groups"]:
+                    spans = [j["chunks"] for j in mine if j["group"] == g]
+                    covered = sorted(int(c.split(":")[0]) + k for c in spans for k in range(int(c.split(":")[1])))
+                    assert covered == list(range(n))
+                names = {x for j in mine for x in j["names"].split(",")}
+                assert sorted(names) == sorted(sweep.tune_settings())
+
+
+def test_the_tuning_grid_is_named_by_what_it_runs_on_its_own_seeds(monkeypatch):
+    params = json.loads(json.dumps(sweep.PARAMS))
+    params["tune"]["grid"] = {"relay_n20_g010_bb_l600": {"stop_nconv": 20, "gamma0": 0.1, "interval": "bb",
+                                                         "num_sets": 600}}
+    monkeypatch.setattr(sweep, "PARAMS", params)
+    kw = sweep.tune_settings()["relay_n20_g010_bb_l600"]
+    assert kw == dict(B.RELAY, stop_nconv=20, gamma0=0.1, num_sets=600, gamma_dist_interval=B.RELAY_INTERVALS["bb"])
+    params["tune"]["grid"] = {"relay_n20_g010_bb": {"stop_nconv": 20, "gamma0": 0.1, "interval": "bb",
+                                                    "set_max_iter": 120}}
+    with pytest.raises(SystemExit, match="named relay_n20_g010_bb_i120"):
+        sweep.tune_settings()
+    # Every seed range of the freeze is apart from every other, task by task.
+    starts = sorted(sweep.common.seed_for(r, t, 0) for r in sweep.common.SEED_RANGES
+                    for t in json.loads((ROOT / "suite" / "tasks" / "MANIFEST.json").read_text())["tasks"])
+    assert all(b - a >= 10_000_000 for a, b in zip(starts, starts[1:]))
+    assert sweep.PARAMS["tune"].get("seed_range", "tune") in sweep.common.SEED_RANGES
 
 
 def test_the_screen_plan_fits_one_matrix_and_covers_both_bases():
@@ -211,6 +247,8 @@ def pinned(mini, monkeypatch):
     params["confirm"]["variants"] = {TASK: ["relay_surface_nconv1"]}
     params["tune"]["chunks"] = {TASK: 2}
     params["tune"]["groups"] = {"n1": "relay_n1_", "n5": "relay_n5_"}
+    params["tune"].pop("grid", None)  # baselines.RELAY_GRID, as tune-1 ran it
+    params["tune"].pop("seed_range", None)
     monkeypatch.setattr(sweep, "PARAMS", params)
     monkeypatch.setattr(sweep.common, "ranked_task_names", lambda: [TASK])
     return mini
@@ -356,3 +394,23 @@ def test_a_chunk_sampled_differently_across_groups_is_left_out(pinned, tmp_path)
     shard.write_text(json.dumps(r))
     s = derive_tune(out)
     assert s["chunks_with_different_shots_across_groups"] == [f"{TASK}-x-p0.002:0"] and s["shots"] == 120
+
+
+@needs_suite
+def test_a_grid_from_params_runs_in_chunk_shards_and_a_lost_shard_is_left_out_for_all(pinned, tmp_path):
+    sweep.PARAMS["tune"].update(seed_range="tune2", groups={"all": "relay_"}, grid={
+        "relay_n1_g065_sf": {"stop_nconv": 1, "gamma0": 0.65, "interval": "sf"},
+        "relay_n1_g065_sf_i30": {"stop_nconv": 1, "gamma0": 0.65, "interval": "sf", "set_max_iter": 30}})
+    out = tmp_path / "out"
+    for b in ("X", "Z"):
+        for c in ("0:1", "1:1"):
+            sweep.main(["tune", "--task", TASK, "--basis", b, "--group", "all", "--chunks", c, "--chunk", "40",
+                        "--names", "relay_n1_g065_sf,relay_n1_g065_sf_i30", "--out", str(out), "--workers", "2"])
+    r = json.loads(next((out / "shards").glob(f"tune-{TASK}-x-*c00000-00000.json")).read_text())
+    assert r["seed_range"] == "tune2" and r["chunks"][0]["seed"] == sweep.common.seed_for("tune2", r["task_id"], 0)
+    assert r["settings"]["relay_n1_g065_sf_i30"]["set_max_iter"] == 30
+    s = derive_tune(out)
+    assert s["shots"] == 160 and s["pick"] in ("relay_n1_g065_sf", "relay_n1_g065_sf_i30") and not s["chunks_not_run"]
+    next((out / "shards").glob(f"tune-{TASK}-z-*c00001-00001.json")).unlink()
+    s = derive_tune(out)
+    assert s["chunks_not_run"] == [f"{TASK}-z-p0.002:1"] and s["shots"] == 120 and s["pick"]
