@@ -98,6 +98,17 @@ A valid entry is a **significant record** on a task when all three hold:
 
 Claims on one `(task, training_regime)` are judged one at a time. No official run starts while another claim on it is pending, and each is judged against the leader when its run starts. The claimed tasks are declared before the run and cannot change afterwards. Reruns the protocol requires (to confirm a DNF, or a fresh seed pair after the leader is DNF) belong to the same attempt. When the reigning record of a claimed task is still DNF after its rerun, on seed A or seed B, and the claimant finished, the run is not a significant record on that task, and its verdict says the claim is owed a fresh seed pair. The next official run of the same submission, unchanged and on the same task version, is that rerun: it claims only the owed tasks, draws fresh seeds A and B for them, and does not count as a new attempt. An attempt gets one fresh seed pair: if the reigning record is DNF again in that rerun, after its own rerun on the same inputs, the claim on that task fails, and nothing more is owed. The attempt's other verdicts stand as its first run gave them, and its envelope carries them. Every protocol rerun is recorded in the result envelope and in the attempt's row of the ledger. A run of a changed submission is a new attempt.
 
+## Evidence levels
+
+The result envelope records an evidence level for each task (`evidence_level`), and the board shows it next to the entry. Each level requires the one before it:
+
+1. `structurally_valid`: the entry passed the preflight, and on seed A it returned output that passes the output contract for every shot within the cap (it is not DNF).
+2. `correctness_checked`: the validity checks also pass (single faults, output, the generalization smoke check, determinism).
+3. `statistically_validated`: it is a valid entry on the task, scored on the full declared shot set. It is not a significant record.
+4. `reproduced`: it is a significant record, so it replicated on seed B.
+
+A task below `structurally_valid` (DNF, a contract failure or no seed-A result) records `null`, and the board shows no level. A result published before the envelope recorded levels gets one derived by the same rule ([`site/site_data.py`](site/site_data.py), `evidence_level`), or none when the envelope lacks a field the rule needs.
+
 ## Shot budgets
 
 The evaluator re-runs the reigning record on every fresh seed of a claim, so no shot set is ever reused as a tuning target. Budgets come from the paired test's power. To detect a 5% relative reduction at one-sided 0.0025 with 80% power, a task needs about F ≈ 5,300 · r failures of the leader. Here r is the discordance ratio: the number of shots on which exactly one of two decoders fails, divided by F.

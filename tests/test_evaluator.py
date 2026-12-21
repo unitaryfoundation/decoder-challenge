@@ -533,3 +533,76 @@ def test_a_leader_dnf_again_in_the_owed_fresh_pair_fails_the_claim(tmp_path, sta
     assert not v["significant_record"] and "rerun_fresh_seed_pair" not in v
     assert v["reason"] == evaluate.FRESH_PAIR_SPENT % stage
     assert env["fresh_seed_pair_tasks"] == []
+
+
+# ---------------------------------------------------------------- evidence levels
+
+
+def level(env, task=TASK):
+    return env["tasks"][task]["evidence_level"]
+
+
+def test_a_dnf_task_has_no_evidence_level(tmp_path):
+    write(tmp_path, result(TASK, "A", 0, 1000, wins=0, losses=0, dnf=True))
+    env = adjudicate(tmp_path, "final")
+    assert "evidence_level" in env["tasks"][TASK] and level(env) is None
+
+
+def test_output_within_the_cap_that_fails_the_checks_is_structurally_valid(tmp_path):
+    write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    assert level(adjudicate(tmp_path, "final", checks=False)) == "structurally_valid"
+
+
+def test_passing_the_checks_but_not_beating_all_zeros_is_correctness_checked(tmp_path):
+    ra = result(TASK, "A", 900, 1000, wins=200, losses=100)
+    ra["all_zeros_failures"] = 900
+    write(tmp_path, ra)
+    assert level(adjudicate(tmp_path, "final")) == "correctness_checked"
+
+
+def test_a_valid_entry_short_of_its_declared_shots_is_correctness_checked(tmp_path):
+    ra = result(TASK, "A", 900, 1000, wins=200, losses=100)
+    ra["decoders"]["claimant"]["pooled"]["shots"] -= 1
+    write(tmp_path, ra)
+    assert level(adjudicate(tmp_path, "final", claims=[])) == "correctness_checked"
+
+
+def test_a_valid_entry_that_is_not_a_record_is_statistically_validated(tmp_path):
+    write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    write(tmp_path, result(TASK, "B", 500, 500, wins=60, losses=60))
+    env = adjudicate(tmp_path, "final")
+    assert not env["verdicts"][TASK]["significant_record"] and level(env) == "statistically_validated"
+
+
+def test_a_significant_record_replicated_on_seed_b_is_reproduced(tmp_path):
+    write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
+    env = adjudicate(tmp_path, "final")
+    assert env["verdicts"][TASK]["significant_record"] and level(env) == "reproduced"
+
+
+def test_the_evidence_level_is_bound_by_the_envelope_hash(tmp_path):
+    write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    env = adjudicate(tmp_path, "final")
+    body = {k: v for k, v in env.items() if k != "envelope_sha256"}
+    assert evaluate.sha256_bytes(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()) \
+        == env["envelope_sha256"]
+    assert set(evaluate.EVIDENCE_LEVELS) == {"structurally_valid", "correctness_checked",
+                                             "statistically_validated", "reproduced"}
+
+
+@pytest.mark.parametrize("checks, record, zeros", [(False, True, None), (True, False, 900), (True, False, None),
+                                                   (True, True, None)])
+def test_the_board_derives_the_level_the_evaluator_records(tmp_path, checks, record, zeros):
+    # An envelope written before evidence levels existed gets the same level from the board.
+    sys.path.insert(0, str(ROOT / "site"))
+    import site_data
+    ra = result(TASK, "A", 900, 1000, wins=200, losses=100)
+    if zeros is not None:
+        ra["all_zeros_failures"] = zeros
+    write(tmp_path, ra)
+    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50) if record
+          else result(TASK, "B", 500, 500, wins=60, losses=60))
+    env = adjudicate(tmp_path, "final", checks=checks)
+    recorded = env["tasks"][TASK].pop("evidence_level")
+    assert recorded is not None and site_data.evidence_level({"envelope": env}, TASK) == recorded

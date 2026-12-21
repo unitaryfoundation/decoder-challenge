@@ -61,7 +61,7 @@ python3 site/build.py --out build/site
 
 ## Pull requests
 
-A submission pull request adds one new directory, `submissions/<id>/`, and changes nothing else. It holds `submission.json`, the decoder's `.py` modules and optional `.npz` or `.safetensors` weights (at most 10 MB in total). An entry is never edited or deleted after merge; a correction is a new submission with a new id. The pull request author must be listed in `authors`. AI help is declared in `provenance.agent_model` and `provenance.agent_harness`, never as an author.
+A submission pull request adds one new directory, `submissions/<id>/`, and changes nothing else. It holds `submission.json`, the decoder's `.py` modules (each at most 1 MB, at most 2 MB in total) and optional `.npz` or `.safetensors` weights (at most 10 MB in total). An entry is never edited or deleted after merge; a correction is a new submission with a new id. The pull request author must be listed in `authors`. AI help is declared in `provenance.agent_model` and `provenance.agent_harness`, never as an author.
 
 CI checks out the base branch as a trusted tree and runs every check from there against the pull request:
 
