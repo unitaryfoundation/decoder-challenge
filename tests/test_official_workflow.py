@@ -96,28 +96,83 @@ WORKFLOWS = pathlib.Path(__file__).resolve().parent.parent / ".github" / "workfl
 REQUIRED = {"checks": "pr-checks.yml", "tests": "tests.yml", "gonogo": "gonogo.yml", "build": "suite.yml"}
 
 
-def test_publish_dispatches_every_required_check_on_the_results_branch():
-    # A pull request opened with the workflow token starts no pull_request workflow.
+def _results_body(tmp_path, moved, deliberate, previous=""):
+    """The results pull request's body, as the publish step builds it, with gh pr create stubbed."""
     publish = job("publish")
-    assert "actions: write" in publish
-    after = publish[publish.index("gh pr create"):]
-    assert 'gh workflow run pr-checks.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" -f pr_number="$number"' in after
-    loop = re.search(r"for wf in ([^;]+); do", after).group(1).split()
-    assert sorted(loop + ["pr-checks.yml"]) == sorted(REQUIRED.values())
+    block = publish[publish.index("# The body of the results pull request"):publish.index("gh pr create")]
+    script = textwrap.dedent(block) + 'printf "%s" "$body"\n'
+    env = dict(os.environ, moved=moved, deliberate=deliberate, previous=previous, PR="40", SID="s",
+               RUN_URL="https://example.org/run/2", commit="c" * 40, tree="d" * 64)
+    return subprocess.run(["bash", "-e", "-c", script], env=env, cwd=tmp_path,
+                          capture_output=True, text=True, check=True).stdout
+
+
+def test_publish_dispatches_no_workflow_and_tells_the_maintainer_to_approve_the_runs(tmp_path):
+    # A workflow_dispatch run does not count toward required status checks, and a dispatched pr-checks run
+    # shared the pull request's concurrency group, so it could cancel the pull request's own run. The results
+    # pull request's pull_request runs wait for a maintainer's approval instead, and its body says so.
+    publish = job("publish")
+    assert "actions: write" not in publish
+    assert "gh workflow run" not in publish
+    assert 'gh pr create --base main --head "$branch" --title "Official result: $SID" --body "$body"' in publish
+    body = _results_body(tmp_path, "false", "false")
+    assert "Merge pull request #40 at that commit" in body
+    assert "approve the waiting workflow runs on this pull request, or close and reopen it" in body
+    assert "If main has moved on since" in body  # approved runs keep the old merge with main
+    # The exact list, so dropping one check from it fails here ("required checks" alone would match checks).
+    assert "(checks, tests, gonogo, build)" in body
+    assert set(REQUIRED) == {"checks", "tests", "gonogo", "build"}
+
+
+def test_a_moved_record_tells_the_maintainer_to_merge_the_submission_before_the_runs(tmp_path):
+    body = _results_body(tmp_path, "true", "false")
+    assert "re-pins board/leaders.json" in body
+    # The approval sentence itself orders the steps: merge #40, then close and reopen; not approve first.
+    approve = body[body.index("Opened by github-actions[bot]"):]
+    assert approve.index("merge pull request #40 first") < approve.index("close and reopen this pull request")
+    assert "Do not approve the waiting workflow runs before that" in approve
+    assert "approve the waiting workflow runs on this pull request, or" not in body
+    assert "(checks, tests, gonogo, build)" in approve
+
+
+@pytest.mark.parametrize("moved", ["false", "true"])
+def test_a_deliberate_rerun_has_no_merge_step_and_names_the_run_it_replaces(tmp_path, moved):
+    # The submission's pull request merged with the first run: a rerun's body has nothing to merge first.
+    body = _results_body(tmp_path, moved, "true", previous="https://example.org/run/1")
+    assert "deliberate rerun" in body and "replaces the result of the earlier official run https://example.org/run/1" in body
+    assert "previous_run_url" in body
+    assert "Merge pull request" not in body and "merge pull request #40 first" not in body
+    assert "is already merged" in body
+    assert "approve the waiting workflow runs on this pull request, or close and reopen it" in body
+
+
+def test_publish_reads_the_rerun_flag_and_the_previous_run_for_the_body():
+    publish = job("publish")
+    assert "get('rerun')" in publish and "get('previous_run_url')" in publish
+    assert publish.index("official.py publish") < publish.index("get('previous_run_url')")
+
+
+def test_the_required_checks_run_on_pull_requests_and_publish_dispatches_none_of_them():
     for name, wf in REQUIRED.items():
         text = (WORKFLOWS / wf).read_text()
-        assert re.search(r"^  workflow_dispatch:", text, re.M), wf
+        on = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        assert re.search(r"^  pull_request:", on, re.M), wf
         assert re.search(rf"^  {name}:\n", text, re.M), (wf, name)
-        assert "github.event_name == 'pull_request'\n" not in text.split(f"\n  {name}:\n")[1].split("\n  steps:")[0]
+        # Only publish ever dispatched these two; gonogo and suite keep their own manual trigger.
+        if wf in ("pr-checks.yml", "tests.yml"):
+            assert "workflow_dispatch" not in on, wf
+    checks = (WORKFLOWS / "pr-checks.yml").read_text()
+    assert "inputs.pr_number" not in checks
+    # Kept for the duplicate check, which lists the other open pull requests (#96).
+    assert "      pull-requests: read" in checks
+    assert "    if: github.event_name == 'pull_request'\n" in checks
 
 
-def test_a_dispatched_checks_run_judges_only_the_named_pull_requests_head():
-    text = (WORKFLOWS / "pr-checks.yml").read_text()
-    job_text = text.split("\n  checks:\n", 1)[1].split("\n  sweep:\n", 1)[0]
-    assert "github.event_name == 'workflow_dispatch'" in job_text
-    for check in ('"head.sha": os.environ["GITHUB_SHA"]', '"state": "open"', '"head.repo": os.environ["GITHUB_REPOSITORY"]'):
-        assert check in job_text
-    assert 'merge --quiet --no-edit "origin/$base"' in job_text
+def test_contributing_documents_the_maintainers_approval_of_a_results_pull_request():
+    text = (ROOT / "CONTRIBUTING.md").read_text()
+    section = text.split("## Results and reigning records", 1)[1].split("\n## ", 1)[0]
+    assert "approves the waiting runs" in section and "closes and reopens it" in section
+    assert "if `main` has moved on since" in section
 
 
 # The prepare job's guards, run through bash as the runner runs them, with a fake gh.
