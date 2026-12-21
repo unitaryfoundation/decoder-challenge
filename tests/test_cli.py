@@ -120,17 +120,26 @@ def test_format_refreshes_the_artifact_hash(repo, capsys):
 
 def test_pr_fills_every_template_field_and_drops_the_comment(repo, capsys):
     run(capsys, "new", "x", "--author", "a", "--method", "Belief propagation, then something clever.")
-    code, out = run(capsys, "pr", "x")
+    code, out = run(capsys, "pr", "x", "--tries", "Whether a second BP pass helps.")
     body = out["body"]
     assert code == 0 and "<!--" not in body and "-->" not in body
     labels = [label for label, _ in cli.template_fields() if label]
-    assert labels and all(f"**{label}:**" in body for label in labels)
+    assert labels and all(f"**{label}**" in body for label in labels)
+    assert "**What does this entry try?** Whether a second BP pass helps." in body
     assert "`decoder:decoder`" in body and "`general`" in body and "`qldpc-memory.72-12-6`" in body
     assert "Belief propagation, then something clever." in body
     assert "**AI assistance:** none" in body
     assert "<" not in body.replace("<id>", "")  # no template placeholder is left
     assert not out["has_preflight"] and any("preflight" in n for n in out["notes"])
     assert pathlib.Path(out["body_file"]).read_text() == body
+
+
+def test_pr_without_tries_keeps_the_question_and_says_so(repo, capsys):
+    # What the entry tries is the entrant's statement: the CLI never invents it.
+    run(capsys, "new", "x", "--author", "a", "--method", "m.")
+    _, out = run(capsys, "pr", "x")
+    assert "**What does this entry try?** <the idea it tests" in out["body"]
+    assert any("What does this entry try" in n and "--tries" in n for n in out["notes"])
 
 
 def test_pr_without_a_method_keeps_the_template_line_and_says_so(repo, capsys):

@@ -10,7 +10,7 @@
     uv run cli/decoder.py check [<id>] [--author LOGIN] [--base REF] [--body-file F] [--offline]
     uv run cli/decoder.py preflight <id> [--task T ...] [--shots N] [--no-build]
     uv run cli/decoder.py targets
-    uv run cli/decoder.py pr <id> [--method TEXT] [--out FILE]
+    uv run cli/decoder.py pr <id> [--tries TEXT] [--method TEXT] [--out FILE]
     uv run cli/decoder.py format <id>
     uv run cli/decoder.py hooks
 
@@ -654,13 +654,16 @@ TEMPLATE = ROOT / ".github" / "pull_request_template.md"
 
 
 def template_fields():
-    """The template's paragraphs, its comment removed: [(label or None, text)], label for a `**Label:**` field."""
+    """The template's paragraphs, its comment removed: [(label or None, text)].
+
+    label is a field's bold marker with its closing punctuation, for `**Label:**` and for a question
+    such as `**What does this entry try?**`."""
     text = re.sub(r"<!--.*?-->\s*", "", TEMPLATE.read_text(encoding="utf-8"), flags=re.S)
     paras = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
-    return [((m.group(1) if (m := re.match(r"\*\*(.+?):\*\*", p)) else None), p) for p in paras]
+    return [((m.group(1) if (m := re.match(r"\*\*(.+?[:?])\*\*", p)) else None), p) for p in paras]
 
 
-def draft_body(sid, method=None):
+def draft_body(sid, method=None, tries=None):
     """The pull-request body: the template's fields filled from submission.json and the preflight results."""
     doc = envelope(sid)
     tasks = [t.split("@", 1)[0] for t in doc.get("task_ids", [])]
@@ -696,7 +699,10 @@ def draft_body(sid, method=None):
                      f"{r.get('draft_cap_seconds', '-')} |" for t, r in sm.get("tasks", {}).items())]
     else:
         notes.append(f"no preflight results; run `preflight {sid}` to add them")
+    # What the entry tries is the entrant's own statement and nothing in submission.json says it, so
+    # without --tries the template's placeholder stays and a note asks for it, as for Method.
     values = {
+        "What does this entry try": tries,
         "Decoder": f"`{doc.get('decoder')}`, a `sinter.Decoder` in pure Python",
         "Training regime": f"`{regime}`: {why}",
         "Tasks": ", ".join(f"`{t}`" for t in tasks) + claim,
@@ -709,19 +715,21 @@ def draft_body(sid, method=None):
         if label is None:
             out.append(text)
             continue
-        if values.get(label):
-            out.append(f"**{label}:** {values[label]}")
+        name = label[:-1]
+        if values.get(name):
+            out.append(f"**{label}** {values[name]}")
         else:
             out.append(text)
-            notes.append(f"fill in the {label!r} field" + (": pass --method or add a description to "
-                                                           "submission.json" if label == "Method" else ""))
-        if label == "Local check":
+            hint = {"Method": ": pass --method or add a description to submission.json",
+                    "What does this entry try": ": pass --tries"}.get(name, "")
+            notes.append(f"fill in the {name!r} field" + hint)
+        if name == "Local check":
             out += extra
     return "\n\n".join(out) + "\n", notes, bool(sm)
 
 
 def cmd_pr(args, out):
-    body, notes, has_preflight = draft_body(args.id, args.method)
+    body, notes, has_preflight = draft_body(args.id, args.method, args.tries)
     dest = pathlib.Path(args.out) if args.out else ROOT / "build" / "cli" / f"pr-body-{args.id}.md"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(body, encoding="utf-8")
@@ -806,6 +814,8 @@ def parser():
     p = sub.add_parser("pr", parents=[common], help="draft the pull-request body from the template and preflight")
     p.add_argument("id")
     p.add_argument("--method", help="what the decoder does (default: submission.json description)")
+    p.add_argument("--tries", help="what the entry tries, for the template's first field (no default: "
+                                   "the placeholder stays until you say it)")
     p.add_argument("--out", help="where to write the body (default: build/cli/pr-body-<id>.md)")
     p.set_defaults(fn=cmd_pr)
 

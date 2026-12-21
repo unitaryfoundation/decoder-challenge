@@ -28,7 +28,7 @@ uv run cli/decoder.py --json new <id> --author @<login> --method "<one sentence>
   [--agent-model <model> --agent-harness <tool>]     # scaffold submissions/<id>/
 uv run cli/decoder.py --json format <id>             # after editing decoder.py: refresh artifact.sha256
 uv run cli/decoder.py --json preflight <id>          # the validity gates and a draft run in the worker image
-uv run cli/decoder.py --json pr <id>                 # the pull-request body, from the template and the preflight
+uv run cli/decoder.py --json pr <id> --tries "<the idea>"  # the pull-request body, from the template and the preflight
 uv run cli/decoder.py --json check <id>              # after committing: verify/run_pr_checks.py, as CI runs it
 ```
 

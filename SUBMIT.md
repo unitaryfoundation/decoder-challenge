@@ -49,7 +49,7 @@ uv run cli/decoder.py new my-decoder --author @your-github-handle \
 # ... write the decoder in submissions/my-decoder/decoder.py ...
 uv run cli/decoder.py format my-decoder              # refresh artifact.sha256, canonical submission.json
 uv run cli/decoder.py preflight my-decoder           # the validity checks and a draft run in the worker image
-uv run cli/decoder.py pr my-decoder                  # draft the pull-request description
+uv run cli/decoder.py pr my-decoder --tries "..."     # draft the pull-request description
 git add submissions/my-decoder && git commit -m "Add my-decoder"
 uv run cli/decoder.py check my-decoder               # the pull-request checks, as CI runs them
 ```
