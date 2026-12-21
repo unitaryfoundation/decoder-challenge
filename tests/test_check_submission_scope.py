@@ -62,7 +62,7 @@ def _check(tmp_path, change, base_files=BASE):
     ".github/workflows/pr-checks.yml", ".githooks/pre-push", "baselines/baselines.py", "board/leaders.json",
     "container/Dockerfile", "evaluator/evaluate.py", "freeze/params.json", "hostile/hostile.py",
     "runner/sandbox.py", "schemas/submission.schema.json", "site/build.py", "suite/suite.json",
-    "tests/test_evaluator.py", "verify/check_submission_scope.py", "conftest.py",
+    "tests/test_evaluator.py", "verify/check_submission_scope.py", "conftest.py", "refs.bib",
 ])
 def test_trusted_code_is_critical_and_not_submission_data(rel):
     assert S.is_critical(rel) and not S.is_submission(rel)
@@ -103,7 +103,8 @@ def test_a_code_pr_without_submissions_passes(tmp_path):
 
 
 @pytest.mark.parametrize("rel", ["evaluator/evaluate.py", "runner/worker.py", "suite/suite.json",
-                                 "board/leaders.json", "tests/test_x.py", ".github/workflows/x.yml"])
+                                 "board/leaders.json", "tests/test_x.py", ".github/workflows/x.yml",
+                                 "site/site_refs.py", "refs.bib"])
 def test_a_submission_with_a_trusted_path_is_refused(tmp_path, capsys, rel):
     assert _check(tmp_path, {**_entry("alice-bp"), rel: "x = 2\n"}) == 1
     out = capsys.readouterr().out

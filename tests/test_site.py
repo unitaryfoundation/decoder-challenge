@@ -198,6 +198,34 @@ def test_csv_neutralizes_formulas(tmp_path):
         assert list(csv.DictReader(io.StringIO(read(tmp_path, "leaderboard.csv"))))[0]["authors"] == "'" + bad
 
 
+def test_csv_keeps_well_formed_author_handles_unquoted(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))}, authors=["@alice", "@bob-2"], run_url="@x")
+    build.build(tmp_path / "out", root=root)
+    row = list(csv.DictReader(io.StringIO(read(tmp_path, "leaderboard.csv"))))[0]
+    # The handles read as written; the same leading @ in another column is still guarded.
+    assert row["authors"] == "@alice @bob-2" and row["run_url"] == "'@x"
+    # One token that is not a well-formed handle brings the guard back for the whole cell.
+    for bad in ("@a @SUM(A1)", "@a-", "@a\t"):
+        add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))}, authors=bad.split(" "))
+        build.build(tmp_path / "out", root=root)
+        assert list(csv.DictReader(io.StringIO(read(tmp_path, "leaderboard.csv"))))[0]["authors"] == "'" + bad
+
+
+def test_a_bib_url_with_an_active_scheme_never_becomes_a_link(tmp_path):
+    root = tree(tmp_path)
+    (root / "refs.bib").write_text("@misc{evil,\n  title = {Evil},\n  url = {javascript:alert(1)},\n  year = {2026}\n}\n"
+                                   "@misc{ok,\n  title = {Fine},\n  url = {https://example.org/a?b=1&c=2},\n"
+                                   "  year = {2026}\n}\n")
+    build.build(tmp_path / "out", root=root)
+    refs = read(tmp_path, "references.html")
+    assert "Evil" in refs and "javascript:" not in refs
+    assert '<span class=refkey>evil</span>' in refs
+    assert 'href="https://example.org/a?b=1&amp;c=2"' in refs and "&amp;amp;" not in refs
+    for e in site_refs.load_refs(root):
+        assert site_refs.ref_target(e) == (None if e["key"] == "evil" else "https://example.org/a?b=1&c=2")
+
+
 def test_instance_specific_cards_and_tables(tmp_path):
     root = tree(tmp_path)
     add_entry(root, "inst1", {QL: task_result(QL, pooled(10))}, regime="instance_specific", record=[QL])
@@ -210,7 +238,7 @@ def test_instance_specific_cards_and_tables(tmp_path):
     card = index[index.index(f"tasks/{QL}.html"):].split("</dl>")[0]
     assert "<dt>Leader, instance-specific</dt><dd>inst1</dd>" in card
     assert "<dt>Best LFR, instance-specific</dt><dd>5.00e-03</dd>" in card
-    assert "<dt>Leader, general</dt><dd>baseline-bplsd0</dd>" in card and "<dt>Best LFR, general</dt><dd>-</dd>" in card
+    assert "<dt>Leader, general</dt><dd>baseline-bposd0</dd>" in card and "<dt>Best LFR, general</dt><dd>-</dd>" in card
     assert "<dd>1 (0 general, 1 instance-specific)</dd>" in card
     task = read(tmp_path, f"tasks/{QL}.html")
     general, inst = task.split("<div class=regime>instance-specific</div>")
