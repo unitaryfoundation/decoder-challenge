@@ -1,6 +1,8 @@
-# Every path needs a review from one of these owners, except submissions/,
-# which any contributor may add to (the checks judge submission pull
-# requests). A change to a trusted path must also re-pin
+# The maintainers: they are requested as reviewers and they merge. The branch
+# rules on main require no approval, only the required checks (checks, tests,
+# gonogo, build); a maintainer merges once they pass. submissions/ has no
+# owner, since any contributor may add to it and the checks judge submission
+# pull requests. A change to a trusted path must also re-pin
 # verify/validator_manifest.json, so the manifest diff shows exactly which
 # trusted files changed. Later lines take precedence.
 *              @mathysrennela @vprusso

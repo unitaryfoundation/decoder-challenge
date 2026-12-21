@@ -7,8 +7,9 @@ An open, automatically evaluated leaderboard for quantum error-correction decode
 [![tasks](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Funitaryfoundation.github.io%2Fdecoder-challenge%2Fstats.json&query=%24.tasks&label=tasks&color=blue)](https://unitaryfoundation.github.io/decoder-challenge/)
 [![submissions](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Funitaryfoundation.github.io%2Fdecoder-challenge%2Fstats.json&query=%24.submissions&label=submissions&color=blue)](https://unitaryfoundation.github.io/decoder-challenge/)
 [![significant records](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Funitaryfoundation.github.io%2Fdecoder-challenge%2Fstats.json&query=%24.significant_records&label=significant%20records&color=brightgreen)](https://unitaryfoundation.github.io/decoder-challenge/)
+[![draft](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Funitaryfoundation.github.io%2Fdecoder-challenge%2Fstats.json&query=%24.draft&label=draft&color=orange)](https://unitaryfoundation.github.io/decoder-challenge/)
 
-The badges are rendered by shields.io from the live board's `stats.json`, so they follow every merged result without a committed image.
+The badges are rendered by shields.io from the live board's `stats.json`, so they follow every merged result without a committed image. They lag it by a few minutes: the board is rebuilt and deployed after the merge, and shields.io and GitHub's image proxy cache each badge. The `draft` badge reads `true` until the suite is frozen.
 
 This README summarizes the rules. [RULES.md](RULES.md) and the evaluator in `evaluator/` are binding.
 
@@ -41,26 +42,30 @@ The pinned baselines are serial BP+LSD-0 and BP+OSD-0 on every task, and PyMatch
 
 ```sh
 uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python --require-hashes \
+# uv pip and uv run use the .venv in this directory.
+uv pip install --require-hashes \
   -r container/requirements.txt -r suite/requirements-build.txt -r tests/requirements.txt
 git clone --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge ../qldpc-challenge
-.venv/bin/python suite/build.py --board ../qldpc-challenge
+uv run python suite/build.py --board ../qldpc-challenge
 docker build -t decoder-challenge-worker:local -f container/Dockerfile .
 
+# Local output goes to a scratch directory outside the repository.
+out=$(mktemp -d)
+
 # The validity checks, then one task against the current reigning record (draft).
-.venv/bin/python evaluator/evaluate.py checks --submission submissions/my-decoder \
-  --decoder decoder:decoder --regime general --out build/check
-.venv/bin/python evaluator/evaluate.py task --submission submissions/my-decoder \
+uv run python evaluator/evaluate.py checks --submission submissions/my-decoder \
+  --decoder decoder:decoder --regime general --out "$out/check"
+uv run python evaluator/evaluate.py task --submission submissions/my-decoder \
   --decoder decoder:decoder --regime general --task qldpc-memory.72-12-6 --stage A \
-  --shots 2000 --cap-seconds 3600 --draft-seed 1 --out build/check
+  --shots 2000 --cap-seconds 3600 --draft-seed 1 --out "$out/check"
 
 # The format and repository checks a pull request runs.
 python3 verify/check_submissions_format.py --files submissions/my-decoder
 python3 verify/run_pr_checks.py --root . --base origin/main --author <your-login> --body-file <pr-body.md>
 
 # The tests and the board.
-.venv/bin/python -m pytest -q tests
-python3 site/build.py --out build/site
+uv run python -m pytest -q tests
+python3 site/build.py --out "$out/site"
 ```
 
 [SUBMIT.md](SUBMIT.md) walks through writing the decoder and its `submission.json`.

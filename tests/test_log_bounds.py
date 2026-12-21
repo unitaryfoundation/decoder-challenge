@@ -71,7 +71,7 @@ def fake(monkeypatch):
 def test_run_reads_back_only_the_tail_of_the_log(tmp_path, fake):
     f = fake(stdout=b"o" * 5000, stderr=b"e" * 5000 + b"\nthe end\n")
     r = sandbox.run(timeout_s=10, **args(tmp_path))
-    assert f.logs == [["docker", "logs", "--tail", str(sandbox.LOG_TAIL_LINES), "cid"]]
+    assert f.logs == [["docker", "logs", "cid"]]
     assert not any(c[0] == "logs" for c in f.calls)
     assert r["status"] == "exited" and r["exit"] == 0 and r["wall_seconds"] == 2.5
     assert len(r["stderr"]) == sandbox.STDERR_TAIL_CHARS and r["stderr"].endswith("e\nthe end\n")
@@ -81,6 +81,29 @@ def test_run_reads_back_only_the_tail_of_the_log(tmp_path, fake):
 def test_the_tail_is_stdout_then_stderr_as_before(tmp_path, fake):
     fake(stdout=b"out\n", stderr=b"err\n")
     assert sandbox.run(timeout_s=10, **args(tmp_path))["stderr"] == "out\nerr\n"
+
+
+def test_stderr_is_kept_first_and_stdout_gets_the_room_left(tmp_path, fake):
+    # A decoder that prints its error to stderr, then a burst of stdout: the error must survive.
+    burst = b"".join(b"stdout line %04d " % i + b"o" * 80 + b"\n" for i in range(400))
+    fake(stdout=burst, stderr=b"the error\n")
+    tail = sandbox.run(timeout_s=10, **args(tmp_path))["stderr"]
+    assert len(tail) == sandbox.STDERR_TAIL_CHARS and tail.endswith("o\nthe error\n")
+    assert tail.startswith(burst.decode()[-(sandbox.STDERR_TAIL_CHARS - len("the error\n")):])
+
+
+def test_a_long_stderr_fills_the_tail_alone(tmp_path, fake):
+    fake(stdout=b"stdout\n" * 1000, stderr=b"e" * 5000 + b"\nlast\n")
+    tail = sandbox.run(timeout_s=10, **args(tmp_path))["stderr"]
+    assert len(tail) == sandbox.STDERR_TAIL_CHARS and "stdout" not in tail and tail.endswith("e\nlast\n")
+
+
+def test_the_log_is_read_with_no_line_count(tmp_path, fake):
+    # `docker logs --tail N` counts the lines of both streams together: N lines of stdout after an
+    # error would push it out of what Docker returns, before the stderr-first tail could keep it.
+    f = fake()
+    sandbox.run(timeout_s=10, **args(tmp_path))
+    assert not any("--tail" in cmd for cmd in f.logs)
 
 
 def test_a_flooded_log_is_never_read_whole(tmp_path, fake, monkeypatch):

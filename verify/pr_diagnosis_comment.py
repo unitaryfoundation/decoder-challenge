@@ -15,8 +15,9 @@ one fenced block that no line can close: backticks are replaced, control and
 ANSI sequences stripped, and `@` mentions and `](` links broken. One comment per pull request, marked with MARKER and written by
 github-actions[bot], is edited in place on every run; a later successful run
 marks it resolved. It covers the pr-checks workflow only: tests, gonogo and the
-suite build report on their own. Dispatched pr-checks runs (an official run's
-results pull request) are skipped, so a results pull request never gets one.
+suite build report on their own. An official run's results pull request is
+checked by its own pull_request runs once a maintainer approves them, so it
+gets one too.
 
 Environment (from the workflow, never interpolated into a shell command):
 GH_TOKEN, REPO, EVENT, HEAD_SHA, HEAD_OWNER, HEAD_BRANCH, RUN_ID, CONCLUSION,

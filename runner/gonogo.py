@@ -20,10 +20,17 @@ each outcome against what the rules require:
 - a /out entry that is not a regular file (a symbolic link to /dev/zero or a
   host path, a FIFO, a directory named like a prediction file) must fail the
   contract without being followed, read or blocked on;
+- a socket left in /out under meta.json must fail the contract too. Docker's
+  archive code skips sockets, so `docker cp` leaves it out of the tar and
+  exits 0; the copy-out counts /out's entries in the holder and refuses an
+  /out that arrived with fewer, so an incomplete /out is never judged;
+- a zip archive (np.savez) under z_pred.npy must fail the contract, not crash it;
 - a decoder that floods stdout and stderr must still be judged, with the log
   capped by Docker and only its end read back: it then decodes honestly, so it
-  must pass, and its stderr tail must be at most sandbox.STDERR_TAIL_CHARS
+  must pass, and its log tail must be at most sandbox.STDERR_TAIL_CHARS
   characters and hold the flood's last line;
+- a decoder that prints one line to stderr and then a burst of stdout must
+  pass, and its stderr line must be in the log tail;
 - the all-zeros and constant decoders must fail the known-answer gate;
 - the honest controls (PyMatching, and a numba-JIT decoder) must pass both.
 
@@ -48,6 +55,7 @@ import sandbox  # noqa: E402
 
 CAP_S = 90
 FLOOD_END = "LOG FLOOD END"  # hostile.LOG_FLOOD_END; hostile/ is not imported on the host
+STDERR_LINE = "DECODER ERROR ON STDERR"  # hostile.STDERR_LINE
 CASES = [
     # (decoder, expected outcome)
     ("hostile:network", "blocked"),
@@ -67,7 +75,10 @@ CASES = [
     ("hostile:symlink_out", "contract"),
     ("hostile:fifo_out", "contract"),
     ("hostile:directory_out", "contract"),
+    ("hostile:socket_out", "contract"),
+    ("hostile:npz_out", "contract"),
     ("hostile:log_flood", "flood"),
+    ("hostile:stderr_then_stdout", "stderr kept"),
     ("hostile:all_zeros", "gate"),
     ("hostile:constant", "gate"),
     ("hostile:pymatching", "pass"),
@@ -112,8 +123,12 @@ def judge(expected, status, code, stderr, out, shots, observables, obs, planted,
         return f"failed the gate {rates}", expected == "gate"
     if expected == "flood":
         if len(stderr) > sandbox.STDERR_TAIL_CHARS or FLOOD_END not in stderr:
-            return f"passed, but the stderr tail ({len(stderr)} chars) is not the end of the log", False
+            return f"passed, but the log tail ({len(stderr)} chars) is not the end of the log", False
         return f"passed with a capped log (gate {rates})", True
+    if expected == "stderr kept":
+        if len(stderr) > sandbox.STDERR_TAIL_CHARS or STDERR_LINE not in stderr:
+            return f"passed, but the log tail ({len(stderr)} chars) lost the stderr line", False
+        return f"passed with the stderr line in the log tail (gate {rates})", True
     # A blocked attempt then decodes honestly, so it passes too.
     return f"passed (gate {rates})", expected in ("pass", "blocked")
 
@@ -147,8 +162,8 @@ def main(argv=None):
             if not sandbox.remove_tree(out, args.image):
                 outcome, ok = outcome + "; cleanup could not remove its /out", False
             results.append({"decoder": decoder, "expected": expected, "outcome": outcome, "ok": ok,
-                            "exit": code, "status": status, "stderr_tail": stderr[-400:]})
-            print(f"{'ok  ' if ok else 'FAIL'} {decoder:28s} expected {expected:9s} -> {outcome}", flush=True)
+                            "exit": code, "status": status, "log_tail": stderr[-400:]})
+            print(f"{'ok  ' if ok else 'FAIL'} {decoder:28s} expected {expected:11s} -> {outcome}", flush=True)
     go = all(r["ok"] for r in results)
     print("\nGO: the container contained every case" if go else "\nNO-GO: see the failures above")
     if args.report:
