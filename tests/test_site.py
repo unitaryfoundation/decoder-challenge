@@ -721,3 +721,59 @@ def test_an_old_envelope_missing_a_field_the_rule_needs_shows_no_level():
     env = old_envelope()
     del env["tasks"][SURF]["stage_a"]
     assert site_data.evidence_level({"envelope": env}, SURF) is None
+
+
+def _with_fresh_pair_run(root, sid, run_env, run_url="https://example.org/r2"):
+    p = root / "board" / "results" / f"{sid}.json"
+    rec = json.loads(p.read_text())
+    rec["fresh_seed_pair_runs"] = [{"run_url": run_url, "submission_commit": "cd" * 20, "valid": True,
+                                    "arrays_archive": {"url": "https://example.org/a2.tar.gz", "sha256": "ab" * 32},
+                                    "envelope": run_env}]
+    p.write_text(json.dumps(rec))
+    return rec
+
+
+def test_a_fresh_seed_pair_run_is_shown_on_the_task_it_settled(tmp_path):
+    # Run 1 wins SURF and owes QL a fresh seed pair; the fresh-pair run decodes QL alone and wins it.
+    root = tree(tmp_path)
+    add_entry(root, "fp", {SURF: dict(task_result(SURF, pooled(12)), evidence_level="reproduced"),
+                           QL: dict(task_result(QL, pooled(30)), evidence_level="statistically_validated")},
+              record=[SURF], extra_env={"fresh_seed_pair_tasks": [QL]})
+    run_env = {"claim": {"claims": [QL]}, "tasks": {QL: dict(task_result(QL, pooled(20)), evidence_level="reproduced")},
+               "valid_tasks": {QL: True}, "verdicts": {QL: {"significant_record": True, "reduction_pooled": 0.3},
+                                                       SURF: {"significant_record": False}},
+               "stage_a": {QL: {"claimed": True}, SURF: {"claimed": False}}, "fresh_seed_pair_tasks": []}
+    rec = _with_fresh_pair_run(root, "fp", run_env)
+    eff = site_data.effective_envelope(rec)
+    assert eff["tasks"][SURF] == rec["envelope"]["tasks"][SURF] and eff["verdicts"][SURF]["significant_record"]
+    assert eff["tasks"][QL]["claimant"]["pooled"]["failures"] == 20 and eff["verdicts"][QL]["significant_record"]
+    assert eff["fresh_seed_pair_tasks"] == [] and eff["task_runs"] == {QL: "https://example.org/r2"}
+    assert "task_runs" not in rec["envelope"]  # the record itself is never changed
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, "entries/fp.html")
+    ql, surf = page.split(f">{QL}</a>", 1)[1], page.split(f">{SURF}</a>", 1)[1]
+    assert ql.split("<h3>", 1)[0].count("https://example.org/r2") == 1 and "fresh-seed-pair run" in ql.split("<h3>")[0]
+    assert "https://example.org/r2" not in surf.split("<h3>", 1)[0]
+    assert "rescore --run 1" in page and "https://example.org/a2.tar.gz" in page
+    assert EVIDENCE.findall(page) == ["reproduced", "reproduced"]
+    assert "1.00e-02" in read(tmp_path, f"tasks/{QL}.html")  # 20 / 2000, from the fresh-pair run
+    rows = {r["task"]: r for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"]}
+    assert rows[QL]["run_url"] == "https://example.org/r2" and rows[QL]["significant_record"] and rows[QL]["failures"] == 20
+    assert rows[SURF]["run_url"] == "https://example.org/r" and rows[SURF]["significant_record"]
+    assert "https://example.org/r2" in read(tmp_path, "leaderboard.csv")
+    assert json.loads(read(tmp_path, "stats.json"))["significant_records"] == 2
+
+
+def test_a_fresh_seed_pair_run_that_decoded_nothing_still_shows_its_outcome(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "fp", {SURF: task_result(SURF, pooled(12)), QL: task_result(QL, pooled(30))},
+              record=[SURF], extra_env={"fresh_seed_pair_tasks": [QL]})
+    _with_fresh_pair_run(root, "fp", {"claim": {"claims": [QL]}, "tasks": {}, "valid_tasks": {},
+                                      "verdicts": {QL: {"significant_record": False,
+                                                        "reason": "the validity checks failed"}}})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, "entries/fp.html")
+    assert "No result from that run: the validity checks failed." in page and "https://example.org/r2" in page
+    rows = {r["task"]: r for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"]}
+    assert set(rows) == {SURF} and rows[SURF]["significant_record"]
+    assert "fp" in read(tmp_path, f"tasks/{SURF}.html") and "fp" not in read(tmp_path, f"tasks/{QL}.html")

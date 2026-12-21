@@ -12,13 +12,18 @@ name: official
 #   stage-a    one task per fresh runner: fresh seeds, the claimant under that runner's calibrated cap
 #   leader-a   the reigning record on the same shots, in its own job under its own runner's cap, so no
 #              job holds two decoders near the cap (a hosted job lasts at most 6 hours)
-#   rerun-a    a DNF claimant, once more on the same inputs on a fresh runner
+#   rerun-a    a DNF claimant, or the DNF reigning record of a claimed task, once more on the same
+#              inputs on a fresh runner (planned by dnf-a once stage-a and leader-a are done). A
+#              reigning record still DNF ends the run with a verdict that owes that claim a fresh
+#              seed pair: the next official run of the unchanged submission (official.py prepare),
+#              under the same attempt
 #   is-a       for a general claim whose instance_specific leader is a different entry, that
 #              leader on the same inputs, in its own job (and is-b on seed B). Planned by plan-is-a
 #              after the reruns, for claimed tasks whose claimant finished only. A failed is-a or
 #              is-b holds decide-a or final until it is rerun: a missing decode is never a loss.
 #   decide-a   Holm over the four ranked tasks and the 5% bar: which tasks go on to seed B
-#   stage-b    the replication run, for those tasks only (and leader-b, and rerun-b for a DNF there)
+#   stage-b    the replication run, for those tasks only (and leader-b, and rerun-b for a DNF there,
+#              of the claimant or the reigning record)
 #   final      the significance rule and the hashed result envelope
 #   publish    a separate job with a write token: the trusted files on main checked against their
 #              pins before anything is written, the run's arrays checked and archived in a
@@ -185,6 +190,7 @@ jobs:
         env:
           JOB: ${{ github.job }}
           TASK: ${{ matrix.task }}
+          ROLE: ${{ matrix.role }}
           SID: ${{ inputs.submission_id }}
         run: |
           plan=candidate/plan.json
@@ -210,10 +216,16 @@ jobs:
                 --regime "$reg" --task "$TASK" --stage "$stage" --inputs-from "results/$TASK.$stage" \
                 --leader-only --out out ;;
             rerun-a|rerun-b)
+              # official.py dnf names the decode that was DNF: the claimant, or the reigning record.
               stage=${JOB#rerun-}; stage=$(echo "$stage" | tr a-z A-Z)
+              case "$ROLE" in
+                claimant) mode=--claimant-only ;;
+                leader) mode=--leader-rerun ;;
+                *) echo "unknown rerun role: $ROLE"; exit 1 ;;
+              esac
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
                 --regime "$reg" --task "$TASK" --stage "$stage" --inputs-from "results/$TASK.$stage" \
-                --claimant-only --out out ;;
+                "$mode" --out out ;;
             is-a|is-b)
               stage=${JOB#is-}; stage=$(echo "$stage" | tr a-z A-Z)
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
@@ -254,8 +266,10 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps: *evaluator
 
+  # After stage-a and leader-a: a DNF claimant, and the DNF reigning record of a claimed task, each
+  # get one rerun on the same inputs on a fresh runner (rerun-a).
   dnf-a:
-    needs: stage-a
+    needs: [prepare, stage-a, leader-a]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -267,12 +281,16 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
+          name: candidate
+          path: candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
           pattern: results-*
           path: results
           merge-multiple: true
       - id: m
         run: |
-          echo "matrix=$(python3 evaluator/official.py dnf --results results --stage A)" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(python3 evaluator/official.py dnf --results results --stage A --plan candidate/plan.json)" >> "$GITHUB_OUTPUT"
 
   rerun-a:
     needs: [prepare, dnf-a]
@@ -358,8 +376,10 @@ jobs:
       matrix: ${{ fromJSON(needs.decide-a.outputs.matrix) }}
     steps: *evaluator
 
+  # After stage-b and leader-b: a DNF claimant, and the DNF reigning record of a claimed task, each
+  # get one rerun on the same inputs on a fresh runner (rerun-b).
   dnf-b:
-    needs: stage-b
+    needs: [prepare, stage-b, leader-b]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -371,12 +391,16 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
+          name: candidate
+          path: candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
           pattern: results-*
           path: results
           merge-multiple: true
       - id: m
         run: |
-          echo "matrix=$(python3 evaluator/official.py dnf --results results --stage B)" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(python3 evaluator/official.py dnf --results results --stage B --plan candidate/plan.json)" >> "$GITHUB_OUTPUT"
 
   rerun-b:
     needs: [prepare, dnf-b]
@@ -482,13 +506,16 @@ jobs:
           tag="official/$SID/$GITHUB_RUN_ID"
           sha=$(python3 evaluator/official.py archive --results results --out "$RUNNER_TEMP/$name" \
             | python3 -c "import json,sys; print(json.load(sys.stdin)['sha256'])")
+          # A fresh-seed-pair run of an attempt is appended to board/results/$SID.json after the runs already
+          # there on main (official.py publish), so its rescore names it: --run N.
+          rerun=$(python3 -c 'import json, pathlib, sys; plan = json.load(open(sys.argv[1])); rec = pathlib.Path(sys.argv[2]); n = len(json.loads(rec.read_text()).get("fresh_seed_pair_runs", [])) + 1 if plan.get("protocol_rerun") and rec.exists() else 0; print(f" --run {n}" if n else "")' candidate/plan.json "board/results/$SID.json")
           # A rerun of this job rebuilds the same bytes (the archive is reproducible) and replaces the asset.
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --latest=false --title "Official run arrays: $SID (run $GITHUB_RUN_ID)" \
-              --notes "The detection events, observables and per-shot failure masks of the official run $RUN_URL (pull request #$PR). Archive SHA-256: $sha. Re-score with: python evaluator/evaluate.py rescore --archive $name --envelope board/results/$SID.json"
+              --notes "The detection events, observables and per-shot failure masks of the official run $RUN_URL (pull request #$PR). Archive SHA-256: $sha. Re-score with: python evaluator/evaluate.py rescore --archive $name --envelope board/results/$SID.json$rerun"
           fi
           # Read the asset back, so the link on the board is known to serve these exact bytes.
           mkdir -p "$RUNNER_TEMP/readback"

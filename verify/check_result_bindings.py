@@ -13,7 +13,9 @@ runs on every pull request (verify/run_pr_checks.py) and on every push to main
 1. every board/results/<id>.json names its submission's commit (40 hex
    digits) and tree digest (64 hex digits), and when it carries its envelope,
    the same two values as the plan inside it (envelope.claim, covered by
-   envelope_sha256);
+   envelope_sha256); and each run appended after the first, a fresh seed
+   pair of the same attempt (``fresh_seed_pair_runs``), names its own commit
+   and the record's tree digest, and its own envelope.claim matches them;
 2. when submissions/<id>/ is present, its digest equals the recorded one;
 3. every reigning record in board/leaders.json is either the pinned
    ``baselines`` module or exactly ``submissions/<id>`` with a matching
@@ -110,6 +112,35 @@ def problems(root):
             for key, value in (("submission_commit", commit), ("submission_tree_sha256", digest)):
                 if claim.get(key) != value:
                     out.append(f"{rel}: {key} differs from the one in its hashed envelope (envelope.claim)")
+                    good = False
+        runs = rec.get("fresh_seed_pair_runs", [])
+        if not isinstance(runs, list):
+            out.append(f"{rel}: fresh_seed_pair_runs is not a list")
+            good = False
+            runs = []
+        for i, run in enumerate(runs, 1):
+            where = f"{rel}: fresh_seed_pair_runs[{i - 1}]"
+            if not isinstance(run, dict):
+                out.append(f"{where} is not an object")
+                good = False
+                continue
+            rc = run.get("submission_commit")
+            if not isinstance(rc, str) or not _COMMIT.fullmatch(rc):
+                out.append(f"{where}: no submission_commit (the 40-hex commit that run evaluated)")
+                good = False
+            # The same attempt is the same submission: an unchanged tree (official.py owed_fresh_pair).
+            if run.get("submission_tree_sha256") != digest:
+                out.append(f"{where}: submission_tree_sha256 differs from the record's: a fresh seed pair "
+                           "is owed only to the unchanged submission")
+                good = False
+            rclaim = (run.get("envelope") or {}).get("claim")
+            if not isinstance(rclaim, dict):
+                out.append(f"{where}: no hashed envelope with its plan (envelope.claim)")
+                good = False
+                continue
+            for key, value in (("submission_commit", rc), ("submission_tree_sha256", run.get("submission_tree_sha256"))):
+                if rclaim.get(key) != value:
+                    out.append(f"{where}: {key} differs from the one in its hashed envelope (envelope.claim)")
                     good = False
         if not good:
             continue

@@ -391,6 +391,12 @@ def _check_detail(name, v):
     return status
 
 
+def fresh_pair_note(url):
+    """The note on a task whose result comes from the attempt's fresh-seed-pair run, not its first."""
+    return (f"<p class=note>From the attempt's {run_link(url, 'fresh-seed-pair run')}: the reigning record was "
+            "DNF in the first run, so the claim was rerun on fresh seeds A and B as the same attempt.</p>")
+
+
 def entry_page(board, sid):
     e = board["entries"][sid]
     env = e["envelope"]
@@ -406,15 +412,30 @@ def entry_page(board, sid):
         P.append(f"<p>The run's detection events, observables and per-shot failure masks are archived "
                  f"<a href='{archive_href}'>here</a> (SHA-256 <code>{esc(str(archive.get('sha256', '')))}</code>). "
                  f"<code>python evaluator/evaluate.py rescore</code> recomputes this result from them.</p>")
+    for n, run in enumerate(e.get("fresh_seed_pair_runs") or [], 1):
+        ra = run.get("arrays_archive") or {}
+        ra_href, rrun = run_href(ra.get("url")), run_link(run.get("run_url"), "fresh-seed-pair run")
+        if ra_href:
+            P.append(f"<p>The arrays of the attempt's {rrun} are archived <a href='{ra_href}'>here</a> "
+                     f"(SHA-256 <code>{esc(str(ra.get('sha256', '')))}</code>); "
+                     f"<code>rescore --run {n}</code> recomputes that run from them.</p>")
     checks = env.get("checks") or {}
     if checks:
         P.append("<h2>Validity checks</h2><dl class=facts>"
                  + "".join(f"<dt>{esc(k.replace('_', ' '))}</dt><dd>{_check_detail(k, v)}</dd>"
                            for k, v in checks.get("checks", {}).items()) + "</dl>")
     P.append("<h2>Results</h2>")
+    task_runs = env.get("task_runs") or {}
+    for task in sorted(set(task_runs) - set(env.get("tasks") or {})):
+        # A fresh-seed-pair run that decoded nothing on the task (its validity checks failed, say).
+        v = (env.get("verdicts") or {}).get(task) or {}
+        P.append(f"<h3><a href='{task_href(task, rel)}'>{esc(task)}</a></h3>{fresh_pair_note(task_runs[task])}"
+                 f"<p>No result from that run: {esc(v.get('reason') or 'no decode on record')}.</p>")
     for task, r in sorted((env.get("tasks") or {}).items()):
         cl = r["claimant"]
         P.append(f"<h3><a href='{task_href(task, rel)}'>{esc(task)}</a> {chips(e, task)}</h3>")
+        if task in task_runs:
+            P.append(fresh_pair_note(task_runs[task]))
         if cl.get("dnf") or not cl.get("pooled"):
             P.append(f"<p>DNF: {esc(cl.get('error') or 'no result')}</p>"
                      "<dl class=facts>" + "".join(runner_facts(r)) + "</dl>")

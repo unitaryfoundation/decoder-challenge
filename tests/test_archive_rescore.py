@@ -243,3 +243,36 @@ def test_publish_links_the_archive(tmp_path, monkeypatch):
     rec = json.loads((b / "results" / "t.json").read_text())
     assert rec["arrays_archive"] == {"url": "https://example.org/a.tar.gz", "sha256": "ef" * 32}
     assert rec["submission_commit"] == "ab" * 20  # the archive link sits beside the binding, not instead of it
+
+
+def test_rescore_accepts_an_envelope_published_before_protocol_reruns(run, tmp_path, capsys):
+    # Every envelope on the board before protocol reruns were recorded (the baselines included) has neither
+    # field, and no evidence levels either: rescore leaves them out of the comparison, with notes.
+    env = json.loads((run / "envelope.json").read_text())
+    assert env["protocol_reruns"] == [] and env["fresh_seed_pair_tasks"] == []
+    del env["protocol_reruns"], env["fresh_seed_pair_tasks"]
+    for t in env["tasks"].values():
+        del t["evidence_level"]
+    code, report = rescore(run, tmp_path, capsys, record={"submission_id": "t", "envelope": rehash(env)})
+    assert code == 0 and report["problems"] == [] and report["envelope_sha256_matches"] is True
+    assert any("predates the record of protocol reruns" in n and "protocol_reruns and fresh_seed_pair_tasks" in n
+               for n in report["notes"])
+
+
+def test_rescore_run_n_checks_a_fresh_seed_pair_run_against_its_own_archive(run, tmp_path, capsys):
+    out = archive(run, tmp_path / "a2.tar.gz", capsys)
+    env = json.loads((run / "envelope.json").read_text())
+    first = rehash(dict(env, label="the first run, with another archive"))
+    record = {"submission_id": "t", "arrays_archive": {"url": "u1", "sha256": "0" * 64}, "envelope": first,
+              "fresh_seed_pair_runs": [{"run_url": "u", "arrays_archive": {"url": "u2", "sha256": out["sha256"]},
+                                        "envelope": env}]}
+    (tmp_path / "rec.json").write_text(json.dumps(record))
+    argv = ["rescore", "--archive", str(tmp_path / "a2.tar.gz"), "--envelope", str(tmp_path / "rec.json")]
+    # The default, --run 0, is the first run: its archive digest is not this one.
+    assert evaluate.main(argv) == 1
+    assert any("does not match the archive SHA-256" in p for p in json.loads(capsys.readouterr().out)["problems"])
+    assert evaluate.main(argv + ["--run", "1"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["problems"] == [] and report["envelope_sha256_matches"] is True
+    with pytest.raises(SystemExit, match="holds 1 fresh-seed-pair run"):
+        evaluate.main(argv + ["--run", "2"])

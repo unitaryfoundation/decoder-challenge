@@ -6,6 +6,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import textwrap
 
 import pytest
@@ -249,3 +250,93 @@ def test_the_plan_step_passes_the_rerun_input_and_logs_it(tmp_path):
     # my-decoder has no result on main, so prepare refuses the rerun, and the step fails.
     assert p.returncode != 0 and "no result to rerun" in p.stderr
     assert "::warning::the rerun input is set" in p.stdout and "matrix=" not in out
+
+
+# ---------------------------------------------------------------- DNF reruns, run through bash
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def run_block(text, marker):
+    """The `run: |` block of the first step at or after the line `marker`, dedented (no YAML parser)."""
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == marker)
+    run = next(i for i in range(start, len(lines)) if lines[i].strip() == "run: |")
+    indent = len(lines[run + 1]) - len(lines[run + 1].lstrip())
+    body = []
+    for line in lines[run + 1:]:
+        if line.strip() and len(line) - len(line.lstrip()) < indent:
+            break
+        body.append(line)
+    return textwrap.dedent("\n".join(body)) + "\n"
+
+
+def test_dnf_a_and_dnf_b_wait_for_the_leader_and_read_the_plan():
+    for st, ST in (("a", "A"), ("b", "B")):
+        body = job(f"dnf-{st}")
+        assert f"needs: [prepare, stage-{st}, leader-{st}]" in body and "name: candidate" in body
+        assert f"dnf --results results --stage {ST} --plan candidate/plan.json" in body
+
+
+def test_the_dnf_step_lists_a_leader_dnf_for_its_rerun(tmp_path):
+    res = tmp_path / "results"
+    for suffix, decoders in (("", {"claimant": {"dnf": False}}), ("-leader", {"leader": {"dnf": True}})):
+        d = res / f"qldpc-memory.72-12-6.A{suffix}"
+        d.mkdir(parents=True)
+        (d / "result.json").write_text(json.dumps({"task": "qldpc-memory.72-12-6", "decoders": decoders}))
+    (tmp_path / "candidate").mkdir()
+    (tmp_path / "candidate" / "plan.json").write_text(json.dumps({"claims": ["qldpc-memory.72-12-6"]}))
+    (tmp_path / "evaluator").symlink_to(ROOT / "evaluator")
+    (tmp_path / "verify").symlink_to(ROOT / "verify")
+    out = tmp_path / "out"
+    out.write_text("")
+    script = run_block(WF.split("\n  dnf-a:\n", 1)[1], "- id: m")
+    subprocess.run(["bash", "-e", "-c", script], env=dict(os.environ, GITHUB_OUTPUT=str(out)), cwd=tmp_path, check=True)
+    matrix = json.loads(out.read_text().split("matrix=", 1)[1])
+    assert matrix == {"include": [{"task": "qldpc-memory.72-12-6", "role": "leader"}]}
+
+
+@pytest.mark.parametrize("role, mode", [("claimant", "--claimant-only"), ("leader", "--leader-rerun"), ("", None)])
+def test_the_rerun_job_reruns_the_decode_that_was_dnf(tmp_path, role, mode):
+    # The evaluate step as rerun-a runs it, with `python` stubbed: the plan reads go to the real
+    # interpreter, and the evaluator call is recorded instead of run.
+    (tmp_path / "candidate").mkdir()
+    (tmp_path / "candidate" / "plan.json").write_text(json.dumps(
+        {"decoder": "dec:decoder", "training_regime": "general", "tracks": ["qldpc-memory"]}))
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    log = tmp_path / "calls"
+    stub = bin_ / "python"
+    stub.write_text(f'#!/bin/bash\nif [ "$1" = -c ]; then exec "{sys.executable}" "$@"; fi\n'
+                    f'printf "%s\\n" "$*" >> "{log}"\n')
+    stub.chmod(0o755)
+    script = run_block(WF, "id: evaluate")
+    env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", JOB="rerun-a", TASK="qldpc-memory.72-12-6",
+               ROLE=role, SID="my-decoder", GITHUB_OUTPUT=str(tmp_path / "gh-out"))
+    p = subprocess.run(["bash", "-e", "-c", script], env=env, cwd=tmp_path, capture_output=True, text=True)
+    if mode is None:
+        assert p.returncode != 0 and "unknown rerun role" in p.stdout
+        assert not log.exists()
+        return
+    assert p.returncode == 0, p.stderr
+    call = log.read_text().strip()
+    assert call.startswith("evaluator/evaluate.py task ") and f" {mode} " in call
+    assert '--inputs-from results/qldpc-memory.72-12-6.A' in call and "--stage A" in call
+
+
+@pytest.mark.parametrize("protocol, runs, want", [(False, None, ""), (True, 0, " --run 1"), (True, 1, " --run 2")])
+def test_the_archive_notes_name_a_fresh_seed_pair_run_for_rescore(tmp_path, protocol, runs, want):
+    # The archive step's rescore hint: a fresh-seed-pair run is appended after the runs on main, so it is --run N.
+    line = re.search(r"^ *(rerun=\$\(python3 -c .*)$", job("publish"), re.M).group(1)
+    assert "'" not in line.split("'", 2)[1]  # no apostrophe inside the single-quoted program
+    (tmp_path / "candidate").mkdir()
+    (tmp_path / "candidate" / "plan.json").write_text(json.dumps({"protocol_rerun": {"tasks": ["t"]}} if protocol else {}))
+    (tmp_path / "board" / "results").mkdir(parents=True)
+    rec = {"submission_id": "s"}
+    if runs is not None:
+        rec["fresh_seed_pair_runs"] = [{}] * runs
+    (tmp_path / "board" / "results" / "s.json").write_text(json.dumps(rec))
+    p = subprocess.run(["bash", "-e", "-c", line + '\nprintf "%s" "$rerun"'], env=dict(os.environ, SID="s"),
+                       cwd=tmp_path, capture_output=True, text=True, check=True)
+    assert p.stdout == want
+    assert "--envelope board/results/$SID.json$rerun" in job("publish")

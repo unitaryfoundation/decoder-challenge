@@ -179,3 +179,35 @@ def test_the_pr_checks_run_the_binding_check():
 def test_the_merge_order_is_stated():
     assert "Merge order:" in (ROOT / "RULES.md").read_text()
     assert "merge pull request #$PR first and this one after it" in (ROOT / ".github" / "workflows" / "official.yml").read_text()
+
+
+def _fresh_pair_run(digest, commit="cd" * 20, claim_commit=None, claim_digest=None):
+    return {"run_url": "https://example.org/2", "submission_commit": commit, "submission_tree_sha256": digest,
+            "valid": True, "envelope": {"claim": {"submission_commit": claim_commit or commit,
+                                                  "submission_tree_sha256": claim_digest or digest}}}
+
+
+def test_a_fresh_seed_pair_run_bound_to_the_same_tree_passes(tmp_path):
+    digest = R.tree_sha256(tree(tmp_path))
+    rec = dict(record(digest=digest), fresh_seed_pair_runs=[_fresh_pair_run(digest)])
+    board(tmp_path, [rec])
+    assert R.problems(str(tmp_path)) == []
+
+
+@pytest.mark.parametrize("run, needle", [
+    (lambda d: _fresh_pair_run(d, commit="short"), "fresh_seed_pair_runs[0]: no submission_commit"),
+    (lambda d: _fresh_pair_run("f" * 64), "fresh_seed_pair_runs[0]: submission_tree_sha256 differs from the record"),
+    (lambda d: _fresh_pair_run(d, claim_commit="ef" * 20), "fresh_seed_pair_runs[0]: submission_commit differs"),
+    (lambda d: _fresh_pair_run(d, claim_digest="e" * 64),
+     "fresh_seed_pair_runs[0]: submission_tree_sha256 differs from the one in its hashed envelope"),
+    (lambda d: {k: v for k, v in _fresh_pair_run(d).items() if k != "envelope"}, "no hashed envelope"),
+])
+def test_a_fresh_seed_pair_run_must_be_bound_too(tmp_path, run, needle):
+    digest = R.tree_sha256(tree(tmp_path))
+    rec = dict(record(digest=digest), fresh_seed_pair_runs=[_fresh_pair_run(digest), run(digest)])
+    rec["fresh_seed_pair_runs"].reverse()
+    board(tmp_path, [rec], {"t|general": {"id": "alice-bp", "submission": "submissions/alice-bp"}})
+    out = R.problems(str(tmp_path))
+    assert any(needle in p for p in out), out
+    # An unbound record does not count as bound, so a reigning record that points at it fails too.
+    assert any("has no bound board/results/alice-bp.json" in p for p in out)

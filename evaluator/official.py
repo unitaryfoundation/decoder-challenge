@@ -1,7 +1,7 @@
 """Bookkeeping for an official run: what to run before it starts, and what to record after.
 
     python evaluator/official.py prepare --candidate DIR --id ID --commit SHA --out PLAN.json [--rerun]
-    python evaluator/official.py dnf     --results DIR --stage A|B           # prints a job matrix
+    python evaluator/official.py dnf     --results DIR --stage A|B [--plan PLAN.json]   # prints a job matrix
     python evaluator/official.py leader-is --results DIR --stage A|B --plan PLAN.json   # prints a job matrix
     python evaluator/official.py archive --results DIR --out ARCHIVE.tar.gz   # prints its SHA-256
     python evaluator/official.py publish --envelope ENV.json --plan PLAN.json --run-url URL \
@@ -16,9 +16,15 @@
   tasks to run (every task the entry names) and the tasks it claims, plus the
   pull-request commit it was extracted from and the tree digest of
   submissions/<id>/ (verify/check_result_bindings.py). A claim is fixed here,
-  before any shot is drawn.
-- dnf lists the tasks whose claimant was DNF at a stage, as a job matrix for
-  the rerun on the same inputs on a fresh runner.
+  before any shot is drawn. When the attempt ledger holds a fresh seed pair
+  owed to this submission (its reigning record stayed DNF on a claimed task)
+  and the submission is unchanged, the run is that protocol rerun (plan
+  ``protocol_rerun``): it runs and claims only those tasks, and does not
+  count as a new attempt. The attempt's settled tasks are not run again.
+- dnf lists the decodes that were DNF at a stage, as a job matrix for the
+  rerun on the same inputs on a fresh runner: each task whose claimant was
+  DNF (role claimant), and each claimed task whose reigning record was DNF
+  (role leader).
 - leader-is lists, after those reruns, the claimed tasks of a general entry
   whose instance_specific leader is a different entry and needs its own decode.
 - archive checks every .npy array a run saved (detection events,
@@ -29,7 +35,11 @@
   artifacts expire.
 - publish writes board/results/<id>.json, bound to the evaluated commit and
   tree digest and linking that archive, appends the attempt to the public
-  ledger, and moves the reigning record of each task the entry won. Only an
+  ledger, with the protocol reruns the run made, and moves the reigning
+  record of each task the entry won. A fresh-pair rerun never replaces the
+  record: it is appended to its ``fresh_seed_pair_runs``, each entry with its
+  own run, archive and envelope, and it adds to the attempt's own ledger row.
+  Only an
   official result moves a reigning record: a draft one (any run before the
   freeze) is recorded and shown, but the leaders stay as they are.
 """
@@ -168,7 +178,6 @@ def cmd_prepare(args):
     problems = candidate_problems(d, args.id)
     if problems:
         raise SystemExit(f"the candidate submissions/{args.id}/ fails the submission checks:\n  " + "\n  ".join(problems))
-    check_not_recorded(d, args.id, args.rerun)
     sub = json.loads((d / "submission.json").read_text())
     tasks = [t.split("@", 1)[0] for t in sub["task_ids"]]
     if not tasks:
@@ -186,7 +195,20 @@ def cmd_prepare(args):
     versions = {t: task_version(t, suite) for t in tasks}
     ledger = load(BOARD / "attempts.json", {"attempts": []})["attempts"]
     authors = [a.strip().lower() for a in sub["authors"]]
-    for task in claims:
+    tree = tree_sha256(d)
+    protocol = owed_fresh_pair(ledger, args.id, tree, claims, versions)
+    if protocol and args.rerun:
+        raise SystemExit(f"{args.id} is owed a fresh seed pair: that run is the same attempt and takes no --rerun")
+    if not protocol:
+        # An owed fresh seed pair runs an id whose result is on main by design: publish appends to it.
+        check_not_recorded(d, args.id, args.rerun)
+    if protocol:
+        # The same attempt, so the cap is not checked again. Only the owed tasks are run and claimed:
+        # the attempt's settled tasks keep the first run's result (publish appends, never replaces).
+        claims = tasks = [t for t in claims if t in protocol["tasks"]]
+        print(f"a fresh-seed-pair rerun of {protocol['attempt_run_url']} on {', '.join(claims)}: "
+              "the same attempt", file=sys.stderr)
+    for task in ([] if protocol else claims):
         for a in authors:
             used = sum(
                 1 for e in ledger
@@ -202,17 +224,54 @@ def cmd_prepare(args):
             "training_regime": sub["training_regime"], "authors": sub["authors"],
             "baseline": bool(sub.get("baseline")), "tasks": tasks, "claims": claims,
             "tracks": sorted({t.split(".", 1)[0] for t in tasks}),
-            "submission_commit": args.commit, "submission_tree_sha256": tree_sha256(d), "rerun": args.rerun}
+            "submission_commit": args.commit, "submission_tree_sha256": tree, "rerun": args.rerun}
+    if protocol:
+        plan["protocol_rerun"] = protocol
     pathlib.Path(args.out).write_text(json.dumps(plan, indent=1) + "\n")
     print(json.dumps({"include": [{"task": t} for t in tasks]}))
 
 
+def owed_fresh_pair(ledger, sid, tree, claims, versions):
+    """The fresh seed pair the ledger owes this submission, as the plan's ``protocol_rerun``, or None.
+
+    RULES.md: a claim whose reigning record stayed DNF is rerun on a fresh seed pair, under the same
+    attempt. The run that found it records the owed tasks in its ledger row (``fresh_seed_pair``). The
+    next official run of the same submission, unchanged (same tree digest) and on the same task
+    versions, is that rerun. Anything else is a new attempt. The first run's result must be on main,
+    since publish appends the rerun to that record."""
+    rows = [r for r in ledger if r.get("submission_id") == sid and r.get("fresh_seed_pair")]
+    if not rows:
+        return None
+    row = rows[-1]
+    owed = row["fresh_seed_pair"]
+    if (row.get("submission_tree_sha256") != tree or not set(owed) <= set(claims)
+            or any(row_version(row, t) != versions[t] for t in owed)):
+        return None
+    rec = load(BOARD / "results" / f"{sid}.json", None)
+    if not rec or rec.get("run_url") != row["run_url"] or rec.get("submission_tree_sha256") != tree:
+        raise SystemExit(f"the ledger owes {sid} a fresh seed pair from {row['run_url']}, but "
+                         f"board/results/{sid}.json is not that run's result: merge its results pull request first")
+    return {"attempt_run_url": row["run_url"], "envelope_sha256": rec["envelope"].get("envelope_sha256"),
+            "tasks": list(owed)}
+
+
 def cmd_dnf(args):
+    """Each DNF the protocol confirms once on the same inputs on a fresh runner: the claimant's, and,
+    on the tasks the plan claims, the reigning record's (decoded in its own -leader job, or in the
+    claimant's job when it ran both)."""
+    claims = set(json.loads(pathlib.Path(args.plan).read_text())["claims"]) if args.plan else None
+    results = pathlib.Path(args.results)
     out = []
-    for p in sorted(pathlib.Path(args.results).glob(f"*.{args.stage}/result.json")):
+    for p in sorted(results.glob(f"*.{args.stage}/result.json")):
         r = json.loads(p.read_text())
         if r["decoders"]["claimant"]["dnf"]:
-            out.append({"task": r["task"]})
+            out.append({"task": r["task"], "role": "claimant"})
+        if claims is not None and r["task"] not in claims:
+            continue
+        own = results / f"{r['task']}.{args.stage}-leader" / "result.json"
+        leader = (json.loads(own.read_text()) if own.exists() else r)["decoders"].get("leader")
+        if leader and leader["dnf"]:
+            out.append({"task": r["task"], "role": "leader"})
     print(json.dumps({"include": out}))
 
 
@@ -325,28 +384,68 @@ def cmd_publish(args):
     sid = plan["submission_id"]
     version = plan.get("task_version") or env.get("task_version") or suite_version()
     results = BOARD / "results"
-    # main may have moved since prepare: a result that landed meanwhile is replaced only by a deliberate rerun.
-    if (results / f"{sid}.json").exists() and not plan.get("rerun"):
+    earlier = plan.get("protocol_rerun")
+    # main may have moved since prepare: a result that landed meanwhile is replaced only by a deliberate
+    # rerun. An owed fresh seed pair never replaces it: it is appended to that record below.
+    if not earlier and (results / f"{sid}.json").exists() and not plan.get("rerun"):
         raise SystemExit(f"board/results/{sid}.json is already on main, and this run's plan is not a deliberate rerun")
     results.mkdir(parents=True, exist_ok=True)
-    rec = {"submission_id": sid, "task_version": version, "decoder": plan["decoder"],
-           "training_regime": plan["training_regime"], "authors": plan["authors"],
-           "baseline": plan["baseline"], "run_url": args.run_url,
-           "submission_commit": plan["submission_commit"], "submission_tree_sha256": plan["submission_tree_sha256"],
-           "valid": env.get("valid", True), "envelope": env}
-    if args.archive_url:
-        rec["arrays_archive"] = {"url": args.archive_url, "sha256": args.archive_sha256}
-    (results / f"{sid}.json").write_text(json.dumps(rec, indent=1) + "\n")
+    archive = {"url": args.archive_url, "sha256": args.archive_sha256} if args.archive_url else None
+    if earlier:
+        # The attempt's fresh seed pair: the first run's record stays as it is (its envelope, hash,
+        # archive and verdicts on the settled tasks), and this run is appended to it, self-contained.
+        rec = load(results / f"{sid}.json", None)
+        if (not rec or rec.get("run_url") != earlier["attempt_run_url"]
+                or rec.get("submission_tree_sha256") != plan["submission_tree_sha256"]):
+            raise SystemExit(f"board/results/{sid}.json is not the result of {earlier['attempt_run_url']}, "
+                             "the run that owed this fresh seed pair")
+        run = {"run_url": args.run_url, "submission_commit": plan["submission_commit"],
+               "submission_tree_sha256": plan["submission_tree_sha256"], "valid": env.get("valid", True)}
+        if archive:
+            run["arrays_archive"] = archive
+        run["envelope"] = env
+        rec["fresh_seed_pair_runs"] = rec.get("fresh_seed_pair_runs", []) + [run]
+    else:
+        rec = {"submission_id": sid, "task_version": version, "decoder": plan["decoder"],
+               "training_regime": plan["training_regime"], "authors": plan["authors"],
+               "baseline": plan["baseline"], "run_url": args.run_url,
+               "submission_commit": plan["submission_commit"], "submission_tree_sha256": plan["submission_tree_sha256"],
+               "valid": env.get("valid", True), "envelope": env}
+        if archive:
+            rec["arrays_archive"] = archive
     won = [t for t, v in env.get("verdicts", {}).items() if v.get("significant_record") and t in plan["claims"]]
     label = env.get("label", "draft")
     if plan["claims"]:
         ledger = load(BOARD / "attempts.json", {"attempts": []})
-        versions = plan.get("task_versions") or {t: task_version(t) for t in plan["claims"]}
-        ledger["attempts"].append({"submission_id": sid, "task_version": version,
-                                   "task_versions": {t: versions[t] for t in plan["claims"]}, "label": label,
-                                   "authors": plan["authors"], "claims": plan["claims"], "training_regime": plan["training_regime"],
-                                   "significant_records": won, "run_url": args.run_url})
+        # The protocol reruns of this run on its claimed tasks, and the tasks it owes a fresh seed pair.
+        reruns = [dict(x, run_url=args.run_url) for x in env.get("protocol_reruns", []) if x["task"] in plan["claims"]]
+        owed = [t for t in env.get("fresh_seed_pair_tasks", []) if t in plan["claims"]]
+        if earlier:
+            # A fresh-pair rerun is the same attempt: it adds to that attempt's row, never a row of its own.
+            rows = [r for r in ledger["attempts"]
+                    if r.get("submission_id") == sid and r.get("run_url") == earlier["attempt_run_url"]]
+            if not rows:
+                raise SystemExit(f"no attempt of {sid} from {earlier['attempt_run_url']} in the ledger")
+            row = rows[-1]
+            row["protocol_reruns"] = row.get("protocol_reruns", []) + [
+                {"kind": "fresh_seed_pair_run", "tasks": plan["claims"], "run_url": args.run_url,
+                 "significant_records": won}] + reruns
+            row["significant_records"] = [t for t in row["claims"] if t in set(row["significant_records"]) | set(won)]
+            # An attempt gets one fresh seed pair (RULES.md): its rerun never owes another.
+            if owed:
+                raise SystemExit(f"the fresh-seed-pair rerun of {sid} owes another pair on {owed}: "
+                                 "an attempt gets one; the envelope should have failed those claims")
+            row["fresh_seed_pair"] = []
+        else:
+            versions = plan.get("task_versions") or {t: task_version(t) for t in plan["claims"]}
+            ledger["attempts"].append({"submission_id": sid, "task_version": version,
+                                       "task_versions": {t: versions[t] for t in plan["claims"]}, "label": label,
+                                       "authors": plan["authors"], "claims": plan["claims"], "training_regime": plan["training_regime"],
+                                       "significant_records": won, "run_url": args.run_url,
+                                       "submission_tree_sha256": plan["submission_tree_sha256"],
+                                       "protocol_reruns": reruns, "fresh_seed_pair": owed})
         (BOARD / "attempts.json").write_text(json.dumps(ledger, indent=1) + "\n")
+    (results / f"{sid}.json").write_text(json.dumps(rec, indent=1) + "\n")
     moved = won if label == "official" else []
     if moved:
         leaders = json.loads((BOARD / "leaders.json").read_text())
@@ -373,6 +472,7 @@ def main(argv=None):
     p = sub.add_parser("dnf")
     p.add_argument("--results", required=True)
     p.add_argument("--stage", required=True, choices=["A", "B"])
+    p.add_argument("--plan", help="the run's plan.json: list a reigning record's DNF only on its claimed tasks")
     p = sub.add_parser("leader-is")
     p.add_argument("--results", required=True)
     p.add_argument("--plan", required=True, help="the run's plan.json (prepare): its claims")

@@ -106,6 +106,43 @@ def attempts_used(attempts, sid, authors, task, version=None):
     return max(counts.values(), default=0)
 
 
+# The per-task fields of an envelope that a fresh-seed-pair run of the attempt gives anew.
+PER_TASK = ("tasks", "valid_tasks", "verdicts", "stage_a", "stage_a_instance_specific")
+
+
+def effective_envelope(record):
+    """The envelope the board reads for a result record: its first run's, with each fresh-seed-pair run
+    of the same attempt (``fresh_seed_pair_runs``, in order) laid over it on the tasks that run claimed.
+
+    A fresh-seed-pair run runs and claims only the tasks the first run owed it (RULES.md, Attempts), so
+    its envelope gives those tasks' result, validity, verdict and stage-A rows; the first run's stand on
+    every other task. A task such a run settles leaves ``fresh_seed_pair_tasks``, and ``task_runs``
+    maps it to that run's URL. The record itself is never changed: each envelope keeps its own hash."""
+    env = dict(record.get("envelope") or {})
+    runs = record.get("fresh_seed_pair_runs") or []
+    env["task_runs"] = {}
+    if not runs:
+        return env
+    for key in PER_TASK:
+        if isinstance(env.get(key), dict):
+            env[key] = dict(env[key])
+    owed = list(env.get("fresh_seed_pair_tasks") or [])
+    for run in runs:
+        renv = run.get("envelope") or {}
+        for task in ((renv.get("claim") or {}).get("claims") or []):
+            for key in PER_TASK:
+                src = renv.get(key) if isinstance(renv.get(key), dict) else {}
+                if task in src:
+                    env.setdefault(key, {})[task] = src[task]
+                elif isinstance(env.get(key), dict):
+                    env[key].pop(task, None)  # e.g. no decode at all when that run's checks failed
+            owed = [t for t in owed if t != task] + [t for t in renv.get("fresh_seed_pair_tasks") or [] if t == task]
+            env["task_runs"][task] = run.get("run_url")
+    env["fresh_seed_pair_tasks"] = owed
+    env["valid"] = any((env.get("valid_tasks") or {}).values())
+    return env
+
+
 def load_board(root=ROOT):
     root = pathlib.Path(root)
     suite = json.loads((root / "suite" / "suite.json").read_text())
@@ -126,6 +163,8 @@ def load_board(root=ROOT):
         r = json.loads(p.read_text())
         sub = _json(root / "submissions" / r["submission_id"] / "submission.json", {})
         r["declared"] = sub if isinstance(sub, dict) else {}
+        # Pages, exports and evidence levels all read the attempt as it stands, fresh seed pair included.
+        r["recorded_envelope"], r["envelope"] = r.get("envelope") or {}, effective_envelope(r)
         ver = r.get("task_version") or (r.get("envelope") or {}).get("task_version") or ledger_ver.get(r["submission_id"])
         r["task_version"] = ver
         per = (r.get("envelope") or {}).get("task_versions") or {}
