@@ -428,7 +428,30 @@ def test_publish_refuses_to_replace_a_result_unless_the_plan_is_a_rerun(tmp_path
         official.main(args)
     (tmp_path / "plan.json").write_text(json.dumps(dict(plan, rerun=True)))
     official.main(args)
-    assert json.loads((board / "results" / "my-decoder.json").read_text())["run_url"] == "https://example.org/run"
+    rec = json.loads((board / "results" / "my-decoder.json").read_text())
+    assert rec["run_url"] == "https://example.org/run"
+    assert "previous_run_url" not in rec  # the replaced record named no run
+
+
+def test_a_deliberate_rerun_names_the_run_it_replaces(tmp_path, board):
+    # A rerun of an entry with no claims writes no ledger row: the record itself keeps the earlier run.
+    plan = {"submission_commit": SHA, "submission_tree_sha256": "cd" * 32, "submission_id": "my-decoder",
+            "decoder": "dec:decoder", "training_regime": "general", "authors": ["@alice"], "baseline": False,
+            "claims": [], "rerun": True}
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    (tmp_path / "env.json").write_text(json.dumps({"label": "draft", "verdicts": {}, "envelope_sha256": "11" * 32}))
+    (board / "results").mkdir()
+    (board / "results" / "my-decoder.json").write_text(json.dumps(
+        {"submission_id": "my-decoder", "run_url": "https://example.org/first",
+         "envelope": {"envelope_sha256": "ee" * 32}}))
+    official.main(["publish", "--envelope", str(tmp_path / "env.json"), "--plan", str(tmp_path / "plan.json"),
+                   "--run-url", "https://example.org/second"])
+    rec = json.loads((board / "results" / "my-decoder.json").read_text())
+    assert rec["run_url"] == "https://example.org/second"
+    assert rec["previous_run_url"] == "https://example.org/first"
+    assert rec["previous_envelope_sha256"] == "ee" * 32
+    assert rec["envelope"]["envelope_sha256"] == "11" * 32  # the new envelope is untouched
+    assert not (board / "attempts.json").exists()
 
 
 # ---------------------------------------------------------------- a DNF reigning record (RULES.md)
