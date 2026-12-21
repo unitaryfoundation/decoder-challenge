@@ -1,7 +1,7 @@
 {
   "_comment": "Pinned SHA-256 of every trusted file: the evaluator, the runner, the worker image, the hostile suite, the repository checks, the workflows, the suite pins and build requirements, the baselines, the board, the main freeze run's figures, the site build and refs.bib. CI (check_validator_integrity.py) fails if any of these files drifts from this pin. Re-pin deliberately with `python verify/check_validator_integrity.py --update` and get the diff reviewed.",
   "files": {
-    ".github/CODEOWNERS": "3b6476182abfb22c51aba97ecec23f28cf501b20512206146597145e74aedd60",
+    ".github/CODEOWNERS": "b151c30dcfafe3f5b46f5c68e5c592c2f69b66b14e0c99c7c2fb4637a90e43bc",
     "suite/suite.json": "dc30548160c65fe6c02c7b12e0524924fdb09c1fc5a1a56c2afb1406273b87bc",
     "suite/tasks/MANIFEST.json": "3e628c84c6f3905d5f63be7ef31672f34a000d1fe893a6082c6073197b99a490",
     "suite/build.py": "e59f92ab9cd21aef246a8b8569e4646dba66693e9018aac4cfdf28758ba895a9",
