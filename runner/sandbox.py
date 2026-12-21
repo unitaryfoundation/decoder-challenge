@@ -68,6 +68,7 @@ import contextlib
 import datetime
 import os
 import pathlib
+import select
 import shutil
 import stat
 import subprocess
@@ -342,9 +343,31 @@ def _count_out(holder):
     cmd = ["docker", "exec", "-w", "/", holder, "python", "-I", "-c", "import os; print(len(os.listdir('/hold')))"]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=OUT_COUNT_TIMEOUT_S)
-        return int(p.stdout.strip()) if p.returncode == 0 else None
+        n = int(p.stdout.strip()) if p.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
+    return n if n is not None and n >= 0 else None  # a length is never negative: an answer that is cannot be trusted
+
+
+class _DeadlineReader:
+    """A file-like view of a pipe whose every read ends by `deadline` (time.monotonic()), or raises TimeoutError.
+
+    The timer in `_copy_out` kills `docker cp`, but a read on the pipe only ends once every writer has
+    closed it: a child that inherited `docker cp`'s stdout and outlives it would hold the read past the
+    timer. Waiting with select against the deadline before each read bounds it whoever holds the pipe.
+    """
+
+    def __init__(self, f, deadline):
+        self.fd = f.fileno()
+        self.deadline = deadline
+
+    def read(self, n=COPY_DRAIN_CHUNK):
+        if n is None or n < 0:
+            n = COPY_DRAIN_CHUNK
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0 or not select.select([self.fd], [], [], remaining)[0]:
+            raise TimeoutError
+        return os.read(self.fd, n)
 
 
 def _copy_out(holder, out, timeout_s=OUT_COPY_TIMEOUT_S):
@@ -354,27 +377,34 @@ def _copy_out(holder, out, timeout_s=OUT_COPY_TIMEOUT_S):
     in time by timeout_s: past it, `docker cp` is killed and the copy fails. It fails closed: a
     `docker cp` that exits non-zero, or a tar whose top-level entries differ in number from what /out
     holds (fewer: Docker skips sockets; more: the count or the copy is wrong), is a reason too, even
-    when what did arrive reads as a complete archive. Whatever `docker cp` writes after the end of the
-    archive is read and discarded, under the same timer, so that it can never block on a full pipe.
+    when what did arrive reads as a complete archive. Bytes after the end of the archive are read and
+    discarded, never interpreted, so that `docker cp` can never block on a full pipe: a second archive
+    appended after the first is ignored, and its entries, missing from `seen`, fail closed through the
+    count. Every read, the drain included, waits on the pipe against the same deadline, so the whole
+    copy ends by it even if a child of `docker cp` inherited the pipe and outlives it.
     """
     proc = subprocess.Popen(["docker", "cp", f"{holder}:/hold", "-"], stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + timeout_s
     timer = threading.Timer(timeout_s, proc.kill)
     timer.start()
-    seen, code = set(), None
+    stream = _DeadlineReader(proc.stdout, deadline)
+    seen, code, timed_out = set(), None, False
     reason = "/out could not be copied out of the container"
     try:
-        reason = _extract_out(proc.stdout, out, seen=seen)
+        reason = _extract_out(stream, out, seen=seen)
         if reason is None:
             # The archive ended. Read what docker cp may still write after it, discarding it, so that it
-            # never blocks on a full pipe; then its own verdict. Both still under the timer.
-            while proc.stdout.read(COPY_DRAIN_CHUNK):
+            # never blocks on a full pipe; then its own verdict. Both by the deadline.
+            while stream.read(COPY_DRAIN_CHUNK):
                 pass
-            code = proc.wait()
+            code = proc.wait(timeout=max(deadline - time.monotonic(), 0))
+    except (TimeoutError, subprocess.TimeoutExpired):
+        timed_out = True
     except (tarfile.TarError, OSError, EOFError) as e:
         reason = f"/out could not be copied out of the container: {type(e).__name__}"
     finally:
-        timed_out = not timer.is_alive()
+        timed_out = timed_out or not timer.is_alive()
         timer.cancel()
         with contextlib.suppress(OSError):
             proc.kill()
@@ -393,7 +423,7 @@ def _copy_out(holder, out, timeout_s=OUT_COPY_TIMEOUT_S):
         missing = count - len(seen)
         return f"{missing} {'entry' if missing == 1 else 'entries'} in /out could not be copied out (a socket, say)"
     if count != len(seen):  # the tar cannot carry a top-level name the listing lacks: the count or the copy is wrong
-        return f"/out lists {count} entries in the container, but the copy carried {len(seen)}"
+        return f"/out lists {count} {'entry' if count == 1 else 'entries'} in the container, but the copy carried {len(seen)}"
     return None
 
 

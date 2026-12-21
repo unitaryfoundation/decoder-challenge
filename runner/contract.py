@@ -3,8 +3,8 @@
 For each basis b the evaluator gave inputs for, {b}_pred.npy must be a uint8
 array of shape (shots, ceil(observables / 8)), bit-packed little-endian along
 the last axis with every padding bit zero, loaded with allow_pickle=False.
-meta.json, if present, must be a small JSON object of finite numbers. /out
-may hold nothing else and must stay under a size cap.
+meta.json, if present, must be a JSON object of finite numbers of at most
+META_CAP_BYTES. /out may hold nothing else and must stay under a size cap.
 
 Every entry in /out must be a regular file. The worker can leave a symbolic
 link (to /dev/zero, or to a path that means something on the evaluator's
@@ -26,6 +26,10 @@ import stat
 import numpy as np
 
 OUT_CAP_BYTES = 64 * 1024 * 1024
+# meta.json's own cap. runner/worker.py writes {b}_compile_seconds and {b}_decode_seconds for at most two
+# bases, under 250 bytes; what is read from it goes into the result and the board, so a decoder that
+# rewrites it at exit must not get megabytes in there under OUT_CAP_BYTES.
+META_CAP_BYTES = 4096
 SHOWN_NAMES = 10  # unexpected names quoted in a reason; the rest are counted
 SHOWN_NAME_CHARS = 64  # characters of each quoted name, escapes and quotes included
 _OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -46,8 +50,9 @@ def unexpected(names, shown=SHOWN_NAMES):
 
     Its length is bounded whatever the worker left, at about `shown` x (SHOWN_NAME_CHARS + 5) characters
     (under 1,000 characters by default): the names end up in result.json and the envelope. The bound is
-    in characters, not bytes: JSON-encoded, a reason takes more bytes (about twice as many for names of
-    backslashes or quotes).
+    in characters, not bytes: JSON-encoded with `ensure_ascii`, as the evaluator writes it, a reason takes
+    more bytes, about twice as many for names of backslashes or quotes, and up to about ten times as many
+    for names outside ASCII, each of whose characters becomes a `\\uXXXX` escape or a surrogate pair of them.
     """
     names = sorted(names)
     text = "unexpected files in /out: " + ", ".join(shown_name(n) for n in names[:shown])
@@ -128,10 +133,11 @@ def _array(path, shots, observables):
 
 
 def read_meta(out):
-    """The worker's meta.json as a dict of finite numbers, or {} if it is missing, not a regular file, or malformed."""
+    """The worker's meta.json as a dict of finite numbers, or {} if it is missing, not a regular file, over
+    META_CAP_BYTES, or malformed."""
     path = pathlib.Path(out) / "meta.json"
     try:
-        meta = json.loads(_read_regular(path).decode(), parse_constant=lambda c: float("nan"))
+        meta = json.loads(_read_regular(path, META_CAP_BYTES).decode(), parse_constant=lambda c: float("nan"))
     except Exception:
         return {}
     if not isinstance(meta, dict):
@@ -163,7 +169,7 @@ def check_outputs(out, expected):
         return None, f"/out holds {total} bytes, over the {OUT_CAP_BYTES}-byte cap"
     if "meta.json" in names:
         try:
-            text = _read_regular(out / "meta.json").decode()
+            text = _read_regular(out / "meta.json", META_CAP_BYTES).decode()
         except ValueError as e:
             return None, str(e)
         except UnicodeDecodeError:
