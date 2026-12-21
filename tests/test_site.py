@@ -615,6 +615,29 @@ def test_a_frozen_suite_drops_the_draft_chip_on_budgets(tmp_path):
     assert "<dt>Shots per basis</dt><dd>530</dd>" in ql and "<dt>Time cap</dt><dd>9,000 s (2.5 h)</dd>" in ql
 
 
+def test_a_frozen_suite_drops_the_freeze_runs_best_baseline_row(tmp_path):
+    root = tree(tmp_path)
+    (root / "freeze").mkdir()
+    shutil.copy(ROOT / "freeze" / "main_run.json", root / "freeze" / "main_run.json")
+    suite = json.loads((root / "suite" / "suite.json").read_text())
+    suite["frozen"] = True
+    (root / "suite" / "suite.json").write_text(json.dumps(suite))
+    build.build(tmp_path / "out", root=root)
+    assert "Best baseline" not in read(tmp_path, "index.html")
+    assert "Best baseline" not in read(tmp_path, f"tasks/{QL}.html")
+
+
+def test_a_bool_freeze_run_id_is_not_linked(tmp_path):
+    root = tree(tmp_path)
+    (root / "freeze").mkdir()
+    run = json.loads((ROOT / "freeze" / "main_run.json").read_text())
+    run["run"] = True
+    (root / "freeze" / "main_run.json").write_text(json.dumps(run))
+    build.build(tmp_path / "out", root=root)
+    task = read(tmp_path, f"tasks/{QL}.html")
+    assert "BP+OSD-0, LFR 4.79% (main freeze run)" in task and "/actions/runs/" not in task
+
+
 def _anchors(md):
     """GitHub's heading anchors in a Markdown file."""
     out = set()
@@ -633,6 +656,7 @@ def test_the_participate_block_links_each_step_to_submit_md(tmp_path):
     links = re.findall(r"SUBMIT\.md#([a-z0-9-]+)", block)
     assert len(links) == 3 and set(links) <= _anchors((ROOT / "SUBMIT.md").read_text())
     assert "faq.html" in block
+    assert "explains what that means for an entry" in block and "when submissions open" not in block
 
 
 def test_the_faq_is_built_and_linked_from_every_page(tmp_path):

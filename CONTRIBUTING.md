@@ -29,7 +29,7 @@ python3 verify/run_pr_checks.py --root . --base origin/main --author <your-login
 
 ## Re-pinning the validator manifest
 
-`verify/validator_manifest.json` pins the SHA-256 of every file that can change a verdict: the evaluator, the runner, the worker image's definition, the suite pins and builder, the baselines, `board/leaders.json`, the checks, the schemas and everything under `.github/`. `verify/check_validator_integrity.py` lists them. The `checks` job fails if any of them drifts from its pin.
+`verify/validator_manifest.json` pins the SHA-256 of every file that can change a verdict: the evaluator, the runner, the worker image's definition, the suite pins and builder, the baselines, `board/leaders.json`, the checks, the schemas, the site build under `site/`, `refs.bib`, the hooks under `.githooks/` and everything under `.github/`. `verify/check_validator_integrity.py` lists them. The `checks` job fails if any of them drifts from its pin.
 
 A pull request that changes a pinned file re-pins the manifest in the same pull request:
 

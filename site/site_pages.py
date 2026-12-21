@@ -193,11 +193,13 @@ def draft_figures(board, name, card=True):
     """Fact-list rows for the task's draft figures: the freeze run's best baseline, shots per basis and the cap."""
     chip = f" {DRAFT_CHIP}" if board["status"] != "frozen" else ""
     rows = []
-    base = draft_baseline(board, name)
+    # Once frozen, the official baseline results are on the board, so the freeze run's row goes.
+    base = draft_baseline(board, name) if board["status"] != "frozen" else None
     if base:
         method, lfr = base
         run = (board.get("main_run") or {}).get("run")
-        where = "main freeze run" if card or not isinstance(run, int) else (
+        linked = isinstance(run, int) and not isinstance(run, bool)
+        where = "main freeze run" if card or not linked else (
             f"<a href='{REPO_ROOT}/actions/runs/{run}'>main freeze run</a>")
         rows.append(f"<dt>Best baseline</dt><dd>{esc(method)}, LFR {pct(lfr)} ({where}) {DRAFT_CHIP}</dd>")
     shots, cap = task_budget(board, name)
@@ -242,7 +244,7 @@ def participate_block(status):
               "When the checks pass, a maintainer starts the official run.", "3-open-a-pull-request")]
     items = "".join(f"<li><b>{t}</b> {d} <a href='{REPO}/SUBMIT.md#{a}'>How</a></li>" for t, d, a in steps)
     note = ("" if status == "frozen" else "<p class=note>The suite is not frozen yet, so every result is labelled "
-            f"draft. <a href='{REPO}/SUBMIT.md'>SUBMIT.md</a> says when submissions open.</p>")
+            f"draft. <a href='{REPO}/SUBMIT.md'>SUBMIT.md</a> explains what that means for an entry.</p>")
     return (f"<section class=participate><h2>Participate</h2><ol class=steps>{items}</ol>{note}"
             f"<p class=note>Questions: <a href='faq.html'>FAQ</a> &middot; <a href='rules.html'>rules</a>.</p>"
             "</section>")

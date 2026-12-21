@@ -6,7 +6,7 @@ An open, automatically evaluated leaderboard for quantum error-correction decode
 
 This README summarizes the rules. [RULES.md](RULES.md) and the evaluator in `evaluator/` are binding.
 
-**Status: draft.** The suite is not frozen. Shot budgets, caps, the baselines' iteration count and the significance bar can still change, every result is labelled `draft`, and nothing here is authoritative until the freeze.
+**Status: draft.** The suite is not frozen, and submissions are open on draft values. Shot budgets, caps, the baselines' iteration count and the significance bar can still change, every result is labelled `draft`, and nothing here is authoritative until the freeze.
 
 ## Tasks
 
