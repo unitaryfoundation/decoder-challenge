@@ -203,6 +203,8 @@ class Runner:
             else:
                 res["preds"] = preds
                 res["self_reported"] = contract.read_meta(out)
+        # What the worker left may belong to UID 65534; a failed cleanup is logged, never fatal.
+        sandbox.remove_tree(d, self.image)
         return res
 
 
@@ -282,7 +284,7 @@ def cmd_checks(args):
     check_manifest()
     rec = {"label": "draft" if not s["frozen"] else "official", "decoder": args.decoder, "tracks": args.tracks,
            "training_regime": args.regime, "checks": {}}
-    with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as wd:
+    with sandbox.work_dir(args.image, dir=os.environ.get("RUNNER_TEMP")) as wd:
         run = Runner(args.image, wd)
         # 1. The split single-fault gate on [[25,1,5]], both bases, plus an empty syndrome per basis.
         models, dets, truth = {}, {}, {}
@@ -447,7 +449,7 @@ def cmd_task(args):
     masks = {}
     cpu = environment_cpu()
     calibration = None
-    with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as wd:
+    with sandbox.work_dir(args.image, dir=os.environ.get("RUNNER_TEMP")) as wd:
         run = Runner(args.image, wd)
         if args.cap_seconds is None:
             # Every job that decodes calibrates on its own CPU. The claimant, the reigning record, a

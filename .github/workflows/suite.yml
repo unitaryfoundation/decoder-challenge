@@ -4,7 +4,10 @@ name: suite
 # pinned runner, lint it with emlint, and fail if any hash or lint outcome
 # differs from suite/tasks/MANIFEST.json. The built manifest and emlint's full
 # reports are uploaded either way, so a deliberate re-pin can be taken from the
-# official platform. Read-only token.
+# official platform. On the weekly schedule a second job also checks the
+# vendored schemas against schemas/PINS.json and, on any suite or schema drift,
+# opens or updates one issue, as drift.yml does; it never opens a pull request
+# or changes a pin. Only that job can write issues; the build is read-only.
 on:
   pull_request:
   push:
@@ -45,3 +48,53 @@ jobs:
             suite/tasks/surface-memory.25-1-5-z-p0.001.dem
             suite/tasks/qldpc-memory.48-4-7-z-p0.0035.dem
             suite/tasks/*.emlint.json
+
+  report:
+    needs: build
+    if: always() && github.event_name == 'schedule' && github.repository == 'unitaryfoundation/decoder-challenge' && needs.build.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write   # the drift report
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true   # a build that failed early uploads nothing; the report says so
+        with:
+          name: built-manifest
+          path: ${{ runner.temp }}/built
+      - name: compare the suite and the schemas with their pins
+        id: drift
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set +e
+          python3 verify/suite_drift_report.py --root . --built "$RUNNER_TEMP/built/built-MANIFEST.json" \
+            --build-result "$BUILD_RESULT" --run-url "$RUN_URL" --out "$RUNNER_TEMP/drift.md"
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+      - name: open or update the drift issue
+        if: steps.drift.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TITLE: Suite or schema drift on the weekly check
+        run: |
+          if [ ! -f "$RUNNER_TEMP/drift.md" ]; then
+            echo "::error::the drift report exited 1 but wrote no report"
+            exit 1
+          fi
+          n=$(gh issue list --repo "$REPO" --state open --limit 100 --search "\"$TITLE\" in:title" \
+            --json number,title -q '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -n "$n" ]; then
+            gh issue edit "$n" --repo "$REPO" --body-file "$RUNNER_TEMP/drift.md"
+          else
+            gh issue create --repo "$REPO" --title "$TITLE" --body-file "$RUNNER_TEMP/drift.md"
+          fi
+      - name: fail when the report could not be written
+        # exit 2 (a script error) or anything else that is not 0 (no drift) or 1 (drift)
+        if: steps.drift.outputs.code != '0' && steps.drift.outputs.code != '1'
+        run: exit 1
