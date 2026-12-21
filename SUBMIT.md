@@ -41,19 +41,22 @@ A decoder must give the same predictions for the same shots, whatever their orde
 
 ```sh
 uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python --require-hashes -r container/requirements.txt -r suite/requirements-build.txt
+uv pip install --require-hashes -r container/requirements.txt -r suite/requirements-build.txt
 git clone --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge ../qldpc-challenge
-.venv/bin/python suite/build.py --board ../qldpc-challenge
+uv run python suite/build.py --board ../qldpc-challenge
 docker build -t decoder-challenge-worker:local -f container/Dockerfile .
 
+# uv pip and uv run use the .venv in this directory; output goes to a scratch directory.
+out=$(mktemp -d)
+
 # The validity checks: the single-fault gate, the smoke check, determinism.
-.venv/bin/python evaluator/evaluate.py checks --submission submissions/my-decoder \
-  --decoder decoder:decoder --regime general --out build/check
+uv run python evaluator/evaluate.py checks --submission submissions/my-decoder \
+  --decoder decoder:decoder --regime general --out "$out/check"
 
 # One task at a few thousand shots, against the current reigning record (draft).
-.venv/bin/python evaluator/evaluate.py task --submission submissions/my-decoder \
+uv run python evaluator/evaluate.py task --submission submissions/my-decoder \
   --decoder decoder:decoder --regime general --task qldpc-memory.72-12-6 --stage A \
-  --shots 2000 --cap-seconds 3600 --draft-seed 1 --out build/check
+  --shots 2000 --cap-seconds 3600 --draft-seed 1 --out "$out/check"
 ```
 
 ## 3. Open a pull request
