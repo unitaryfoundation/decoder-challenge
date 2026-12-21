@@ -1,7 +1,8 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: tests/test_workflow_scripts.py
-#   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: the diagnosis commenter cases dropped (not ported); the tree sweep checks decoder submissions
+#   commit: f80f39f50670e658179f6884896e9714d8677693
+#   adapted: the diagnosis commenter cases dropped (not ported); the tree sweep checks decoder submissions;
+#     upstream's diagnosis timeout and fork-lookup cases not ported (no diagnosis commenter yet)
 """The tree sweep and the drift check."""
 
 import pathlib

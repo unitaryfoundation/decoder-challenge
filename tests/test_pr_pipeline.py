@@ -1,7 +1,8 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: tests/test_pr_pipeline.py
-#   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: decoder-challenge's trusted files and owners; the verify_changed cases dropped (the evaluator runs elsewhere)
+#   commit: f80f39f50670e658179f6884896e9714d8677693
+#   adapted: decoder-challenge's trusted files and owners; the verify_changed cases dropped (the evaluator runs elsewhere);
+#     upstream's merge-queue, verifier-timeout, compatibility-sweep and calibrate-caps cases not ported (none of those exist here)
 """Tests for the trusted-checkout pipeline: validator integrity, the check runner and the workflows."""
 
 import json
@@ -41,6 +42,29 @@ def test_a_changed_trusted_file_fails_until_re_pinned(tmp_path, capsys):
     assert cvi.check(str(root)) == 0
 
 
+@pytest.mark.parametrize("rel", ["hostile/hostile.py", "runner/helpers/mod.py"])
+def test_an_edit_under_hostile_or_a_nested_runner_directory_is_drift(tmp_path, capsys, rel):
+    # The hostile suite behind the go/no-go check, and a helper module in a subdirectory of the
+    # runner, are pinned like any other trusted file: editing one after it is pinned is drift.
+    root = _copy_trusted(tmp_path)
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_text("x = 1\n")
+        assert cvi.update(str(root)) == 0
+    path.write_text(path.read_text() + "\n# edited\n")
+    capsys.readouterr()
+    assert cvi.check(str(root)) == 1
+    assert f"{rel}: changed" in capsys.readouterr().out
+
+
+def test_bytecode_outside_a_cache_is_not_pinned(tmp_path):
+    root = _copy_trusted(tmp_path)
+    (root / "runner" / "sandbox.cpython-312.pyc").write_bytes(b"\0")
+    assert "runner/sandbox.cpython-312.pyc" not in cvi.trusted_files(str(root))
+    assert cvi.check(str(root)) == 0
+
+
 def test_re_pinning_only_the_board_cannot_absorb_drift_elsewhere(tmp_path, capsys):
     # The publish job moves a record and re-pins board/leaders.json alone: an edit to the evaluator
     # on main still fails the check afterwards, where a full --update would have pinned it.
@@ -74,7 +98,9 @@ def test_only_goes_with_update():
 
 
 @pytest.mark.parametrize("rel", [".github/workflows/evil.yaml", ".github/actions/a/action.yml", "verify/sub/mod.py",
-                                 "verify/extra.json", "evaluator/new.py", "runner/new.py", "container/extra.txt"])
+                                 "verify/extra.json", "evaluator/new.py", "runner/new.py", "container/extra.txt",
+                                 "evaluator/sub/mod.py", "runner/sub/mod.py", "container/sub/extra.txt",
+                                 "hostile/new.py"])
 def test_any_new_trusted_file_must_be_pinned(tmp_path, capsys, rel):
     root = _copy_trusted(tmp_path)
     (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -90,7 +116,9 @@ def test_the_trusted_files_are_pinned():
                 "evaluator/evaluate.py", "evaluator/stats.py", "runner/sandbox.py", "runner/worker.py",
                 "container/Dockerfile", "container/requirements.txt", "suite/suite.json",
                 "suite/tasks/MANIFEST.json", "suite/build.py", "baselines/baselines.py", "board/leaders.json",
-                "site/build.py", "site/site_refs.py", "site/site_exports.py", "refs.bib"):
+                "site/build.py", "site/site_refs.py", "site/site_exports.py", "refs.bib",
+                "suite/requirements-build.in", "suite/requirements-build.txt", "hostile/hostile.py",
+                "hostile/jit.py", "freeze/main_run.json"):
         assert rel in files, rel
         assert scope.is_critical(rel), rel
 

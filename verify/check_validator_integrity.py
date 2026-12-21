@@ -1,7 +1,7 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: verify/check_validator_integrity.py
 #   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: decoder-challenge's trusted closure: evaluator, runner, container, suite build and pins, baselines and the board
+#   adapted: decoder-challenge's trusted closure: evaluator, runner, container, hostile suite, suite build, pins and build requirements, baselines, the board and the main freeze run
 """Integrity check for the repo-local production verdict/policy closure (CI).
 
 Validation is only as trustworthy as the entrypoints, local dependencies, schema,
@@ -45,9 +45,15 @@ TRUSTED = (
     "suite/suite.json",
     "suite/tasks/MANIFEST.json",
     "suite/build.py",
+    # The build requirements the host runner installs, hash-locked, outside the
+    # container in every workflow that builds the suite or runs the evaluator.
+    "suite/requirements-build.in",
+    "suite/requirements-build.txt",
     # What every claim is tested against.
     "baselines/baselines.py",
     "board/leaders.json",
+    # The main freeze run's draft baseline figures, which the site build shows.
+    "freeze/main_run.json",
     # The bibliography the site build reads for the references page.
     "refs.bib",
 )
@@ -57,13 +63,16 @@ TRUSTED = (
 # read), schemas/ (the vendored envelope schema and its pin) and .githooks/
 # (the hooks contributors install), recursively; the evaluator and the runner
 # (sandbox, harness, output contract); the worker image's definition and
-# hash-locked requirements; and every file of the site build that renders the
-# board.
-TRUSTED_GLOBS = (".github/**", ".githooks/**", "schemas/**", "verify/**", "evaluator/*.py", "runner/*.py",
-                 "container/*", "site/**")
-# Never pinned: the manifest itself, and caches.
+# hash-locked requirements; the hostile decoders the go/no-go check must
+# contain; and every file of the site build that renders the board. Each is
+# recursive, so a helper module in a subdirectory is pinned too.
+TRUSTED_GLOBS = (".github/**", ".githooks/**", "schemas/**", "verify/**", "evaluator/**", "runner/**",
+                 "container/**", "hostile/**", "site/**")
+# Never pinned: the manifest itself, and caches and compiled bytecode, which
+# .gitignore keeps out of the tree.
 UNTRACKED = ("verify/validator_manifest.json",)
 UNTRACKED_PARTS = ("__pycache__",)
+UNTRACKED_SUFFIXES = (".pyc",)
 
 
 def trusted_files(root=_ROOT):
@@ -73,7 +82,8 @@ def trusted_files(root=_ROOT):
             if not os.path.isfile(path):
                 continue
             relative = os.path.relpath(path, root).replace(os.sep, "/")
-            if relative in UNTRACKED or any(part in UNTRACKED_PARTS for part in relative.split("/")):
+            if (relative in UNTRACKED or relative.endswith(UNTRACKED_SUFFIXES)
+                    or any(part in UNTRACKED_PARTS for part in relative.split("/"))):
                 continue
             if relative not in files:
                 files.append(relative)
@@ -138,8 +148,9 @@ def update(root=_ROOT):
     manifest = {
         "_comment": (
             "Pinned SHA-256 of every trusted file: the evaluator, the runner, "
-            "the worker image, the repository checks, the workflows, the suite pins, the "
-            "baselines, the board, the site build and refs.bib. "
+            "the worker image, the hostile suite, the repository checks, the workflows, "
+            "the suite pins and build requirements, the baselines, the board, the main "
+            "freeze run's figures, the site build and refs.bib. "
             "CI (check_validator_integrity.py) fails if any of these files "
             "drifts from this pin. Re-pin deliberately with "
             "`python verify/check_validator_integrity.py --update` and get "

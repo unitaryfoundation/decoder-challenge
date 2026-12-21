@@ -1,7 +1,8 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: tests/test_check_prose.py
-#   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: decoder-challenge paths in the fixtures; the `synth submit` footer case replaced by an HTML comment; weights instead of circuits left out of the added lines
+#   commit: f80f39f50670e658179f6884896e9714d8677693
+#   adapted: decoder-challenge paths in the fixtures; the `synth submit` footer case replaced by an HTML comment; weights instead of circuits left out of the added lines;
+#     the unfilled-template cases use this repository's template; upstream's fieldnote modify, delete and frontmatter cases not ported
 """Tests for verify/check_prose.py.
 
 Fixtures are synthetic (written to a temp tree) so the suite does not depend on
@@ -208,6 +209,67 @@ def test_sample_pr_body_passes_against_the_real_tree(tmp_path):
     r = run("--files", "--body-file", body)
     assert r.returncode == 0, r.stdout
     assert "prose check ok" in r.stdout
+
+
+TEMPLATE = ROOT / ".github" / "pull_request_template.md"
+
+# What a contributor writes in place of each placeholder of the template. The
+# entry is an existing one, so the filled-in body cites a path the real tree has.
+TEMPLATE_FILLS = {
+    "**Decoder:** `<module>:<attribute>`": "**Decoder:** `decoder:Decoder`",
+    "`general` or `instance_specific`, and why": "`general`: it reads only the detector error model",
+    "`<track>.<code>` for each task": "`qldpc-memory.72-12-6` for each task",
+    "<what the decoder does, in a sentence or two>": "Belief propagation with ordered-statistics post-processing.",
+    "--decoder <module>:<attribute> --regime <regime> --out out` passed": "--decoder decoder:Decoder --regime general --out out` passed",
+    "<none, or the model and tool, also recorded in provenance.agent_model and provenance.agent_harness>": "none",
+    "submissions/<id>": "submissions/baseline-bposd0",
+}
+
+
+def _template_without_comment():
+    body = TEMPLATE.read_text()
+    start, end = body.find("<!--"), body.find("-->")
+    return body[:start] + body[end + 3:] if start >= 0 else body
+
+
+def test_untouched_pull_request_template_is_refused():
+    r = run("--files", "--body-file", TEMPLATE)
+    assert r.returncode == 1, r.stdout
+    assert "unfilled pull request template placeholder" in r.stdout
+
+
+def test_filled_in_pull_request_template_passes(tmp_path):
+    # The trap this guards against: a contributor who fills in every field and
+    # keeps the template's guidance must not be refused for the guidance itself.
+    body = _template_without_comment()
+    for placeholder, fill in TEMPLATE_FILLS.items():
+        assert placeholder in body, f"template no longer carries {placeholder!r}; update TEMPLATE_FILLS"
+        body = body.replace(placeholder, fill)
+    path = tmp_path / "body.md"
+    path.write_text(body)
+    r = run("--files", "--body-file", path)
+    assert r.returncode == 0, r.stdout
+    assert "prose check ok" in r.stdout
+
+
+@pytest.mark.parametrize("placeholder", [p for p in TEMPLATE_FILLS if p != "submissions/<id>"])
+def test_each_unfilled_template_placeholder_is_caught(tmp_path, placeholder):
+    body = _template_without_comment()
+    for other, fill in TEMPLATE_FILLS.items():
+        if other != placeholder:
+            body = body.replace(other, fill)
+    path = tmp_path / "body.md"
+    path.write_text(body)
+    r = run("--files", "--body-file", path)
+    assert r.returncode == 1, r.stdout
+    assert "unfilled pull request template placeholder" in r.stdout
+
+
+@pytest.mark.parametrize("text", ["each entry lives in `submissions/<id>/`",
+                                  "run it with `--decoder <module>:<attribute>`",
+                                  "set `training_regime` to `general` or `instance_specific`"])
+def test_placeholders_outside_the_template_are_not_scaffolding(tree, text):
+    assert problems_for(text, tree) == []
 
 
 @pytest.mark.parametrize(

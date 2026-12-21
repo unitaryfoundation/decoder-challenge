@@ -1,8 +1,9 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: site/site_render.py
-#   commit: 07896f457333dfe81903334aed01090c5ecc182a
+#   commit: f80f39f50670e658179f6884896e9714d8677693
 #   adapted: decoder site constants, the submit link, and attempt-ledger and FAQ links in the navigation;
-#     otherwise unchanged
+#     upstream's og-image share card and fieldnotes link not ported (this board builds no card and has no
+#     fieldnotes page); otherwise unchanged
 """Shared HTML helpers: site URLs, safe URL and JSON embedding, the page head and Markdown.
 
 Also the author formatting, and the hero and footer every page carries.
@@ -152,12 +153,16 @@ def head(title, rel="", page_properties=None, path=None, description=None):
     )
 
 
+_MD_TOKEN = re.compile(r"`(?P<code>[^`]+)`|\[(?P<text>[^\]]+)\]\((?P<url>https?://[^)\s]+)\)")
+_MD_BOLD = re.compile(r"\*\*(.+?)\*\*")
+
+
 def md_to_html(md):
     """Render the small Markdown subset allowed in research notes and fieldnotes.
 
     Render the deliberately small markdown subset allowed in research notes
     and fieldnotes (headings, bold, inline code, fenced code, lists, links,
-    paragraphs). Everything is HTML-escaped first, so a note can never inject
+    paragraphs). Every piece of text is HTML-escaped, so a note can never inject
     markup; anything outside the subset renders as literal text.
     """
     out, in_code, in_list, para = [], False, False, []
@@ -173,12 +178,26 @@ def md_to_html(md):
             out.append("</ul>")
             in_list = False
 
+    def bold(s):
+        return _MD_BOLD.sub(r"<b>\1</b>", html.escape(s))
+
     def inline(s):
-        s = html.escape(s)
-        s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
-        s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
-        s = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r'<a href="\2">\1</a>', s)
-        return s
+        # Code spans and links are cut out first, left to right, and bold is
+        # applied only to the plain text between them and inside a link's
+        # text. So a `**` can never open a tag in one span and close it in
+        # another, nor reach into an href, and the output is always well nested.
+        out, pos = [], 0
+        for m in _MD_TOKEN.finditer(s):
+            out.append(bold(s[pos:m.start()]))
+            if m.group("code") is not None:
+                out.append(f"<code>{html.escape(m.group('code'))}</code>")
+            else:
+                # Notes are contributor text: their links earn no ranking credit.
+                out.append(f'<a href="{html.escape(m.group("url"), quote=True)}" rel="nofollow ugc">'
+                           f"{bold(m.group('text'))}</a>")
+            pos = m.end()
+        out.append(bold(s[pos:]))
+        return "".join(out)
 
     for line in md.splitlines():
         if line.strip().startswith("```"):
