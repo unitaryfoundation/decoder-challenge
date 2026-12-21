@@ -239,8 +239,8 @@ def test_publish_dispatches_no_workflow_and_tells_the_maintainer_to_approve_the_
     assert 'gh pr create --base main --head "$branch" --title "Official result: $SID" --body "$body"' in publish
     body = _results_body(tmp_path, "false", "false")
     assert "Merge pull request #40 at that commit" in body
-    assert "approve the waiting workflow runs on this pull request, or close and reopen it" in body
-    assert "If main has moved on since" in body  # approved runs keep the old merge with main
+    assert "a maintainer closes and reopens this pull request" in body
+    assert "Approving the waiting runs does not help: checks never runs that way." in body
     # The exact list, so dropping one check from it fails here ("required checks" alone would match checks).
     assert "(checks, tests, gonogo, build)" in body
     assert set(REQUIRED) == {"checks", "tests", "gonogo", "build"}
@@ -265,7 +265,7 @@ def test_a_deliberate_rerun_has_no_merge_step_and_names_the_run_it_replaces(tmp_
     assert "previous_run_url" in body
     assert "Merge pull request" not in body and "merge pull request #40 first" not in body
     assert "is already merged" in body
-    assert "approve the waiting workflow runs on this pull request, or close and reopen it" in body
+    assert "a maintainer closes and reopens this pull request" in body
 
 
 def test_publish_reads_the_rerun_flag_and_the_previous_run_for_the_body():
@@ -294,8 +294,8 @@ def test_the_required_checks_run_on_pull_requests_and_publish_dispatches_none_of
 def test_contributing_documents_the_maintainers_approval_of_a_results_pull_request():
     text = (ROOT / "CONTRIBUTING.md").read_text()
     section = text.split("## Results and reigning records", 1)[1].split("\n## ", 1)[0]
-    assert "approves the waiting runs" in section and "closes and reopens it" in section
-    assert "if `main` has moved on since" in section
+    assert "closes and reopens the results pull request" in section
+    assert "a results pull request gets no `checks` run at all" in section
 
 
 # The prepare job's guards, run through bash as the runner runs them, with a fake gh.
