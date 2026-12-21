@@ -669,7 +669,8 @@ FAQ = [
     ("Are the results final?",
      "Not yet. Until the v0.1 suite is frozen, shot budgets, caps, the baselines' iteration count and the "
      "significance bar can still change, every result is labelled draft, and a draft record never replaces a "
-     "reigning record."),
+     "reigning record. Submissions are open on these draft values, and draft attempts do not count toward the "
+     "attempt cap once the suite is frozen."),
 ]
 
 
