@@ -162,7 +162,9 @@ def test_the_required_checks_run_on_pull_requests_and_publish_dispatches_none_of
         if wf in ("pr-checks.yml", "tests.yml"):
             assert "workflow_dispatch" not in on, wf
     checks = (WORKFLOWS / "pr-checks.yml").read_text()
-    assert "inputs.pr_number" not in checks and "pull-requests: read" not in checks
+    assert "inputs.pr_number" not in checks
+    # Kept for the duplicate check, which lists the other open pull requests (#96).
+    assert "      pull-requests: read" in checks
     assert "    if: github.event_name == 'pull_request'\n" in checks
 
 
