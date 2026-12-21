@@ -99,12 +99,24 @@ def test_only_goes_with_update():
         cvi.main(["--only", "board/leaders.json"])
 
 
+def _case_insensitive(directory):
+    """Whether ``directory``'s file system ignores case: a probe file is found under its other-case name."""
+    probe = directory / "case-probe"
+    probe.write_text("")
+    try:
+        return (directory / "CASE-PROBE").exists()
+    finally:
+        probe.unlink()
+
+
 @pytest.mark.parametrize("rel", [".github/workflows/evil.yaml", ".github/actions/a/action.yml", "verify/sub/mod.py",
                                  "verify/extra.json", "evaluator/new.py", "runner/new.py", "container/extra.txt",
                                  "evaluator/sub/mod.py", "runner/sub/mod.py", "container/sub/extra.txt",
                                  "hostile/new.py", "cli/statistics.py", "cli/sub/mod.py", "GNUmakefile",
                                  "makefile"])
 def test_any_new_trusted_file_must_be_pinned(tmp_path, capsys, rel):
+    if rel == "makefile" and _case_insensitive(tmp_path):
+        pytest.skip("case-insensitive file system (macOS, say): writing makefile would overwrite Makefile")
     root = _copy_trusted(tmp_path)
     (root / rel).parent.mkdir(parents=True, exist_ok=True)
     (root / rel).write_text("x\n")
