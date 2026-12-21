@@ -2,7 +2,8 @@
 #   path: site/site_render.py
 #   commit: 07896f457333dfe81903334aed01090c5ecc182a
 #   adapted: decoder site constants, the submit link, and attempt-ledger and FAQ links in the navigation;
-#     otherwise unchanged
+#     md_to_html tokenises inline Markdown before escaping each piece, links only to absolute http(s) URLs
+#     through safe_url, and drops control and bidirectional characters; otherwise unchanged
 """Shared HTML helpers: site URLs, safe URL and JSON embedding, the page head and Markdown.
 
 Also the author formatting, and the hero and footer every page carries.
@@ -152,14 +153,50 @@ def head(title, rel="", page_properties=None, path=None, description=None):
     )
 
 
-def md_to_html(md):
-    """Render the small Markdown subset allowed in research notes and fieldnotes.
+_INLINE = re.compile(r"`([^`\n]+)`|\[([^\]\n]{1,200})\]\(([^()\s]{1,2000})\)|\*\*(.+?)\*\*")
+_UNSAFE_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 
-    Render the deliberately small markdown subset allowed in research notes
-    and fieldnotes (headings, bold, inline code, fenced code, lists, links,
-    paragraphs). Everything is HTML-escaped first, so a note can never inject
-    markup; anything outside the subset renders as literal text.
+
+def _md_link(text, url):
+    """A link to an absolute http(s) URL, or the Markdown as literal text for any other destination."""
+    try:
+        href = safe_url(url, allow_relative=False)
+    except ValueError:
+        return html.escape(f"[{text}]({url})")
+    return f'<a href="{href}" rel="nofollow noopener noreferrer ugc">{html.escape(text)}</a>'
+
+
+def _md_inline(s, bold=True):
+    """Inline Markdown: code spans, links and bold. Every piece of text is escaped on its own."""
+    out, pos = [], 0
+    for m in _INLINE.finditer(s):
+        out.append(html.escape(s[pos:m.start()]))
+        code, text, url, strong = m.groups()
+        if code is not None:
+            out.append(f"<code>{html.escape(code)}</code>")
+        elif text is not None:
+            out.append(_md_link(text, url))
+        elif bold:
+            out.append(f"<b>{_md_inline(strong, bold=False)}</b>")
+        else:
+            out.append(html.escape(m.group(0)))
+        pos = m.end()
+    out.append(html.escape(s[pos:]))
+    return "".join(out)
+
+
+def md_to_html(md):
+    """Render the small Markdown subset allowed in entry notes (notes/<id>.md) as HTML.
+
+    Headings (# to ####, shown as h3 to h5 under the page's own h2), paragraphs,
+    bullet lists, **bold**, inline code, fenced code blocks and links to
+    absolute http or https URLs. A note is contributor text, so nothing in it
+    can reach the page as markup: raw HTML, a javascript:, data: or relative
+    link, an image and anything else outside the subset render as literal,
+    escaped text, and control and bidirectional-override characters are
+    dropped. Links carry rel=nofollow noopener noreferrer ugc.
     """
+    md = _UNSAFE_CHARS.sub("", str(md))
     out, in_code, in_list, para = [], False, False, []
 
     def flush_para():
@@ -172,13 +209,6 @@ def md_to_html(md):
         if in_list:
             out.append("</ul>")
             in_list = False
-
-    def inline(s):
-        s = html.escape(s)
-        s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
-        s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
-        s = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r'<a href="\2">\1</a>', s)
-        return s
 
     for line in md.splitlines():
         if line.strip().startswith("```"):
@@ -194,21 +224,21 @@ def md_to_html(md):
         if m:
             flush_para()
             close_list()
-            lvl = min(len(m.group(1)) + 2, 5)  # note h1 -> page h3
-            out.append(f"<h{lvl}>{inline(m.group(2))}</h{lvl}>")
+            lvl = len(m.group(1)) + 2  # note h1 -> page h3
+            out.append(f"<h{lvl}>{_md_inline(m.group(2))}</h{lvl}>")
             continue
         if re.match(r"\s*[-*]\s+", line):
             flush_para()
             if not in_list:
                 out.append("<ul>")
                 in_list = True
-            out.append("<li>" + inline(re.sub(r"\s*[-*]\s+", "", line, count=1)) + "</li>")
+            out.append("<li>" + _md_inline(re.sub(r"\s*[-*]\s+", "", line, count=1)) + "</li>")
             continue
         if not line.strip():
             flush_para()
             close_list()
             continue
-        para.append(inline(line.strip()))
+        para.append(_md_inline(line.strip()))
     flush_para()
     close_list()
     if in_code:

@@ -777,3 +777,132 @@ def test_a_fresh_seed_pair_run_that_decoded_nothing_still_shows_its_outcome(tmp_
     rows = {r["task"]: r for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"]}
     assert set(rows) == {SURF} and rows[SURF]["significant_record"]
     assert "fp" in read(tmp_path, f"tasks/{SURF}.html") and "fp" not in read(tmp_path, f"tasks/{QL}.html")
+
+
+# --- progress charts and entry notes ---
+
+import site_charts  # noqa: E402
+import site_render  # noqa: E402
+
+
+def add_baseline(root, sid, task, failures):
+    add_entry(root, sid, {task: task_result(task, pooled(failures))})
+    path = root / "board" / "results" / f"{sid}.json"
+    doc = json.loads(path.read_text())
+    doc["baseline"] = True
+    path.write_text(json.dumps(doc))
+
+
+def charts(html_text):
+    return re.findall(r"<svg class=chart.*?</svg>", html_text, re.S)
+
+
+def test_task_pages_chart_the_running_best_per_regime_with_records_and_baseline_lines(tmp_path):
+    root = tree(tmp_path)
+    add_baseline(root, "baseline-bplsd0", QL, 40)
+    add_baseline(root, "baseline-bposd0", QL, 44)
+    add_entry(root, "a1", {QL: task_result(QL, pooled(42))})
+    add_entry(root, "a2", {QL: task_result(QL, pooled(30))}, record=(QL,))
+    add_entry(root, "a3", {QL: task_result(QL, pooled(35))})
+    add_entry(root, "z0", {QL: task_result(QL, pooled(0))}, regime="instance_specific")
+    add_entry(root, "s1", {SURF: task_result(SURF, pooled(12))})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, f"tasks/{QL}.html")
+    general, specific = charts(page)
+    assert general.count("<circle") == 3 and general.count('class="pt sig"') == 1
+    assert "a2: LFR 0.015 &middot; significant record" in general
+    assert general.count("<line class=base") == 2 and "BP+LSD-0" in general and "BP+OSD-0" in general
+    assert 'aria-label="Best pooled LFR on qldpc-memory.72-12-6, general, after each result"' in general
+    # The running best never rises (SVG y grows downwards), and it starts from the best baseline.
+    d = re.search(r'class=run d="([^"]+)"', general).group(1)
+    ys = [float(y) for y in re.findall(r"[ML][\d.]+,([\d.]+)", d)]
+    assert all(later >= earlier - 1e-9 for earlier, later in zip(ys, ys[1:])) and ys[-1] > ys[0]
+    assert specific.count("<circle") == 1 and "z0: LFR 0<" in specific and "text-anchor=end>0</text>" in specific
+    assert "dashed lines the pinned baselines" in page
+    # A task with an entry but no baseline on the board falls back to the freeze run's draft baseline, if any.
+    assert len(charts(read(tmp_path, f"tasks/{SURF}.html"))) == 1
+    # Before any non-baseline entry is valid, there is no chart.
+    assert charts(read(tmp_path, "tasks/qldpc-memory.56-6-7.html")) == []
+
+
+def test_the_running_best_line_steps_down_only():
+    svg = site_charts.running_best_svg([("a", 0.02, False, False), ("b", 0.01, True, True), ("c", 0.03, False, False)],
+                                       [("base", 0.025)], "x")
+    d = re.search(r'class=run d="([^"]+)"', svg).group(1)
+    ys = [float(y) for y in re.findall(r"[ML][\d.]+,([\d.]+)", d)]
+    assert all(later >= earlier - 1e-9 for earlier, later in zip(ys, ys[1:]))  # SVG y grows downwards
+    assert "significant record (draft)" in svg
+    assert site_charts.running_best_svg([], [("base", 0.1)], "x") == ""
+    assert site_charts.running_best_svg([("a", float("nan"), False, False)], [], "x") == ""
+
+
+def test_chart_labels_are_escaped():
+    svg = site_charts.running_best_svg([("<script>alert(1)</script>", 0.1, False, False)],
+                                       [("<img src=x onerror=alert(1)>", 0.2)], "<b>label</b>")
+    assert "<script>" not in svg and "<img" not in svg and "<b>" not in svg
+    assert "&lt;script&gt;" in svg and "&lt;img src=x" in svg
+
+
+HOSTILE_NOTE = """# Method <script>alert(1)</script>
+
+Plain **bold <i>x</i>** and `<code>` and <img src=x onerror=alert(1)>.
+<!-- hidden --> <a href="javascript:alert(1)">raw link</a>
+
+- [ok](https://example.org/a?b=1&c=2)
+- [js](javascript:alert(1)) [JS](JaVaScRiPt:alert(1)) [data](data:text/html,<script>x</script>)
+- [rel](../../etc/passwd) [proto](//evil.example/x) [quote](https://e.example/"onmouseover="x)
+- ![img](https://evil.example/i.png) [**nested [x](https://e.example)**](https://e.example)
+- bidi ‮evil‬ and a nul \x00 here
+
+```
+</pre><script>alert(2)</script>
+```
+"""
+
+
+def test_a_hostile_note_renders_as_inert_text(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "a1", {QL: task_result(QL, pooled(30))})
+    (root / "notes").mkdir()
+    (root / "notes" / "a1.md").write_text(HOSTILE_NOTE, encoding="utf-8")
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, "entries/a1.html")
+    note = page.split("<div class=notebody>", 1)[1].split("</div></div>", 1)[0]
+    for bad in ("<script", "<img", "<i>", "<!--", "<a href=\"javascript", "javascript:alert(1)\"",
+                "href=\"data:", "href=\"../", "href=\"//", "onmouseover=\"", "‮", "\x00"):
+        assert bad not in note, bad
+    links = re.findall(r'<a href="([^"]*)"', note)
+    assert links[0] == "https://example.org/a?b=1&amp;c=2" and all(u.startswith("https://") for u in links)
+    assert note.count('rel="nofollow noopener noreferrer ugc"') == len(links)
+    assert "<h3>Method &lt;script&gt;alert(1)&lt;/script&gt;</h3>" in note
+    assert "<b>bold &lt;i&gt;x&lt;/i&gt;</b>" in note and "<code>&lt;code&gt;</code>" in note
+    assert "[js](javascript:alert(1))" in note and "&lt;/pre&gt;&lt;script&gt;" in note
+    assert "notes/a1.md" in page and "not checked by the evaluator" in page
+
+
+def test_notes_are_optional_and_only_regular_small_utf8_files_render(tmp_path):
+    root = tree(tmp_path)
+    for sid in ("plain", "none", "linked", "big", "latin", "dir"):
+        add_entry(root, sid, {QL: task_result(QL, pooled(30))})
+    notes = root / "notes"
+    notes.mkdir()
+    (notes / "plain.md").write_text("A **short** note.\n")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("SECRET")
+    (notes / "linked.md").symlink_to(secret)
+    (notes / "big.md").write_text("x" * (site_data.MAX_NOTE_BYTES + 1))
+    (notes / "latin.md").write_bytes("café".encode("latin-1"))
+    (notes / "dir.md").mkdir()
+    build.build(tmp_path / "out", root=root)
+    assert "<p>A <b>short</b> note.</p>" in read(tmp_path, "entries/plain.html")
+    for sid in ("none", "linked", "big", "latin", "dir"):
+        page = read(tmp_path, f"entries/{sid}.html")
+        assert "Notes from the authors" not in page and "SECRET" not in page, sid
+
+
+def test_md_to_html_links_only_to_absolute_web_urls():
+    assert site_render.md_to_html("[a](https://x.example/p)") == \
+        '<p><a href="https://x.example/p" rel="nofollow noopener noreferrer ugc">a</a></p>'
+    for md in ("[a](mailto:x@y)", "[a](ftp://x)", "[a](/abs)", "[a](rel.md)", "[a](https:no-host)"):
+        out = site_render.md_to_html(md)
+        assert "<a " not in out and "[a](" in out, md
