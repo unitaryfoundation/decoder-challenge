@@ -6,9 +6,11 @@
 """Tests for the trusted-checkout pipeline: validator integrity, the check runner and the workflows."""
 
 import json
+import os
 import pathlib
 import re
 import shutil
+import subprocess
 
 import pytest
 
@@ -236,8 +238,10 @@ WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
 def test_workflow_trust_boundary(path):
     text = path.read_text()
     # pull_request_target runs with the base repository's token and context. It is allowed only in
-    # pr-checks.yml, whose checks job treats the pull request as data (test_pr_checks_target_job_runs_no_pr_code).
-    if path.name != "pr-checks.yml":
+    # pr-checks.yml, and there only in the exact shape pr_checks_violations allows.
+    if path.name == "pr-checks.yml":
+        assert pr_checks_violations(text) == []
+    else:
         assert "pull_request_target" not in text
     assert re.search(r"^permissions:\n  contents: read\n", text, re.M), "default permissions must be read-only"
     for uses in re.findall(r"uses:\s*(\S+)", text):
@@ -253,41 +257,371 @@ def test_workflow_trust_boundary(path):
                 assert re.match(r"\s+[A-Z_]+: \$\{\{ " + re.escape(field) + r" \}\}$", line), line
 
 
-def test_the_checks_job_runs_only_trusted_code():
-    text = (ROOT / ".github" / "workflows" / "pr-checks.yml").read_text()
-    job = text.split("\n  checks:\n", 1)[1].split("\n  sweep:\n", 1)[0]
-    assert "path: submitted" in job and "git worktree add --detach ../trusted" in job
-    for line in job.splitlines():
-        if line.strip().startswith(("run:", "python3 ")):
-            assert "../submitted/" not in line.split("--root")[0], line
-    assert "working-directory: submitted" in job.split("git worktree add")[0].split("- name:")[-1]
-    assert job.count("working-directory: trusted") == 1
-
-
 def test_the_drift_workflow_runs_only_in_this_repository():
     text = (ROOT / ".github" / "workflows" / "drift.yml").read_text()
     assert "if: github.repository == 'unitaryfoundation/decoder-challenge'" in text
 
 
-def test_pr_checks_target_job_runs_no_pr_code():
-    # The checks job runs on pull_request_target, so the workflow file is always the base branch's
-    # copy and a pull request cannot stub the job that reports `checks` on it (issue #75). It may
-    # only check the pull request out as data: at its exact head commit, without credentials, with
-    # read-only permissions and no secrets, and every check runs from trusted/ against ../submitted.
-    text = (ROOT / ".github" / "workflows" / "pr-checks.yml").read_text()
-    on = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
-    assert re.search(r"^  pull_request_target:\n", on, re.M) and not re.search(r"^  pull_request:", on, re.M)
-    job = text.split("\n  checks:\n", 1)[1].split("\n  sweep:\n", 1)[0]
-    assert "    if: github.event_name == 'pull_request_target'\n" in job
-    assert "    permissions:\n      contents: read\n      pull-requests: read" in job
-    assert ": write" not in job and "${{ secrets." not in job
-    assert "ref: ${{ github.event.pull_request.head.sha }}" in job
-    assert job.count("persist-credentials: false") == job.count("actions/checkout@") == 1
-    # Code runs only from trusted/: every step that runs a command works in trusted/ or only uses git
-    # and printf in submitted/, and no command names a file inside submitted/ to run.
-    for step in job.split("      - ")[1:]:
-        run = step.split("run:", 1)[1] if "run:" in step else ""
-        if "working-directory: submitted" in step:
-            assert "python" not in run and "bash " not in run and "sh " not in run, step
-    assert not re.search(r"(python3?|bash|sh|source|\.)\s+\.\./submitted", job)
-    assert "python3 verify/run_pr_checks.py --root ../submitted" in job
+# --- pr-checks.yml: the only workflow on pull_request_target ---
+#
+# The checks job runs with the base repository's context and checks out the pull request's head commit,
+# so it must treat that tree as data (issue #75). No YAML parser is installed for the tests, so this reads
+# the file's structure from its indentation, strictly: any line it does not expect is a violation, and so
+# is any key, step, input or command outside the allowlist below. A change to the job means a change here.
+
+PR_CHECKS = ROOT / ".github" / "workflows" / "pr-checks.yml"
+_KEY = re.compile(r"(?P<key>[A-Za-z0-9_-]+):(?:[ ](?P<value>.*))?")
+_ON = {"pull_request_target": {"types": "[opened, synchronize, reopened, edited]"}, "push": {"branches": "[main]"}}
+_CHECKOUT_WITH = {
+    "path": "submitted",
+    "ref": "${{ github.event.pull_request.head.sha }}",
+    "fetch-depth": "0",
+    "persist-credentials": "false",
+    "allow-unsafe-pr-checkout": "true",
+}
+_CAPTURE_ENV = {
+    "PR_BODY": "${{ github.event.pull_request.body }}",
+    "PR_BASE": "${{ github.base_ref }}",
+    "PR_AUTHOR": "${{ github.event.pull_request.user.login }}",
+}
+_CAPTURE_RUN = """\
+printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr_body.md"
+printf '%s' "$PR_BASE" > "$RUNNER_TEMP/pr_base"
+printf '%s' "$PR_AUTHOR" > "$RUNNER_TEMP/pr_author\""""
+_MERGE_RUN = """\
+base=$(cat "$RUNNER_TEMP/pr_base")
+git worktree add --detach ../trusted "origin/$base"
+git --attr-source="origin/$base" -c user.name=pr-checks -c user.email=pr-checks@localhost \\
+  merge --quiet --no-edit "origin/$base" \\
+  || { echo "::error::the pull request does not merge cleanly into $base"; exit 1; }"""
+_CHECKS_RUN = """\
+BASE=$(cat "$RUNNER_TEMP/pr_base")
+PR_AUTHOR=$(cat "$RUNNER_TEMP/pr_author")
+export GIT_ATTR_SOURCE="origin/$BASE"
+if [ -f verify/run_pr_checks.py ]; then
+  python3 verify/run_pr_checks.py --root ../submitted --base "origin/$BASE" \\
+    --author "$PR_AUTHOR" --body-file "$RUNNER_TEMP/pr_body.md"
+elif [ -f verify/validator_manifest.json ]; then
+  echo "::error::verify/run_pr_checks.py is missing from the trusted checkout"
+  exit 1
+else
+  echo "the base branch has no checks yet (no verify/validator_manifest.json); skipping"
+fi"""
+# (step name, {key: expected value}); "with" and "env" map to their exact inputs, "uses" to a pattern.
+_CHECKS_STEPS = [
+    ("check out the submitted tree (data only, never run)",
+     {"uses": re.compile(r"actions/checkout@[0-9a-f]{40}"), "with": _CHECKOUT_WITH}),
+    ("capture the PR body, base and author", {"env": _CAPTURE_ENV, "run": _CAPTURE_RUN}),
+    ("check out the trusted tree (base branch), and merge it into the submitted tree",
+     {"working-directory": "submitted", "run": _MERGE_RUN}),
+    ("repository checks (from trusted/)", {"working-directory": "trusted", "run": _CHECKS_RUN}),
+]
+_BANNED = [
+    (re.compile(r"submodules"), "submodules"),
+    (re.compile(r"\blfs\b"), "lfs"),
+    (re.compile(r"id-token"), "id-token"),
+    (re.compile(r"hooksPath", re.I), "hooksPath"),
+    (re.compile(r"PYTHONPATH"), "PYTHONPATH"),
+    (re.compile(r"\bmake\b"), "make"),
+    (re.compile(r"\bpip3?\b"), "pip"),
+    (re.compile(r"\b(cd|pushd)\s+[\"']?(\.\./)?submitted"), "cd into submitted/"),
+    (re.compile(r"(^|\s)-C\s*[\"']?(\.\./)?submitted"), "-C into submitted/"),
+    (re.compile(r":\s*write\b"), "write permission"),
+    (re.compile(r"secrets\."), "secret"),
+]
+
+
+def _scalar(value):
+    """A scalar's text without a trailing comment."""
+    return re.sub(r"\s+#.*$", "", value or "").strip()
+
+
+def _indent(line):
+    return len(line) - len(line.lstrip(" "))
+
+
+def _mapping(lines, where, out):
+    """{key: (value, child lines)} for a block mapping whose entries all sit at the first line's indent.
+
+    Appends a violation to ``out`` for a line it cannot read, a duplicate key or an odd indent.
+    """
+    result = {}
+    if not lines:
+        return result
+    ind = _indent(lines[0])
+    key = None
+    for line in lines:
+        if _indent(line) > ind and key is not None:
+            result[key][1].append(line)
+            continue
+        m = _KEY.fullmatch(line[ind:]) if _indent(line) == ind else None
+        if not m:
+            out.append(f"{where}: unexpected line {line.strip()!r}")
+            key = None
+            continue
+        key = m["key"]
+        if key in result:
+            out.append(f"{where}: duplicate key {key!r}")
+        result[key] = (m["value"] or "", [])
+    for k, (value, children) in result.items():
+        if children and _indent(children[0]) != ind + 2:
+            out.append(f"{where}.{k}: unexpected indent")
+    return result
+
+
+def _sequence(lines, where, out):
+    """The block mappings of a block sequence (`- key: ...` items at the first line's indent)."""
+    items = []
+    if not lines:
+        return items
+    ind = _indent(lines[0])
+    for line in lines:
+        if _indent(line) == ind and line[ind:].startswith("- "):
+            items.append([" " * (ind + 2) + line[ind + 2:]])
+        elif _indent(line) > ind + 1 and items:
+            items[-1].append(line)
+        else:
+            out.append(f"{where}: unexpected line {line.strip()!r}")
+    return [_mapping(item, f"{where}[{i}]", out) for i, item in enumerate(items)]
+
+
+def _block(value, children, where, out):
+    """The text of a `|` block scalar, dedented, with its comment and blank lines left out."""
+    if value != "|":
+        out.append(f"{where}: must be a `|` block, not {value!r}")
+        return None
+    ind = min((_indent(c) for c in children), default=0)
+    return "\n".join(c[ind:] for c in children if not c.strip().startswith("#"))
+
+
+def _flat(entry, where, out):
+    """{key: value} for a mapping of plain scalars, such as `with:` or `env:`."""
+    value, children = entry
+    if _scalar(value):
+        out.append(f"{where}: must be a block mapping, not {value!r}")
+    found = {}
+    for k, (v, grand) in _mapping(children, where, out).items():
+        if grand:
+            out.append(f"{where}.{k}: must be a plain value")
+        found[k] = _scalar(v)
+    return found
+
+
+def _expect_keys(mapping, keys, where, out):
+    if set(mapping) != set(keys):
+        out.append(f"{where}: keys {sorted(mapping)}, expected exactly {sorted(keys)}")
+
+
+def pr_checks_violations(text):
+    """Every way ``text`` (pr-checks.yml) departs from the allowed shape, as a list of messages.
+
+    The jobs are exactly `checks` and `sweep`; `sweep` runs only on push; `checks` has exactly the steps
+    of _CHECKS_STEPS, each with exactly its keys, inputs, environment and commands; the workflow and job
+    permissions are exactly read-only as now; and nothing names a submodule, LFS, an OIDC token, a hooks
+    path, PYTHONPATH, make, pip, a secret, a write permission or a cd or -C into submitted/.
+    """
+    out = []
+    lines = [line.rstrip() for line in text.splitlines()]
+    if any("\t" in line for line in lines):
+        out.append("tab in the file")
+    lines = [line for line in lines if line.strip() and not line.lstrip().startswith("#")]
+    code = "\n".join(lines)
+    for pattern, what in _BANNED:
+        if pattern.search(code):
+            out.append(f"names {what}")
+    top = _mapping(lines, "<top>", out)
+    _expect_keys(top, ("name", "on", "permissions", "concurrency", "jobs"), "<top>", out)
+
+    if "on" in top:
+        on = _mapping(top["on"][1], "on", out)
+        if _scalar(top["on"][0]):
+            out.append("on: must be a block mapping")
+        _expect_keys(on, _ON, "on", out)
+        for event, settings in _ON.items():
+            if event in on and _flat(on[event], f"on.{event}", out) != settings:
+                out.append(f"on.{event}: expected exactly {settings}")
+    if "permissions" in top and _flat(top["permissions"], "permissions", out) != {"contents": "read"}:
+        out.append("permissions: the workflow's must be exactly contents: read")
+
+    jobs = _mapping(top["jobs"][1], "jobs", out) if "jobs" in top else {}
+    _expect_keys(jobs, ("checks", "sweep"), "jobs", out)
+
+    if "sweep" in jobs:
+        sweep = _mapping(jobs["sweep"][1], "sweep", out)
+        _expect_keys(sweep, ("if", "runs-on", "timeout-minutes", "steps"), "sweep", out)
+        if _scalar(sweep.get("if", ("",))[0]) != "github.event_name == 'push'":
+            out.append("sweep: must run only on push (if: github.event_name == 'push')")
+
+    if "checks" in jobs:
+        checks = _mapping(jobs["checks"][1], "checks", out)
+        _expect_keys(checks, ("if", "runs-on", "timeout-minutes", "permissions", "steps"), "checks", out)
+        if _scalar(checks.get("if", ("",))[0]) != "github.event_name == 'pull_request_target'":
+            out.append("checks: must run only on pull_request_target")
+        if _scalar(checks.get("runs-on", ("",))[0]) != "ubuntu-24.04":
+            out.append("checks: must run on ubuntu-24.04 (git 2.40 or later, for --attr-source)")
+        if "permissions" in checks and (_flat(checks["permissions"], "checks.permissions", out)
+                                        != {"contents": "read", "pull-requests": "read"}):
+            out.append("checks.permissions: must be exactly contents: read and pull-requests: read")
+        steps = _sequence(checks["steps"][1], "checks.steps", out) if "steps" in checks else []
+        names = [_scalar(step.get("name", ("",))[0]) for step in steps]
+        if names != [name for name, _ in _CHECKS_STEPS]:
+            out.append(f"checks.steps: names {names}, expected exactly {[name for name, _ in _CHECKS_STEPS]}")
+        for step, (name, expected) in zip(steps, _CHECKS_STEPS):
+            where = f"checks.steps[{name}]"
+            _expect_keys(step, ("name", *expected), where, out)
+            for key, want in expected.items():
+                if key not in step:
+                    continue
+                value, children = step[key]
+                if key in ("with", "env"):
+                    got = _flat(step[key], f"{where}.{key}", out)
+                    if got != want:
+                        out.append(f"{where}.{key}: {got}, expected exactly {want}")
+                elif key == "run":
+                    got = _block(value, children, f"{where}.run", out)
+                    if got is not None and got != want:
+                        out.append(f"{where}.run: the commands differ from the allowed text")
+                elif isinstance(want, re.Pattern):
+                    if children or not want.fullmatch(_scalar(value)):
+                        out.append(f"{where}.{key}: {_scalar(value)!r} does not match {want.pattern}")
+                elif children or _scalar(value) != want:
+                    out.append(f"{where}.{key}: {_scalar(value)!r}, expected {want!r}")
+    return out
+
+
+def test_pr_checks_has_the_allowed_shape():
+    assert pr_checks_violations(PR_CHECKS.read_text()) == []
+
+
+_EXTRA_JOB = """
+  again:
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: python3 cli/decoder.py check
+"""
+_CHECKS_HEADER = "      - name: repository checks (from trusted/)\n"
+_RUN_CALL = "            python3 verify/run_pr_checks.py --root ../submitted"
+_MERGE_LINE = '          git --attr-source="origin/$base" -c user.name=pr-checks -c user.email=pr-checks@localhost \\\n'
+# (id, old, new): each edit, applied to the real file, must be reported. The first eleven are the edits
+# the review of #98 found passing every test.
+MUTATIONS = [
+    ("step that cds into submitted", _CHECKS_HEADER,
+     "      - name: try it\n        run: (cd ../submitted && python3 cli/decoder.py check)\n" + _CHECKS_HEADER),
+    ("pip install from submitted", _RUN_CALL,
+     "            pip install -r ../submitted/tests/requirements.txt\n" + _RUN_CALL),
+    ("make -C submitted", _RUN_CALL, "            make -C ../submitted check\n" + _RUN_CALL),
+    ("PYTHONPATH on the checks", _RUN_CALL, _RUN_CALL.replace("python3", "PYTHONPATH=../submitted python3")),
+    ("make setup in submitted", '          base=$(cat "$RUNNER_TEMP/pr_base")\n',
+     '          base=$(cat "$RUNNER_TEMP/pr_base")\n          make setup\n'),
+    ("submodules on the checkout", "          fetch-depth: 0\n", "          fetch-depth: 0\n          submodules: recursive\n"),
+    ("lfs on the checkout", "          fetch-depth: 0\n", "          fetch-depth: 0\n          lfs: true\n"),
+    ("hooksPath on the merge", "-c user.name=pr-checks", "-c core.hooksPath=.githooks -c user.name=pr-checks"),
+    ("merge removed", _MERGE_LINE + '            merge --quiet --no-edit "origin/$base" \\\n'
+     '            || { echo "::error::the pull request does not merge cleanly into $base"; exit 1; }\n', ""),
+    ("id-token at the workflow level", "permissions:\n  contents: read\n",
+     "permissions:\n  contents: read\n  id-token: write\n"),
+    ("a second job on pull_request_target", "        run: python3 verify/check_result_bindings.py --root .\n",
+     "        run: python3 verify/check_result_bindings.py --root .\n" + _EXTRA_JOB),
+    # Beyond the review's list.
+    ("attributes from the pull request again", '--attr-source="origin/$base" ', ""),
+    ("prose check reads the pull request's attributes", '          export GIT_ATTR_SOURCE="origin/$BASE"\n', ""),
+    ("credentials persisted", "          persist-credentials: false\n          # checkout refuses",
+     "          persist-credentials: true\n          # checkout refuses"),
+    ("contents write on the job", "      contents: read\n      pull-requests: read",
+     "      contents: write\n      pull-requests: read"),
+    ("another checkout input", "          fetch-depth: 0\n", "          fetch-depth: 0\n          clean: false\n"),
+    ("a different action", "uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path",
+     "uses: someone/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          path"),
+    ("shell override on a step", "        working-directory: trusted\n",
+     "        working-directory: trusted\n        shell: python {0}\n"),
+    ("checks working in submitted", "        working-directory: trusted\n", "        working-directory: submitted\n"),
+    ("sweep on every event", "    if: github.event_name == 'push'\n", ""),
+    ("pull_request trigger added", "  push:\n    branches: [main]\n",
+     "  push:\n    branches: [main]\n  pull_request:\n"),
+    ("flow-style job", "\n  sweep:\n", "\n  extra: {runs-on: ubuntu-24.04}\n  sweep:\n"),
+    ("a secret in the environment", "          PR_AUTHOR: ${{ github.event.pull_request.user.login }}\n",
+     "          PR_AUTHOR: ${{ github.event.pull_request.user.login }}\n          TOKEN: ${{ secrets.GITHUB_TOKEN }}\n"),
+]
+
+
+@pytest.mark.parametrize("old,new", [m[1:] for m in MUTATIONS], ids=[m[0] for m in MUTATIONS])
+def test_pr_checks_guard_reports_each_unsafe_edit(old, new):
+    text = PR_CHECKS.read_text()
+    assert text.count(old) == 1, "the mutation no longer applies to pr-checks.yml; update it"
+    assert pr_checks_violations(text.replace(old, new)) != []
+
+
+def _merge_step():
+    """The merge step's commands, as the checks job runs them."""
+    return dict(_CHECKS_STEPS)["check out the trusted tree (base branch), and merge it into the submitted tree"]["run"]
+
+
+def _git_at_least(*want):
+    m = re.search(r"(\d+)\.(\d+)", subprocess.run(["git", "--version"], capture_output=True, text=True).stdout)
+    return m is not None and tuple(map(int, m.groups())) >= want
+
+
+def _union_pr(tmp_path):
+    """A clone-like repo on a pull request that conflicts with main and adds `merge=union` for that file."""
+    repo = tmp_path / "submitted"
+    repo.mkdir()
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *args], cwd=repo, check=True,
+                       capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    (repo / "pins.txt").write_text("a\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    git("checkout", "-q", "-b", "pr")
+    (repo / "pins.txt").write_text("a\npr\n")
+    (repo / ".gitattributes").write_text("pins.txt merge=union\n")
+    (repo / "notes.md").write_text("an added line\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "pr")
+    git("checkout", "-q", "main")
+    (repo / "pins.txt").write_text("a\nmain\n")
+    git("commit", "-q", "-am", "main moved")
+    git("update-ref", "refs/remotes/origin/main", "main")
+    git("checkout", "-q", "--detach", "pr")
+    (tmp_path / "temp").mkdir()
+    (tmp_path / "temp" / "pr_base").write_text("main")
+    return repo
+
+
+@pytest.mark.skipif(not _git_at_least(2, 40), reason="--attr-source needs git 2.40 (ubuntu-24.04 runners have it)")
+@pytest.mark.parametrize("from_base", [True, False], ids=["base attributes", "pull request attributes"])
+def test_the_merge_ignores_the_pull_requests_gitattributes(tmp_path, from_base):
+    # A pull request's `merge=union` would let a branch that conflicts with the base merge locally, so the
+    # checks would judge a tree GitHub never builds. The step reads attributes from the base instead.
+    repo = _union_pr(tmp_path)
+    script = _merge_step() if from_base else _merge_step().replace('--attr-source="origin/$base" ', "")
+    env = {**os.environ, "RUNNER_TEMP": str(tmp_path / "temp")}
+    for var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_ATTR_SOURCE"):
+        env.pop(var, None)
+    done = subprocess.run(["bash", "-c", script], cwd=repo, env=env, capture_output=True, text=True)
+    if from_base:
+        assert done.returncode == 1
+        assert "::error::the pull request does not merge cleanly into main" in done.stdout
+    else:
+        assert done.returncode == 0  # the attack this guards against
+
+
+@pytest.mark.skipif(not _git_at_least(2, 40), reason="GIT_ATTR_SOURCE needs git 2.40 (ubuntu-24.04 runners have it)")
+def test_the_prose_check_reads_the_bases_attributes(tmp_path, monkeypatch):
+    import check_prose
+
+    repo = _union_pr(tmp_path)
+    (repo / ".gitattributes").write_text("*.md -diff\n")
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-am", "hide"], cwd=repo,
+                   check=True, capture_output=True)
+    monkeypatch.delenv("GIT_ATTR_SOURCE", raising=False)
+    assert ("notes.md", "an added line") not in check_prose.added_lines("origin/main", str(repo))
+    monkeypatch.setenv("GIT_ATTR_SOURCE", "origin/main")
+    assert ("notes.md", "an added line") in check_prose.added_lines("origin/main", str(repo))

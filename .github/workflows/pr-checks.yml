@@ -1,7 +1,7 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: .github/workflows/pr-checks.yml
 #   commit: f80f39f50670e658179f6884896e9714d8677693
-#   adapted: no tests job (tests.yml runs them) and no verifier step (the evaluator runs elsewhere); the checks job runs on pull_request_target (issue #75); the tree sweep runs on push to main;
+#   adapted: no tests job (tests.yml runs them) and no verifier step (the evaluator runs elsewhere); the checks job runs on pull_request_target (issue #75), merging the base with its own attributes; the tree sweep runs on push to main;
 #     upstream's merge_group trigger not ported (main uses no merge queue), nor its tests job, compatibility sweep and verifier retry (no tests job or verifier here)
 name: pr-checks
 
@@ -19,6 +19,9 @@ name: pr-checks
 # merged into it locally, so the checks judge the pull request against the
 # base as it is now. Keep it that way: never add a step that runs code from
 # submitted/, never pass a secret, and keep the permissions read-only.
+# tests/test_pr_pipeline.py (pr_checks_violations) pins this job's steps,
+# their inputs and their commands, and allows no other job on
+# pull_request_target.
 #
 # On a push to main, the sweep runs the tree-wide checks, so a direct push or
 # a bad merge is caught as well. The result-binding check runs in both: on the
@@ -61,6 +64,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
+          # checkout refuses a fork's head under pull_request_target without
+          # this. It is safe here: the tree is data that no step executes, no
+          # credentials are persisted, the permissions are read-only and no
+          # secret is used.
+          allow-unsafe-pr-checkout: true
       # The PR body is untrusted input: it reaches the checks as a file, never
       # interpolated into a command. The base and the author go the same way.
       - name: capture the PR body, base and author
@@ -79,14 +87,21 @@ jobs:
           git worktree add --detach ../trusted "origin/$base"
           # Judge the pull request merged into the base as it is now, as a
           # pull_request run's merge commit would be. git runs no hook or
-          # filter from the tree: those come only from configuration.
-          git -c user.name=pr-checks -c user.email=pr-checks@localhost merge --quiet --no-edit "origin/$base" \
+          # filter from the tree: those come only from configuration. The
+          # attributes (a merge=union driver, say) come from the base, not
+          # from the pull request's .gitattributes (git 2.40 or later).
+          git --attr-source="origin/$base" -c user.name=pr-checks -c user.email=pr-checks@localhost \
+            merge --quiet --no-edit "origin/$base" \
             || { echo "::error::the pull request does not merge cleanly into $base"; exit 1; }
       - name: repository checks (from trusted/)
         working-directory: trusted
         run: |
           BASE=$(cat "$RUNNER_TEMP/pr_base")
           PR_AUTHOR=$(cat "$RUNNER_TEMP/pr_author")
+          # Every git call in the checks reads attributes from the base too, so
+          # a pull request's .gitattributes (`*.md -diff`, say) cannot hide
+          # its added lines from the prose check.
+          export GIT_ATTR_SOURCE="origin/$BASE"
           if [ -f verify/run_pr_checks.py ]; then
             python3 verify/run_pr_checks.py --root ../submitted --base "origin/$BASE" \
               --author "$PR_AUTHOR" --body-file "$RUNNER_TEMP/pr_body.md"

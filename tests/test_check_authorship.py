@@ -316,3 +316,45 @@ def test_other_paths_under_notes_are_for_maintainers(repo, rel):
     write_file(repo, rel, "text\n")
     assert run(repo, "alice") == 1
     assert run(repo, "vprusso", "--maintainers", MAINTAINERS) == 0
+
+
+# --- changes under .github/ (issue #75) ---
+
+def test_a_maintainer_may_change_github(repo, capsys):
+    write_file(repo, ".github/workflows/tests.yml", "name: tests\n")
+    assert run(repo, "vprusso", "--maintainers", MAINTAINERS) == 0
+    assert "ok    .github/workflows/tests.yml: PR author @vprusso is a maintainer" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("rel", [".github/workflows/tests.yml", ".github/workflows/stub-checks.yml", ".github/CODEOWNERS"])
+def test_a_non_maintainer_may_not_change_github(repo, capsys, rel):
+    # tests, gonogo and build run on pull_request from the pull request's own workflow files, so an outside
+    # author's change there could stub them; the checks job, from the base, flags it.
+    write_file(repo, rel, "stub\n")
+    assert run(repo, "bob", "--maintainers", MAINTAINERS) == 1
+    out = capsys.readouterr().out
+    assert f"{rel}: @bob is not a maintainer" in out
+    assert "may merge it only after reading it, using the admin bypass" in out
+
+
+def test_moving_a_file_out_of_github_counts(repo):
+    write_file(repo, ".github/workflows/tests.yml", "name: tests\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "workflow")
+    git(repo, "branch", "-f", "main")
+    git(repo, "mv", ".github/workflows/tests.yml", "tests.yml")
+    assert run(repo, "bob", "--maintainers", MAINTAINERS) == 1
+
+
+def test_a_submission_only_pr_is_unaffected_by_the_github_rule(repo, capsys):
+    write_submission(repo, "bob-bp", envelope())
+    assert run(repo, "bob", "--maintainers", MAINTAINERS) == 0
+    assert ".github" not in capsys.readouterr().out
+
+
+def test_github_changes_fail_closed_without_the_diff(repo):
+    write_file(repo, ".github/workflows/tests.yml", "name: tests\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "workflow")
+    assert check_authorship.main(["--author", "vprusso", "--maintainers", MAINTAINERS, "--root", repo,
+                                  "--base", "no-such-ref"]) == 1
