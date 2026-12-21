@@ -406,6 +406,11 @@ def entry_page(board, sid):
     P = _shell(sid, f"entries/{sid}.html", f"A <b>{esc(regime_label(e['training_regime']))}</b> decoder, evaluated in "
                f"{run}.", board["status"], rel)
     P.append("<main class=wrap>")
+    if e.get("previous_run_url"):
+        prev_sha = e.get("previous_envelope_sha256")
+        prev_sha_s = f" (envelope SHA-256 <code>{esc(str(prev_sha))}</code>)" if prev_sha else ""
+        P.append(f"<p>This result replaces an earlier {run_link(e['previous_run_url'], 'official run')} of the same "
+                 f"entry{prev_sha_s}, through a deliberate rerun.</p>")
     archive = e.get("arrays_archive") or {}
     archive_href = run_href(archive.get("url"))
     if archive_href:

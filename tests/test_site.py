@@ -393,6 +393,18 @@ def test_entry_page_links_the_archived_arrays(tmp_path):
     assert "href='https://example.org/releases/download/t/a.tar.gz'" in entry and "ab" * 32 in entry
 
 
+def test_entry_page_names_the_run_a_deliberate_rerun_replaced(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))})
+    rec = json.loads((root / "board" / "results" / "e1.json").read_text())
+    rec["previous_run_url"] = "https://example.org/actions/runs/1"
+    rec["previous_envelope_sha256"] = "cd" * 32
+    (root / "board" / "results" / "e1.json").write_text(json.dumps(rec))
+    build.build(tmp_path / "out", root=root)
+    entry = read(tmp_path, "entries/e1.html")
+    assert "replaces an earlier <a href='https://example.org/actions/runs/1'>official run</a>" in entry
+    assert "cd" * 32 in entry
+
 def test_draft_results_show_draft_chips_and_provisional_budgets(tmp_path):
     root = tree(tmp_path)
     add_entry(root, "draft1", {SURF: task_result(SURF, pooled(12))}, record=[SURF],
