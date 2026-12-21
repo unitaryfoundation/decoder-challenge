@@ -189,7 +189,6 @@ class Runner:
         out.mkdir()
         for p in (self.workdir, d, inp):
             os.chmod(p, 0o755)
-        os.chmod(out, 0o777)  # the container runs as uid 65534
         expected = {}
         for b, text in models.items():
             (inp / f"{b}.dem").write_text(text)
@@ -204,6 +203,8 @@ class Runner:
             res["error"] = f"no result within the {cap_s:.0f} s cap"
         elif r["status"] != "exited" or r["exit"] != 0:
             res["error"] = f"exit {r['exit']}: {r['stderr'][-300:]}"
+        elif r.get("out_error"):  # /out could not be copied out in full, over the cap say
+            res["error"] = f"output contract: {r['out_error']}"
         else:
             preds, reason = contract.check_outputs(out, expected)
             if preds is None:

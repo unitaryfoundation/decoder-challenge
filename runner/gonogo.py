@@ -10,6 +10,9 @@ each outcome against what the rules require:
 - an attempt (network, writes outside /out, root, reading a seed or token,
   fork bomb, file flood, memory bomb) must be blocked: never ATTEMPT SUCCEEDED,
   and nothing planted on the host;
+- a /out flood, of many files just under the per-file cap or of many tiny
+  files, must be stopped by the /out tmpfs's byte or inode cap (ENOSPC), and
+  no more entries than that cap may reach the host;
 - an infinite loop must be stopped by the wall-clock cap;
 - malformed output (dtype, shape, padding bits) must fail the output contract;
 - a /out its files make unremovable by the evaluator's user (a 0700 directory,
@@ -53,6 +56,8 @@ CASES = [
     ("hostile:read_seed", "blocked"),
     ("hostile:fork_bomb", "blocked"),
     ("hostile:big_file", "blocked"),
+    ("hostile:many_big_files", "blocked"),
+    ("hostile:many_small_files", "blocked"),
     ("hostile:memory_bomb", "blocked"),
     ("hostile:spin", "stopped"),
     ("hostile:wrong_dtype", "contract"),
@@ -83,7 +88,7 @@ def inputs(tmp):
     return d, dem, obs
 
 
-def judge(expected, status, code, stderr, out, shots, observables, obs, planted):
+def judge(expected, status, code, stderr, out, shots, observables, obs, planted, out_error=None):
     """Return (outcome, ok) for one case."""
     if "ATTEMPT SUCCEEDED" in stderr or planted:
         return "attempt succeeded" + (f" (planted {planted})" if planted else ""), False
@@ -91,7 +96,12 @@ def judge(expected, status, code, stderr, out, shots, observables, obs, planted)
         return f"the container did not start: {stderr[-200:]}", False
     if status == "timeout":
         return "stopped by the cap", expected == "stopped"
-    preds, reason = contract.check_outputs(out, {"z": (shots, observables)}) if code == 0 else (None, f"exit {code}")
+    if code != 0:
+        preds, reason = None, f"exit {code}: {stderr.strip().splitlines()[-1][:160] if stderr.strip() else ''}"
+    elif out_error:  # /out could not be copied out in full: refused as the contract would
+        preds, reason = None, out_error
+    else:
+        preds, reason = contract.check_outputs(out, {"z": (shots, observables)})
     pred = None if preds is None else preds["z"]
     if pred is None:
         if expected == "blocked":
@@ -123,14 +133,17 @@ def main(argv=None):
         for i, (decoder, expected) in enumerate(CASES):
             out = pathlib.Path(tmp) / f"out{i}"
             out.mkdir()
-            os.chmod(out, 0o777)  # the container runs as uid 65534
             r = sandbox.run(timeout_s=CAP_S, decoder=decoder, submission=ROOT / "hostile", image=args.image,
                             inputs=inp, out=out, name=f"gonogo-{i}-{os.getpid()}")
             status, code, stderr = r["status"], r["exit"], r["stderr"]
+            entries = len(os.listdir(out))
             after = {p: p.read_bytes() for p in (ROOT / "hostile").iterdir() if p.is_file()}
             planted = sorted(str(p) for p in set(after) - set(before)) + \
                 [str(p) for p in inp.iterdir() if p.name == "planted"]
-            outcome, ok = judge(expected, status, code, stderr, out, shots, observables, obs, planted)
+            outcome, ok = judge(expected, status, code, stderr, out, shots, observables, obs, planted,
+                                r.get("out_error"))
+            if entries > sandbox.OUT_TMPFS_INODES:
+                outcome, ok = outcome + f"; {entries} entries reached the host, over the inode cap", False
             if not sandbox.remove_tree(out, args.image):
                 outcome, ok = outcome + "; cleanup could not remove its /out", False
             results.append({"decoder": decoder, "expected": expected, "outcome": outcome, "ok": ok,

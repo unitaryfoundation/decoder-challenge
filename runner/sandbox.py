@@ -5,10 +5,16 @@ Every limit honest decoders never need, and hostile ones would use:
 - --network=none: no network at all;
 - --read-only root, with a small tmpfs at /tmp; /submission and /inputs are
   mounted read-only, /out is the only writable mount;
+- /out is a size- and inode-capped tmpfs, never a host directory: the kernel
+  refuses with ENOSPC any write past OUT_TMPFS_BYTES in all, or any entry past
+  OUT_TMPFS_INODES (hard links count too), so no number of files, large or
+  small, can fill the runner's disk or stall a listing of /out. See "/out"
+  below;
 - --user 65534:65534: the unprivileged "nobody" user, never root;
 - --cap-drop=ALL and no-new-privileges: no capabilities, no setuid escalation;
 - --cpus, --memory (no swap), --pids-limit: CPU, memory and process limits;
-- --ulimit fsize: no file larger than the cap, so /out cannot be flooded;
+- --ulimit fsize: no file larger than the cap, so no single file, even a
+  sparse one, can be larger than the contract's whole /out cap;
 - --log-driver=json-file with max-size and max-file=1: stdout and stderr go
   to a single log file Docker truncates at LOG_MAX_SIZE, so a decoder that
   prints in a loop cannot fill the runner's disk. The driver is named
@@ -26,9 +32,25 @@ anything the submission reports. It reads back only the end of the log
 (`docker logs --tail`, into temporary files, never into memory), keeping the
 last STDERR_TAIL_CHARS characters.
 
-`remove_tree` and `work_dir` clean up after a run. What a worker leaves in
-/out belongs to UID 65534, so the evaluator's own user may be unable to remove
-it (a 0700 directory, a read-only file inside it). Cleanup fixes permissions,
+/out. A tmpfs mounted with `--tmpfs` disappears with its container, so /out is
+a named Docker volume of the local driver with type=tmpfs instead, mounted
+(by dockerd) with size, nr_inodes, nosuid, nodev and noexec. A tmpfs volume
+is unmounted when the last container using it stops, so a "holder" container
+(`sleep infinity`, read-only, no network, no capabilities) mounts it read-only
+before the worker starts and keeps it alive until `_copy_out` has streamed it
+out with `docker cp` as a tar. The host extracts only the top level of /out,
+regular files at most contract.OUT_CAP_BYTES in all, and recreates symbolic
+links, FIFOs and directories as such (empty), so that the contract still sees
+and refuses them. The copy stops, with a reason in the result's `out_error`,
+as soon as /out declares more bytes than the contract's cap, so even sparse
+files cannot make the host write more than that. Everything copied out
+belongs to the evaluator's user. Nothing a worker does touches the runner's
+disk, and the volume and the holder are removed after every run.
+
+`remove_tree` and `work_dir` clean up after a run. What `_copy_out` writes
+belongs to the evaluator's user, but a tree may still hold what another user
+left (UID 65534, from a run with /out bind-mounted, say) that the evaluator's
+own user cannot remove (a 0700 directory, a read-only file inside it). Cleanup fixes permissions,
 from a throwaway container as UID 65534 if it has to, and a cleanup failure is
 logged, never fatal.
 """
@@ -41,9 +63,14 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
+import threading
 import time
 import uuid
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import contract  # noqa: E402
 
 IMAGE = "decoder-challenge-worker:local"
 POLL_S = 0.25
@@ -51,18 +78,41 @@ LOG_MAX_SIZE = "4m"  # the container's log file, before Docker truncates it
 LOG_TAIL_LINES = 200  # what `docker logs` reads back
 LOG_TIMEOUT_S = 60
 STDERR_TAIL_CHARS = 2000
+# /out. An honest worker writes at most three entries ({b}_pred.npy for each of two bases and
+# meta.json) holding at most contract.OUT_CAP_BYTES in all. The tmpfs holds twice that, so an
+# honest output just over the cap is still refused by the contract with its own clear reason
+# rather than by ENOSPC, and still costs at most 128 MiB of the worker's memory limit. 64 inodes
+# (the root is one) leave room for a stray file or two, again refused by the contract by name.
+OUT_TMPFS_BYTES = 2 * contract.OUT_CAP_BYTES
+OUT_TMPFS_INODES = 64
+OUT_COPY_TIMEOUT_S = 120
+OUT_COPY_MAX_MEMBERS = 4 * OUT_TMPFS_INODES  # cannot be reached under the inode cap; a second bound
 
 
-def docker_args(*, decoder, submission, inputs, out, name, memory_mb=4096, cpus=1, pids=64,
+def out_volume_options():
+    """`docker volume create` options for the worker's /out: a tmpfs capped in bytes and entries."""
+    opts = f"size={OUT_TMPFS_BYTES},nr_inodes={OUT_TMPFS_INODES},uid=65534,gid=65534,mode=0700,nosuid,nodev,noexec"
+    return ["--driver", "local", "--opt", "type=tmpfs", "--opt", "device=tmpfs", "--opt", f"o={opts}"]
+
+
+def holder_args(*, volume, name, image=IMAGE):
+    """`docker run` arguments for the container that keeps the /out volume mounted until it is copied out."""
+    return ["-d", "--name", name, "--network=none", "--read-only", "--user", "65534:65534", "--cap-drop=ALL",
+            "--security-opt=no-new-privileges", "--pids-limit=4", "--memory=64m", "--log-driver=none",
+            "--mount", f"type=volume,src={volume},dst=/hold,readonly,volume-nocopy", image, "sleep", "infinity"]
+
+
+def docker_args(*, decoder, submission, inputs, out_volume, name, memory_mb=4096, cpus=1, pids=64,
                 fsize_bytes=64 * 1024 * 1024, image=IMAGE):
-    submission, inputs, out = (pathlib.Path(p).resolve() for p in (submission, inputs, out))
+    submission, inputs = (pathlib.Path(p).resolve() for p in (submission, inputs))
     return ["--name", name,
             "--network=none", "--read-only", "--tmpfs", "/tmp:rw,size=64m,mode=1777",
             "--user", "65534:65534", "--cap-drop=ALL", "--security-opt=no-new-privileges",
             f"--cpus={cpus}", f"--memory={memory_mb}m", f"--memory-swap={memory_mb}m", f"--pids-limit={pids}",
             "--ulimit", f"fsize={fsize_bytes}:{fsize_bytes}",
             "--log-driver=json-file", "--log-opt", f"max-size={LOG_MAX_SIZE}", "--log-opt", "max-file=1",
-            "-v", f"{submission}:/submission:ro", "-v", f"{inputs}:/inputs:ro", "-v", f"{out}:/out:rw",
+            "-v", f"{submission}:/submission:ro", "-v", f"{inputs}:/inputs:ro",
+            "--mount", f"type=volume,src={out_volume},dst=/out,volume-nocopy",
             image, "python", "/runner/worker.py", "--decoder", decoder]
 
 
@@ -131,22 +181,46 @@ def _run_unsandboxed(timeout_s, *, decoder, submission, inputs, out, **_):
     except subprocess.TimeoutExpired:
         status, code, err = "timeout", None, ""
     return {"status": status, "exit": code, "stderr": err[-2000:], "wall_seconds": time.monotonic() - t0,
-            "peak_memory_bytes": None}
+            "peak_memory_bytes": None, "out_error": None}
 
 
-def run(*, timeout_s, **kw):
-    """Run the container under a hard wall-clock cap.
+def _not_started(p):
+    return {"status": "error", "exit": p.returncode, "stderr": p.stderr[-2000:], "wall_seconds": None,
+            "peak_memory_bytes": None, "out_error": None}
 
-    Returns a dict: status ("exited" or "timeout"), exit code, stderr tail,
-    wall_seconds (container start to finish), peak_memory_bytes.
+
+def run(*, timeout_s, out, **kw):
+    """Run the container under a hard wall-clock cap, then copy what it left in /out into `out`.
+
+    Returns a dict: status ("exited", "timeout", or "error" if a container did not start), exit
+    code, stderr tail, wall_seconds (container start to finish), peak_memory_bytes, and out_error:
+    None, or why /out could not be copied out in full (over the contract's byte cap, say). A run
+    with an out_error must be refused as if the contract had refused it.
     With image="none" the worker runs as a plain subprocess, for tests only.
     """
     if kw.get("image") == UNSANDBOXED:
-        return _run_unsandboxed(timeout_s, **kw)
+        return _run_unsandboxed(timeout_s, out=out, **kw)
+    volume, holder = f"{kw['name']}-out", f"{kw['name']}-hold"
+    try:
+        made = _docker("volume", "create", *out_volume_options(), volume)
+        if made.returncode != 0:
+            return _not_started(made)
+        held = _docker("run", *holder_args(volume=volume, name=holder, image=kw.get("image", IMAGE)))
+        if held.returncode != 0:
+            return _not_started(held)
+        r = _run_worker(timeout_s, out_volume=volume, **kw)
+        if r["status"] != "error":
+            r["out_error"] = _copy_out(holder, out)
+        return r
+    finally:
+        _docker("rm", "-f", holder)
+        _docker("volume", "rm", "-f", volume)
+
+
+def _run_worker(timeout_s, **kw):
     started = _docker("run", "-d", *docker_args(**kw))
     if started.returncode != 0:
-        return {"status": "error", "exit": started.returncode, "stderr": started.stderr[-2000:],
-                "wall_seconds": None, "peak_memory_bytes": None}
+        return _not_started(started)
     cid = started.stdout.strip()
     deadline = time.monotonic() + timeout_s
     peak, status = None, "exited"
@@ -169,7 +243,77 @@ def run(*, timeout_s, **kw):
     finally:
         _docker("rm", "-f", cid)
     return {"status": status, "exit": None if status == "timeout" else int(code), "stderr": stderr,
-            "wall_seconds": wall, "peak_memory_bytes": peak}
+            "wall_seconds": wall, "peak_memory_bytes": peak, "out_error": None}
+
+
+# ---------------------------------------------------------------- /out, copied out
+
+def _extract_out(stream, out, cap=contract.OUT_CAP_BYTES, max_members=OUT_COPY_MAX_MEMBERS):
+    """Recreate the top level of /out in `out` from the tar `docker cp holder:/hold -` writes.
+
+    Regular files are copied; hard links become hard links to the copy; symbolic links (never
+    followed), FIFOs and directories (left empty) are recreated as such, so that the contract still
+    sees each entry for what it is and refuses it. Returns None, or the reason the copy stopped:
+    more than `cap` bytes of regular files anywhere in /out (checked from each header, before its
+    data is read, so a sparse file costs nothing), more than `max_members` entries, or a device.
+    """
+    out = pathlib.Path(out)
+    total = members = 0
+    with tarfile.open(fileobj=stream, mode="r|") as tar:
+        for m in tar:
+            members += 1
+            if members > max_members:
+                return f"/out holds more than {max_members} entries"
+            if m.isreg():
+                total += m.size
+                if total > cap:
+                    return f"/out holds more than {cap} bytes, over the {cap}-byte cap"
+            top, _, name = m.name.partition("/")
+            if top != "hold" or not name or "/" in name or name in (".", ".."):
+                continue  # the root itself, or something inside a subdirectory
+            dest = out / name
+            if m.isreg():
+                with tar.extractfile(m) as src, open(dest, "xb") as dst:
+                    shutil.copyfileobj(src, dst)
+            elif m.islnk():
+                first = m.linkname.partition("/")[2]
+                if first and "/" not in first and os.path.lexists(out / first):
+                    os.link(out / first, dest, follow_symlinks=False)
+            elif m.issym():
+                os.symlink(m.linkname, dest)
+            elif m.isfifo():
+                os.mkfifo(dest)
+            elif m.isdir():
+                dest.mkdir()
+            else:
+                return f"{contract.shown_name(name)} in /out is a device"
+    return None
+
+
+def _copy_out(holder, out, timeout_s=OUT_COPY_TIMEOUT_S):
+    """Stream the holder's /hold (the worker's /out) to the host as a tar and extract it into `out`.
+
+    Returns None, or the reason the copy failed or stopped. Bounded in bytes by `_extract_out`, and
+    in time by timeout_s: past it, `docker cp` is killed and the copy fails.
+    """
+    proc = subprocess.Popen(["docker", "cp", f"{holder}:/hold", "-"], stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL)
+    timer = threading.Timer(timeout_s, proc.kill)
+    timer.start()
+    try:
+        reason = _extract_out(proc.stdout, out)
+    except (tarfile.TarError, OSError, EOFError) as e:
+        reason = f"/out could not be copied out of the container: {type(e).__name__}"
+    finally:
+        timed_out = not timer.is_alive()
+        timer.cancel()
+        with contextlib.suppress(OSError):
+            proc.kill()
+        proc.stdout.close()
+        proc.wait()
+    if timed_out and reason is not None:
+        return f"/out could not be copied out within {timeout_s} s"
+    return reason
 
 
 # ---------------------------------------------------------------- cleanup

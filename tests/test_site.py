@@ -777,3 +777,24 @@ def test_a_fresh_seed_pair_run_that_decoded_nothing_still_shows_its_outcome(tmp_
     rows = {r["task"]: r for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"]}
     assert set(rows) == {SURF} and rows[SURF]["significant_record"]
     assert "fp" in read(tmp_path, f"tasks/{SURF}.html") and "fp" not in read(tmp_path, f"tasks/{QL}.html")
+
+
+@pytest.mark.parametrize("md, html_out", [
+    ("[**](https://e.com/a**)", '<p><a href="https://e.com/a**" rel="nofollow ugc">**</a></p>'),
+    ("**a `b** c`", "<p>**a <code>b** c</code></p>"),
+    ("**x** `**y**` [**z**](https://e.com/?a=1&b=2)",
+     '<p><b>x</b> <code>**y**</code> <a href="https://e.com/?a=1&amp;b=2" rel="nofollow ugc"><b>z</b></a></p>'),
+    ('[t](https://e.com/"onmouseover=x)', '<p><a href="https://e.com/&quot;onmouseover=x" rel="nofollow ugc">t</a></p>'),
+    ("[t](javascript:alert(1))", "<p>[t](javascript:alert(1))</p>"),
+])
+def test_inline_markdown_is_well_nested(md, html_out):
+    import site_render
+    got = site_render.md_to_html(md)
+    assert got == html_out
+    stack = []
+    for close, tag in re.findall(r"<(/?)([a-z]+)[^>]*>", got):
+        if close:
+            assert stack and stack.pop() == tag, got
+        else:
+            stack.append(tag)
+    assert not stack

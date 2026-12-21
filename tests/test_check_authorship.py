@@ -1,7 +1,8 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: tests/test_check_authorship.py
-#   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: decoder envelopes and modules as fixtures; maintainers are decoder-challenge's CODEOWNERS; the committed-baselines case dropped (none are committed as submissions)
+#   commit: f80f39f50670e658179f6884896e9714d8677693
+#   adapted: decoder envelopes and modules as fixtures; maintainers are decoder-challenge's CODEOWNERS; the committed-baselines case dropped (none are committed as submissions);
+#     upstream's notes/<id>.md binding cases not ported (no such binding here)
 """Tests for check_authorship.py.
 
 Builds a throwaway git repo whose base commit holds one existing entry by
