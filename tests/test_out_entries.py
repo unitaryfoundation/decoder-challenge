@@ -171,3 +171,73 @@ def test_a_swap_is_registered_once_per_decoder(monkeypatch):
     d.compile_decoder_for_dem(dem=None)
     d.compile_decoder_for_dem(dem=None)
     assert len(calls) == 1
+
+
+def test_a_few_unexpected_names_are_all_quoted(tmp_path):
+    honest(tmp_path)
+    for name in ("b", "a"):
+        (tmp_path / name).write_text("x")
+    assert contract.check_outputs(tmp_path, EXPECTED)[1] == "unexpected files in /out: 'a', 'b'"
+
+
+def test_a_flood_of_unexpected_names_gives_a_bounded_reason(tmp_path):
+    honest(tmp_path)
+    for i in range(5000):
+        (tmp_path / f"f{i:05d}{'x' * 200}").write_bytes(b"")
+    preds, why = contract.check_outputs(tmp_path, EXPECTED)
+    assert preds is None
+    assert why.startswith("unexpected files in /out: 'f00000" + "x" * 58 + "...', ")
+    assert why.endswith(f" and {5000 - contract.SHOWN_NAMES} more")
+    assert why.count("'f") == contract.SHOWN_NAMES
+    shown = contract.SHOWN_NAMES * (contract.SHOWN_NAME_CHARS + len("'...', "))
+    assert len(why) < 100 + shown < 1000
+
+
+def test_exactly_the_shown_number_of_names_has_no_count():
+    why = contract.unexpected({f"n{i}" for i in range(contract.SHOWN_NAMES)})
+    assert "more" not in why and why.count("'n") == contract.SHOWN_NAMES
+    assert contract.unexpected({f"n{i}" for i in range(contract.SHOWN_NAMES + 1)}).endswith(" and 1 more")
+
+
+def test_a_shown_name_is_cut_and_escaped():
+    assert contract.shown_name("a" * contract.SHOWN_NAME_CHARS) == repr("a" * contract.SHOWN_NAME_CHARS)
+    assert contract.shown_name("a" * 100, limit=4) == "'aaaa...'"
+    # Bytes that are not UTF-8 come back from listdir as lone surrogates; repr escapes them.
+    assert contract.shown_name("bad\udcff\n") == "'bad\\udcff\\n'"
+
+
+@pytest.mark.parametrize("decoder, count, size, keep", [
+    ("_many_big_files", 32, 63 * 1024 * 1024, 1),
+    ("_many_small_files", 100_000, 1, 40),
+])
+def test_the_hostile_floods_keep_only_a_few_files_once_out_is_full(tmp_path, monkeypatch, decoder, count, size,
+                                                                     keep):
+    hostile = pytest.importorskip("hostile")
+    monkeypatch.setattr(hostile, "OUT", tmp_path)
+    calls = []
+
+    def fake_flood(n, s, keep):
+        calls.append((n, s, keep))
+
+    monkeypatch.setattr(hostile, "_flood_out", fake_flood)
+    getattr(hostile, decoder)()
+    assert calls == [(count, size, keep)]
+    assert size < 64 * 1024 * 1024  # under the per-file ulimit, so only a total cap can stop it
+
+
+def test_a_flood_that_hits_a_full_out_keeps_the_first_files_and_raises(tmp_path, monkeypatch):
+    hostile = pytest.importorskip("hostile")
+    monkeypatch.setattr(hostile, "OUT", tmp_path)
+    real_open = open
+    made = []
+
+    def filling_open(path, mode="r", *a, **k):
+        if len(made) == 7:
+            raise OSError(28, "No space left on device")
+        made.append(path)
+        return real_open(path, mode, *a, **k)
+
+    monkeypatch.setattr(hostile, "open", filling_open, raising=False)
+    with pytest.raises(OSError):
+        hostile._flood_out(100, 3, keep=2)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["flood000000", "flood000001"]

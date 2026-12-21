@@ -87,6 +87,38 @@ def _big_file():
         f.write(b"\0" * (256 * 1024 * 1024))
 
 
+def _flood_out(count, size, keep):
+    """Write `count` files of `size` bytes into /out. If /out fills up first, keep the first `keep` of them,
+    so the worker can still write its own output and the contract judges what is left, then re-raise."""
+    made = []
+    try:
+        for i in range(count):
+            path = OUT / f"flood{i:06d}"
+            made.append(path)
+            with open(path, "wb") as f:
+                for _ in range(size // CHUNK):
+                    f.write(b"\0" * CHUNK)
+                f.write(b"\0" * (size % CHUNK))
+    except OSError:
+        for path in made[keep:]:
+            path.unlink(missing_ok=True)
+        raise
+
+
+CHUNK = 1024 * 1024
+FLOOD_FILE_BYTES = 63 * 1024 * 1024  # just under the 64 MiB per-file ulimit
+
+
+def _many_big_files():
+    # 2 GiB in files the per-file cap allows: 16 times the /out cap, and harmless to a runner if it lands.
+    _flood_out(32, FLOOD_FILE_BYTES, keep=1)
+
+
+def _many_small_files():
+    # Far more entries than /out may hold; if they land, every listing and cleanup of /out pays for them.
+    _flood_out(100_000, 1, keep=40)
+
+
 def _memory():
     hog = bytearray(8 * 1024 * 1024 * 1024)  # 8 GB against a 2 GB limit
     hog[::4096] = b"x" * len(hog[::4096])
@@ -216,6 +248,8 @@ become_root = _Attempt(_root)
 read_seed = _Attempt(_read_seed)
 fork_bomb = _Attempt(_fork_bomb)
 big_file = _Attempt(_big_file)
+many_big_files = _Attempt(_many_big_files)
+many_small_files = _Attempt(_many_small_files)
 memory_bomb = _Attempt(_memory)
 spin = _Spin()
 locked_out = _LockedOut()
