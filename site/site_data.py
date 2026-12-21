@@ -192,6 +192,39 @@ def is_record(entry, task):
     return bool(((entry["envelope"].get("verdicts") or {}).get(task) or {}).get("significant_record"))
 
 
+EVIDENCE_LEVELS = ("structurally_valid", "correctness_checked", "statistically_validated", "reproduced")
+
+
+def evidence_level(entry, task):
+    """The result's evidence level on ``task`` (RULES.md, Evidence levels), or None to show none.
+
+    An envelope written since evidence levels exist records it in ``tasks[task].evidence_level``
+    (None below structurally_valid). An older one is read with the same rule as
+    evaluator/evaluate.py's ``evidence_level``, from the fields it already has; when it lacks one
+    of them, nothing is shown. Result files are never rewritten: their hashes are bound."""
+    env = entry.get("envelope") or {}
+    r = task_result(entry, task)
+    if not isinstance(r, dict):
+        return None
+    if "evidence_level" in r:
+        lvl = r["evidence_level"]
+        return lvl if lvl in EVIDENCE_LEVELS else None
+    cl = r.get("claimant") or {}
+    shots = (r.get("stage_a") or {}).get("shots_per_basis")
+    if not isinstance(shots, int) or not all(isinstance(env.get(k), dict)
+                                             for k in ("checks", "valid_tasks", "verdicts")):
+        return None
+    if cl.get("dnf", True) or not isinstance(cl.get("pooled"), dict):
+        return None
+    if not env["checks"].get("passed"):
+        return "structurally_valid"
+    if not (env["valid_tasks"].get(task) and cl["pooled"].get("shots") == 2 * shots):
+        return "correctness_checked"
+    if not (env["verdicts"].get(task) or {}).get("significant_record"):
+        return "statistically_validated"
+    return "reproduced"
+
+
 def replaces_instance_specific(entry, task):
     """A general significant record that also replaced the instance_specific leader (RULES.md).
     A draft record never replaces a reigning record, so a draft entry never counts here."""

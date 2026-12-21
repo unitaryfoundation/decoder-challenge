@@ -121,6 +121,21 @@ def test_rescore_reproduces_the_published_envelope_from_the_archive(run, tmp_pat
     assert report["verdicts"][TASK] is True
 
 
+def test_rescore_accepts_an_envelope_published_before_evidence_levels(run, tmp_path, capsys):
+    archive(run, tmp_path / "a.tar.gz", capsys)
+    env = json.loads((run / "envelope.json").read_text())
+    for t in env["tasks"].values():
+        del t["evidence_level"]
+    body = {k: v for k, v in env.items() if k != "envelope_sha256"}
+    env["envelope_sha256"] = evaluate.sha256_bytes(json.dumps(body, sort_keys=True, separators=(",", ":")).encode())
+    record = tmp_path / "record.json"
+    record.write_text(json.dumps({"submission_id": "t", "envelope": env}))
+    assert evaluate.main(["rescore", "--archive", str(tmp_path / "a.tar.gz"), "--envelope", str(record)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["problems"] == [] and report["envelope_sha256_matches"] is True
+    assert any("predates evidence levels" in n for n in report["notes"])
+
+
 def test_rescore_catches_a_tampered_mask_and_a_tampered_verdict(run, tmp_path, capsys):
     env = json.loads((run / "envelope.json").read_text())
     np.save(run / f"{TASK}.A" / "arrays" / f"{TIDS[0]}.fail-claimant.npy", np.zeros(N // 8, np.uint8))
