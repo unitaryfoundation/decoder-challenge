@@ -39,6 +39,10 @@ python verify/check_validator_integrity.py --update
 
 The manifest diff shows exactly which trusted files changed, and code-owner review of that diff is what accepts them. A new file under a pinned directory must be pinned before it can run. Run `--update` after every edit, and commit the manifest if it changed.
 
+The test requirements (`tests/requirements.in` and `tests/requirements.txt`), which `tests.yml` installs on the host runner, and the freeze scripts and `freeze/params.json`, which `measure.yml` runs there, are pinned too, and so is every top-level file of `suite/`. Neither `tests/conftest.py`, which the tests job runs from the pull request by design, nor the board's attempt ledger, which every results pull request updates, is pinned.
+
+The check reads every file under a pinned directory, hidden ones included, so a stray `.DS_Store` or editor swap file there (under `runner/` or `evaluator/`, say) fails it locally: delete the file rather than re-pinning it. Compiled bytecode is skipped unless Git tracks it; a tracked `.pyc` file or `__pycache__` directory always fails.
+
 ## The suite
 
 The tasks are defined in `suite/suite.json` and built by `suite/build.py` from the pinned commit of qldpc-challenge. Only `suite/tasks/MANIFEST.json` is committed; the circuits and models are rebuilt and must match it byte for byte. `suite/build.py --update` rewrites the manifest after a deliberate change.

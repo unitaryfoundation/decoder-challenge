@@ -2,7 +2,7 @@
 #   path: verify/check_prose.py
 #   commit: f80f39f50670e658179f6884896e9714d8677693
 #   adapted: decoder-challenge's top-level directories and file types; decoder-challenge on the public list; the `synth submit` footer rule dropped; weights left out of the added lines;
-#     the unfilled-template rule matches this repository's pull request template; upstream's fieldnote binding on
+#     the unfilled-template rule matches this repository's pull request template, restyled labels and partial fills of its Local check line included; upstream's fieldnote binding on
 #     modify and delete, its shared frontmatter parser and its starter/ directory not ported (fieldnotes/ is a
 #     trusted path here, so a code owner reviews any change to it, and there is no starter/)
 """Check that a PR body and its notes only point at things a reader can open.
@@ -155,16 +155,25 @@ SCAFFOLDING = (
     ("HTML comment left in the text", re.compile(r"<!--")),
     ("unticked checklist box", re.compile(r"^\s*[-*]\s*\[ \]", re.M)),
     ("TODO/FIXME placeholder", re.compile(r"\b(TODO|FIXME|TBD)\b")),
-    # The placeholders of .github/pull_request_template.md, matched exactly so
-    # that prose naming a placeholder elsewhere (`submissions/<id>/`, a
-    # `<module>:<attribute>` decoder spec in a command) is not refused.
+    # The placeholders of .github/pull_request_template.md, matched in their
+    # template context so that prose naming a placeholder elsewhere
+    # (`submissions/<id>/`, a `<module>:<attribute>` decoder spec in a command)
+    # is not refused. The field labels may be restyled (`**Decoder**:`, no
+    # bold), and the Local check paragraph is searched as a whole: a
+    # `submissions/<id>` followed by a space or a backtick, or a placeholder
+    # flag left in either of its commands, is a field left unfilled.
+    # tests/test_check_prose.py fails when the template gains a `<...>` span
+    # this rule does not cover.
     ("unfilled pull request template placeholder", re.compile(
-        r"\*\*Decoder:\*\*\s*`<module>:<attribute>`"
+        r"<the idea it tests"
+        r"|Decoder\W{0,6}`<module>:<attribute>`"
         r"|`general` or `instance_specific`, and why"
-        r"|`<track>\.<code>` for each task"
+        r"|Training regime\W{0,6}general`? or `?instance_specific"
+        r"|<track>\.<code>`?\s+for each task"
         r"|<what the decoder does, in a sentence or two>"
-        r"|--regime <regime> --out out` passed"
-        r"|<none, or the model and tool")),
+        r"|\*\*Local check(?::\*\*|\*\*:)(?:(?!\n[ \t]*\n).)*?"
+        r"(?:submissions/<id>[\s`]|--decoder <module>:<attribute>|--regime <regime>)"
+        r"|<none, or the model and tool", re.S)),
 )
 
 # Backticked span, or a bare slash-separated token.

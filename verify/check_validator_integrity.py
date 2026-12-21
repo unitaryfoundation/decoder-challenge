@@ -1,7 +1,8 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: verify/check_validator_integrity.py
 #   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: decoder-challenge's trusted closure: evaluator, runner, container, hostile suite, suite build, pins and build requirements, baselines, the board and the main freeze run
+#   adapted: decoder-challenge's trusted closure: evaluator, runner, container, hostile suite, suite build, pins and build requirements, test requirements, freeze tooling, baselines, the board and the main freeze run;
+#     compiled bytecode that Git tracks fails the check
 """Integrity check for the repo-local production verdict/policy closure (CI).
 
 Validation is only as trustworthy as the entrypoints, local dependencies, schema,
@@ -27,6 +28,7 @@ import glob
 import hashlib
 import json
 import os
+import subprocess
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -49,7 +51,16 @@ TRUSTED = (
     # container in every workflow that builds the suite or runs the evaluator.
     "suite/requirements-build.in",
     "suite/requirements-build.txt",
-    # What every claim is tested against.
+    # The test requirements, which tests.yml installs on the host runner by the
+    # same hash-locked line. tests/conftest.py is not pinned: the tests job runs
+    # the pull request's own code by design, conftest.py included.
+    "tests/requirements.in",
+    "tests/requirements.txt",
+    # The freeze parameters, which measure.yml reads on the host to plan its jobs.
+    "freeze/params.json",
+    # What every claim is tested against. board/attempts.json is not pinned:
+    # the official publish job updates it on every results pull request, and a
+    # pin there would force a re-pin on each one.
     "baselines/baselines.py",
     "board/leaders.json",
     # The main freeze run's draft baseline figures, which the site build shows.
@@ -64,15 +75,39 @@ TRUSTED = (
 # (the hooks contributors install), recursively; the evaluator and the runner
 # (sandbox, harness, output contract); the worker image's definition and
 # hash-locked requirements; the hostile decoders the go/no-go check must
-# contain; and every file of the site build that renders the board. Each is
-# recursive, so a helper module in a subdirectory is pinned too.
+# contain; every file of the site build that renders the board; and the
+# baselines. Each is recursive, so a helper module in a subdirectory is pinned
+# too. Two are one level deep: the suite's top-level files (its pins, config and
+# builder), which leave out the circuits and models suite/build.py writes under
+# suite/tasks/ (only suite/tasks/MANIFEST.json, above, is pinned there), and the
+# freeze scripts measure.yml runs on the host to produce the board's draft figures.
 TRUSTED_GLOBS = (".github/**", ".githooks/**", "schemas/**", "verify/**", "evaluator/**", "runner/**",
-                 "container/**", "hostile/**", "site/**")
-# Never pinned: the manifest itself, and caches and compiled bytecode, which
-# .gitignore keeps out of the tree.
+                 "container/**", "hostile/**", "site/**", "baselines/**", "suite/*", "freeze/*.py")
+# Never pinned: the manifest itself, and caches and compiled bytecode. A cache
+# in a local checkout is skipped, but bytecode Git tracks fails the check (see
+# tracked_bytecode), since Python would import it in place of the pinned source.
 UNTRACKED = ("verify/validator_manifest.json",)
 UNTRACKED_PARTS = ("__pycache__",)
 UNTRACKED_SUFFIXES = (".pyc",)
+
+
+def _is_bytecode(relative):
+    return relative.endswith(UNTRACKED_SUFFIXES) or any(part in UNTRACKED_PARTS for part in relative.split("/"))
+
+
+def tracked_bytecode(root=_ROOT):
+    """Return the .pyc files and __pycache__ entries Git tracks outside submissions/.
+
+    .gitignore does not stop `git add -f`, and a tracked `__pycache__/x.<tag>.pyc` or a sourceless
+    `x.pyc` is imported in place of (or without) a pinned source. Only Git's index counts, so the
+    untracked caches of a local checkout never fail the check. A tree that is not a Git checkout
+    tracks nothing. Submissions are left to the pull-request checks, which refuse bytecode there."""
+    try:
+        out = subprocess.run(["git", "-C", root, "ls-files", "-z"], capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    paths = (p.decode("utf-8", "surrogateescape") for p in out.split(b"\0") if p)
+    return sorted(p for p in paths if _is_bytecode(p) and not p.startswith("submissions/"))
 
 
 def trusted_files(root=_ROOT):
@@ -82,8 +117,7 @@ def trusted_files(root=_ROOT):
             if not os.path.isfile(path):
                 continue
             relative = os.path.relpath(path, root).replace(os.sep, "/")
-            if (relative in UNTRACKED or relative.endswith(UNTRACKED_SUFFIXES)
-                    or any(part in UNTRACKED_PARTS for part in relative.split("/"))):
+            if relative in UNTRACKED or _is_bytecode(relative):
                 continue
             if relative not in files:
                 files.append(relative)
@@ -149,7 +183,8 @@ def update(root=_ROOT):
         "_comment": (
             "Pinned SHA-256 of every trusted file: the evaluator, the runner, "
             "the worker image, the hostile suite, the repository checks, the workflows, "
-            "the suite pins and build requirements, the baselines, the board, the main "
+            "the suite pins and build requirements, the test requirements, the freeze "
+            "tooling, the baselines, the board, the main "
             "freeze run's figures, the site build and refs.bib. "
             "CI (check_validator_integrity.py) fails if any of these files "
             "drifts from this pin. Re-pin deliberately with "
@@ -215,6 +250,8 @@ def check(root=_ROOT):
             notes.append(f"{fn}: added to the trusted list by this change")
         else:
             drift.append(f"{fn}: pinned but no longer in the trusted list")
+    for fn in tracked_bytecode(root):
+        drift.append(f"{fn}: compiled bytecode tracked by Git (Python can import it in place of a pinned source)")
     for n in notes:
         print(f"note: {n}")
     if drift:
