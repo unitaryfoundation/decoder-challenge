@@ -32,7 +32,7 @@
     "verify/check_upstream_drift.py": "9c5cfa95937a2404924c500303c0718a9877e0cd613b6c3e8b07fbd64f658145",
     "verify/check_validator_integrity.py": "abd5f37a7616aa7a5d89116b57984b38a9d52560fb1b8a92ed68edf85225008f",
     "verify/envelope_schema.py": "37b93f352132cb804db4254992c1461de3e0a368d07b2c557f764f8d67981605",
-    "verify/run_pr_checks.py": "3cb64286690dcf8a9e0bc7a6debef5145f9bdbffad59d80252ec0cd857f776b3",
+    "verify/run_pr_checks.py": "b673a06c2b91bdc309f745a8999b35f794e8b0e15e286d258d54076632ca61f3",
     "verify/suite_drift_report.py": "0fc27f32856d36a9e8403a059f192ae2f33c35b538e1d29e931575c69d202a4f",
     "verify/weights_format.py": "c48c7b9f7bf801a55b11f7733f76e7e7c5942f2f06150a2174eff486cec8c590",
     "evaluator/evaluate.py": "5d62918ec7a023a86817d5ada33cb591dc03f632b99229c6d901012b5561009c",

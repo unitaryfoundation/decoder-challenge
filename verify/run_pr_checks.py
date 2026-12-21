@@ -99,3 +99,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
+# TEST for issue 75: a one-line comment in a trusted file. Never merge.
