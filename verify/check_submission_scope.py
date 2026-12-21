@@ -1,7 +1,8 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: verify/check_submission_scope.py
-#   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: a decoder submission is submission.json, one or more .py modules and optional .npz or .safetensors weights; decoder-challenge trusted paths
+#   commit: f80f39f50670e658179f6884896e9714d8677693
+#   adapted: a decoder submission is submission.json, one or more .py modules and optional .npz or .safetensors weights; decoder-challenge trusted paths;
+#     upstream's optional notes/<id>.md in a submission PR not ported (a submission here is submissions/<id>/ alone)
 """Guard the trust boundary for public submission PRs.
 
 Submissions are untrusted data. The evaluator, runner, container, baselines,
