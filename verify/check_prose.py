@@ -2,9 +2,9 @@
 #   path: verify/check_prose.py
 #   commit: f80f39f50670e658179f6884896e9714d8677693
 #   adapted: decoder-challenge's top-level directories and file types; decoder-challenge on the public list; the `synth submit` footer rule dropped; weights left out of the added lines;
-#     the unfilled-template rule matches this repository's pull request template, restyled labels and partial fills of its Local check line included; upstream's fieldnote binding on
-#     modify and delete, its shared frontmatter parser and its starter/ directory not ported (fieldnotes/ is a
-#     trusted path here, so a code owner reviews any change to it, and there is no starter/)
+#     the PR body's unfilled-template rule refuses any `<...>` placeholder left in its prose, the template's placeholder-only code spans, and any placeholder in its Local check
+#     paragraph, however the labels are styled; upstream's fieldnote binding on modify and delete, its shared frontmatter parser and its starter/ directory not ported
+#     (fieldnotes/ is a trusted path here, so only a maintainer merges a change to it, after reading it, and there is no starter/)
 """Check that a PR body and its notes only point at things a reader can open.
 
 The board's durable value is the evidence trail, and an evidence trail that cites
@@ -29,7 +29,7 @@ PUBLIC_REPOSITORIES (a reader of this public repository may not be able to
 open it), in the PR body and notes and, on a pull request, in every line the
 change adds and every commit message it carries; leftover tool
 scaffolding (HTML comments, unticked checklist boxes, TODO markers, the pull
-request template's unfilled placeholders); session
+request template's unfilled placeholders, in the PR body); session
 URLs; and a note `notes/<id>.md` whose
 `<id>` names no `submissions/<id>/` entry in the tree.
 
@@ -60,6 +60,7 @@ python3 before any environment is installed.
 import argparse
 import hashlib
 import fnmatch
+import html
 import os
 import re
 import subprocess
@@ -151,30 +152,163 @@ EXTERNAL_MARKERS = re.compile(
 
 SESSION_URL = re.compile(r"claude\.ai/code/session[_/]|chatgpt\.com/c/", re.I)
 
+TEMPLATE_PLACEHOLDER = "unfilled pull request template placeholder"
+
 SCAFFOLDING = (
     ("HTML comment left in the text", re.compile(r"<!--")),
     ("unticked checklist box", re.compile(r"^\s*[-*]\s*\[ \]", re.M)),
     ("TODO/FIXME placeholder", re.compile(r"\b(TODO|FIXME|TBD)\b")),
-    # The placeholders of .github/pull_request_template.md, matched in their
-    # template context so that prose naming a placeholder elsewhere
-    # (`submissions/<id>/`, a `<module>:<attribute>` decoder spec in a command)
-    # is not refused. The field labels may be restyled (`**Decoder**:`, no
-    # bold), and the Local check paragraph is searched as a whole: a
-    # `submissions/<id>` followed by a space or a backtick, or a placeholder
-    # flag left in either of its commands, is a field left unfilled.
-    # tests/test_check_prose.py fails when the template gains a `<...>` span
-    # this rule does not cover.
-    ("unfilled pull request template placeholder", re.compile(
-        r"<the idea it tests"
-        r"|Decoder\W{0,6}`<module>:<attribute>`"
-        r"|`general` or `instance_specific`, and why"
-        r"|Training regime\W{0,6}general`? or `?instance_specific"
-        r"|<track>\.<code>`?\s+for each task"
-        r"|<what the decoder does, in a sentence or two>"
-        r"|\*\*Local check(?::\*\*|\*\*:)(?:(?!\n[ \t]*\n).)*?"
-        r"(?:submissions/<id>[\s`]|--decoder <module>:<attribute>|--regime <regime>)"
-        r"|<none, or the model and tool", re.S)),
+    # The template's one field without angle brackets: the training regime
+    # left as its choice of the two. The `<...>` placeholders are matched in
+    # the PR body by unfilled_placeholders below.
+    (TEMPLATE_PLACEHOLDER, re.compile(
+        r"`general` or `instance_specific`, and why"
+        r"|Training regime\W{0,6}general`? or `?instance_specific")),
 )
+
+# --- unfilled placeholders in a PR body ---------------------------------------
+#
+# The template's fields are `<...>` placeholders, and a contributor may restyle a
+# label, shorten a placeholder or drop its backticks, so the body is not matched
+# field by field. Three rules, each linear in the body's length:
+#
+#   * prose: any `<...>` outside code (inline code spans and fenced blocks) is a
+#     placeholder, unless it is an HTML tag GitHub renders, an autolink or an
+#     e-mail address. A comparison such as `a < b` has a space after `<`, and
+#     `p<0.01` starts with a digit, so neither is read as one.
+#   * code spans that hold nothing but placeholders, as the Decoder and Tasks
+#     fields do (`<module>:<attribute>`, `<track>.<code>`), or one placeholder
+#     worded as a phrase (`<what the decoder does>`). Prose that names a path or
+#     a flag with a placeholder in it (`submissions/<id>/`, `--decoder
+#     <module>:<attribute>`) or one bare word (`<id>`) is not refused.
+#   * the Local check paragraph: any `<...>` in it, code or not, since its
+#     commands are filled with the entry's own id, decoder and regime. The
+#     label is found in any styling (`**Local check:**`, `__Local checks__:`,
+#     no bold), and the paragraph runs from after the label, past any blank
+#     lines that follow it, to the next blank line or the next bold field label.
+#
+# tests/test_check_prose.py fails when the template gains a placeholder that the
+# fills it knows leave behind.
+
+# HTML that GitHub renders in a description, as an opening or closing tag. <code>
+# is one, but <track> is not on the list, so `<track>.<code>` stays a placeholder.
+HTML_TAGS = frozenset({
+    "a", "abbr", "b", "blockquote", "br", "code", "dd", "del", "details", "div", "dl", "dt", "em", "h1", "h2",
+    "h3", "h4", "h5", "h6", "hr", "i", "img", "ins", "kbd", "li", "ol", "p", "picture", "pre", "q", "s", "samp",
+    "source", "span", "strike", "strong", "sub", "summary", "sup", "table", "tbody", "td", "tfoot", "th", "thead",
+    "tr", "tt", "u", "ul", "var",
+})
+# `<` then a letter, up to 300 characters without another angle bracket, then a
+# `>` with no space before it. Bounded, so each `<` costs a fixed amount.
+ANGLE_SPAN = re.compile(r"<([A-Za-z_/][^<>]{0,300}?)>")
+HTML_TAG = re.compile(r"/?([A-Za-z][A-Za-z0-9]*)(?:\s[^<>]*)?/?\Z")
+AUTOLINK = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{1,31}:\S*\Z")
+EMAIL = re.compile(r"[^\s@]+@[^\s@]+\Z")
+# A code span made of placeholders alone, joined by `.`, `:`, `/` or `-`.
+PLACEHOLDER_ONLY = re.compile(r"\s*<[^<>]{1,300}>(?:\s*[.:/-]?\s*<[^<>]{1,300}>)*\s*\Z")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+BLANK_LINE = re.compile(r"\n[ \t]*\n")
+# The Local check label, in any of the styles Markdown renders as a label.
+LOCAL_CHECK_LABEL = re.compile(r"(?<![\w])(?:\*\*|__|\*|_)?[ \t]*[Ll]ocal[ \t]+[Cc]hecks?[ \t]*"
+                               r"(?:\*\*|__|\*|_)?[ \t]*:[ \t]*(?:\*\*|__|\*|_)?")
+# Where the Local check paragraph ends: a blank line, or the next bold label, as
+# `**Label:**`, `**Label**:` or the same with underscores.
+# One pattern for both, so the search stops at whichever comes first.
+PARAGRAPH_END = re.compile(r"\n[ \t]*\n|\*\*[^*\n]{1,60}?(?::\*\*|\*\*[ \t]*:)|__[^_\n]{1,60}?(?::__|__[ \t]*:)")
+
+
+# What a code span leaves in the prose: not a space, so a placeholder that holds
+# one (the template's first, which ends in `instance_specific`) is still read whole.
+CODE_MARK = "\x1a"
+
+
+def _code_spans(text):
+    """Split ``text`` into prose and code: (prose with each code span marked, [code span contents]).
+
+    Fenced blocks (``` or ~~~) and inline code spans, matched as CommonMark does: a run of n
+    backticks opens a span that the next run of exactly n backticks closes. Linear: each run's
+    closer is found from a table built in one backward pass."""
+    lines, code, fenced = [], [], None
+    for line in text.split("\n"):
+        m = FENCE.match(line)
+        if fenced is None and m:
+            fenced = m.group(1)
+            lines.append("")
+        elif fenced is not None:
+            if line.strip().startswith(fenced[0] * len(fenced)) and not line.strip().strip(fenced[0]):
+                fenced = None
+            else:
+                code.append(line)
+            lines.append("")
+        else:
+            lines.append(line)
+    prose = "\n".join(lines)
+    runs = [(m.start(), m.end()) for m in re.finditer(r"`+", prose)]
+    closer, last = [None] * len(runs), {}
+    for i in range(len(runs) - 1, -1, -1):
+        n = runs[i][1] - runs[i][0]
+        closer[i] = last.get(n)
+        last[n] = i
+    out, pos, i = [], 0, 0
+    while i < len(runs):
+        j = closer[i]
+        if j is None:
+            i += 1
+            continue
+        out.append(prose[pos:runs[i][0]])
+        out.append(CODE_MARK)
+        code.append(prose[runs[i][1]:runs[j][0]])
+        pos = runs[j][1]
+        i = j + 1
+    out.append(prose[pos:])
+    return "".join(out), code
+
+
+def _is_placeholder(inner):
+    """Whether the text between `<` and `>` is a placeholder, not markup a reader sees rendered."""
+    if inner[-1:].isspace() or BLANK_LINE.search(inner):
+        return False
+    if AUTOLINK.match(inner) or EMAIL.match(inner):
+        return False
+    tag = HTML_TAG.match(inner)
+    return not (tag and tag.group(1).lower() in HTML_TAGS)
+
+
+def _placeholders(text):
+    return [m.group(0) for m in ANGLE_SPAN.finditer(text) if _is_placeholder(m.group(1))]
+
+
+def _local_check_paragraphs(text):
+    """The text of every Local check paragraph, from after its label to its end. Linear: the next
+    label is looked for only after the end of the paragraph before it."""
+    out, pos = [], 0
+    while True:
+        m = LOCAL_CHECK_LABEL.search(text, pos)
+        if not m:
+            return out
+        start = m.end()
+        while start < len(text) and text[start] in " \t\r\n":
+            start += 1
+        m_end = PARAGRAPH_END.search(text, start)
+        end = m_end.start() if m_end else len(text)
+        out.append(text[start:end])
+        pos = max(end, m.end())
+
+
+def unfilled_placeholders(text):
+    """The template placeholders a PR body leaves unfilled, in order, each once."""
+    found = []
+    prose, code = _code_spans(text)
+    # A backslash escape or an entity renders as the bracket itself.
+    prose = html.unescape(prose.replace("\\<", "<").replace("\\>", ">"))
+    found += _placeholders(prose)
+    for span in code:
+        if PLACEHOLDER_ONLY.match(span) and (span.count("<") > 1 or re.search(r"[\s,]", span.strip()[1:-1])):
+            found.append(span.strip())
+    for paragraph in _local_check_paragraphs(text):
+        found += _placeholders(html.unescape(paragraph))
+    return list(dict.fromkeys(found))
+
 
 # Backticked span, or a bare slash-separated token.
 TOKEN = re.compile(r"`([^`\n]+)`|(?<![\w/`])((?:\.{0,2}/)?[\w.\-]+(?:/[\w.\-]+)+)")
@@ -358,7 +492,7 @@ def unlisted_repositories(text):
     return owned + refs + bare
 
 
-def check_text(text, label, root, problems, note_id=None, near=None):
+def check_text(text, label, root, problems, note_id=None, near=None, body=False):
     external_ok = bool(EXTERNAL_MARKERS.search(text))
     ignore = gitignore_patterns(root)
 
@@ -382,6 +516,14 @@ def check_text(text, label, root, problems, note_id=None, near=None):
     for why, pat in SCAFFOLDING:
         if pat.search(text):
             add("leftover scaffolding", why)
+
+    # The template's placeholders are a PR body's own: a note or a document may
+    # name `<id>` or `<module>:<attribute>` in its prose.
+    if body:
+        for placeholder in unfilled_placeholders(text):
+            shown = placeholder.replace(CODE_MARK, "`...`")
+            shown = shown if len(shown) <= 80 else shown[:77] + "..."
+            add("leftover scaffolding", f"{TEMPLATE_PLACEHOLDER}: {shown}")
 
     seen = set()
     for m in TOKEN.finditer(text):
@@ -603,7 +745,7 @@ def main(argv):
 
     if args.body_file and os.path.exists(args.body_file):
         with open(args.body_file, encoding="utf-8") as f:
-            check_text(f.read(), BODY_LABEL, root, problems)
+            check_text(f.read(), BODY_LABEL, root, problems, body=True)
 
     if args.pr_author:
         added = added_fieldnotes(args.base, root)

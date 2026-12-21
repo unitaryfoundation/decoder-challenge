@@ -2,7 +2,7 @@
 #   path: verify/check_validator_integrity.py
 #   commit: 07896f457333dfe81903334aed01090c5ecc182a
 #   adapted: decoder-challenge's trusted closure: evaluator, runner, container, hostile suite, suite build, pins and build requirements, test requirements, freeze tooling, baselines, the board and the main freeze run;
-#     compiled bytecode that Git tracks fails the check
+#     compiled bytecode that Git tracks fails the check, and so does a Git checkout whose index cannot be read
 """Integrity check for the repo-local production verdict/policy closure (CI).
 
 Validation is only as trustworthy as the entrypoints, local dependencies, schema,
@@ -12,12 +12,12 @@ different trusted gate with no re-pin to call attention to the change. This pins
 SHA-256 of the current repo-local production closure and fails if any of it drifts.
 
 Effect: a change to the trusted stack cannot be silent. It must re-pin the manifest
-(`--update`), and that manifest diff is a small, reviewable, CODEOWNERS-gatable line
-in the PR. Code submissions are still judged by the base branch's trusted checkout;
-the manifest is the durable review signal for deliberate changes to that checkout.
+(`--update`), and that manifest diff is a small line in the PR that the maintainer
+who merges reads. Code submissions are still judged by the base branch's trusted
+checkout; the manifest is the durable record of deliberate changes to that checkout.
 
   python verify/check_validator_integrity.py             # verify; exit 1 on drift
-  python verify/check_validator_integrity.py --update     # re-pin a reviewed change
+  python verify/check_validator_integrity.py --update     # re-pin a deliberate change
   python verify/check_validator_integrity.py --update --only board/leaders.json
                                                           # re-pin these files, keep every other pin
   python verify/check_validator_integrity.py --root PATH  # check another tree
@@ -40,7 +40,7 @@ _ROOT = os.path.dirname(_HERE)
 # it can run. Tests, submissions and generated output are not verdict
 # dependencies. validator_manifest.json cannot hash itself without recursion.
 TRUSTED = (
-    # Who must review a change to the trusted paths.
+    # The maintainers, who merge changes to the trusted paths.
     ".github/CODEOWNERS",
     # The suite: what is built, from which upstream commit, and the SHA-256 of
     # every built circuit and model.
@@ -78,13 +78,15 @@ TRUSTED = (
 # (sandbox, harness, output contract); the worker image's definition and
 # hash-locked requirements; the hostile decoders the go/no-go check must
 # contain; every file of the site build that renders the board; and the
-# baselines. Each is recursive, so a helper module in a subdirectory is pinned
-# too. Two are one level deep: the suite's top-level files (its pins, config and
-# builder), which leave out the circuits and models suite/build.py writes under
-# suite/tasks/ (only suite/tasks/MANIFEST.json, above, is pinned there), and the
-# freeze scripts measure.yml runs on the host to produce the board's draft figures.
+# baselines; the suite (its pins, config and builder) and the freeze tooling
+# measure.yml runs on the host to produce the board's draft figures. Each is
+# recursive, so a helper module or package in a subdirectory is pinned too: a
+# planted suite/json/ or freeze/json/ package would otherwise shadow the standard
+# library for suite/build.py or freeze/plan.py, whose directory is first on
+# sys.path. Only the circuits and models suite/build.py writes into suite/tasks/
+# are left out (see GENERATED); suite/tasks/MANIFEST.json stays pinned.
 TRUSTED_GLOBS = (".github/**", ".githooks/**", "schemas/**", "verify/**", "evaluator/**", "runner/**",
-                 "container/**", "hostile/**", "site/**", "baselines/**", "suite/*", "freeze/*.py",
+                 "container/**", "hostile/**", "site/**", "baselines/**", "suite/**", "freeze/**",
                  # The contributor CLI, every file of it: .githooks/pre-push runs it, and a module beside
                  # it is importable from it. With the makefiles, it runs on the machine of whoever checks
                  # out a branch, so it is pinned like the hooks.
@@ -99,10 +101,23 @@ TRUSTED_GLOBS = (".github/**", ".githooks/**", "schemas/**", "verify/**", "evalu
 UNTRACKED = ("verify/validator_manifest.json",)
 UNTRACKED_PARTS = ("__pycache__",)
 UNTRACKED_SUFFIXES = (".pyc",)
+# The build output suite/build.py writes, and .gitignore ignores: a circuit, a
+# model and their emlint reports, each directly in suite/tasks/. Nothing else
+# under suite/ is left out, so a file in a subdirectory of suite/tasks/, or of
+# any other kind there, is pinned like the rest of the suite.
+GENERATED_DIR = "suite/tasks/"
+GENERATED_SUFFIXES = (".stim", ".dem", ".emlint.json")
 
 
 def _is_bytecode(relative):
     return relative.endswith(UNTRACKED_SUFFIXES) or any(part in UNTRACKED_PARTS for part in relative.split("/"))
+
+
+def _is_generated(relative):
+    if not relative.startswith(GENERATED_DIR):
+        return False
+    name = relative[len(GENERATED_DIR):]
+    return "/" not in name and name.endswith(GENERATED_SUFFIXES)
 
 
 def tracked_bytecode(root=_ROOT):
@@ -110,12 +125,14 @@ def tracked_bytecode(root=_ROOT):
 
     .gitignore does not stop `git add -f`, and a tracked `__pycache__/x.<tag>.pyc` or a sourceless
     `x.pyc` is imported in place of (or without) a pinned source. Only Git's index counts, so the
-    untracked caches of a local checkout never fail the check. A tree that is not a Git checkout
-    tracks nothing. Submissions are left to the pull-request checks, which refuse bytecode there."""
+    untracked caches of a local checkout never fail the check. A tree with no `.git` is not a Git
+    checkout and tracks nothing. A tree with one whose index cannot be read (Git missing, or the
+    repository broken) returns None: the caller fails closed rather than report no bytecode.
+    Submissions are left to the pull-request checks, which refuse bytecode there."""
     try:
         out = subprocess.run(["git", "-C", root, "ls-files", "-z"], capture_output=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError):
-        return []
+        return None if os.path.lexists(os.path.join(root, ".git")) else []
     paths = (p.decode("utf-8", "surrogateescape") for p in out.split(b"\0") if p)
     return sorted(p for p in paths if _is_bytecode(p) and not p.startswith("submissions/"))
 
@@ -127,7 +144,7 @@ def trusted_files(root=_ROOT):
             if not os.path.isfile(path):
                 continue
             relative = os.path.relpath(path, root).replace(os.sep, "/")
-            if relative in UNTRACKED or _is_bytecode(relative):
+            if relative in UNTRACKED or _is_bytecode(relative) or _is_generated(relative):
                 continue
             if relative not in files:
                 files.append(relative)
@@ -198,8 +215,8 @@ def update(root=_ROOT):
             "freeze run's figures, the site build and refs.bib. "
             "CI (check_validator_integrity.py) fails if any of these files "
             "drifts from this pin. Re-pin deliberately with "
-            "`python verify/check_validator_integrity.py --update` and get "
-            "the diff reviewed."
+            "`python verify/check_validator_integrity.py --update`; the "
+            "maintainer who merges reads the manifest diff."
         ),
         "files": hashes,
     }
@@ -232,7 +249,7 @@ def check(root=_ROOT):
     # or shrinks the list re-pins in its own tree, which this list cannot see
     # yet, so the two may differ by exactly that change: a file the other tree
     # pins at its present hash, or a file it neither carries nor pins. Every
-    # other mismatch still fails, and the manifest diff is what review reads.
+    # other mismatch still fails, and the maintainer who merges reads the manifest diff.
     foreign = os.path.abspath(root) != os.path.abspath(_ROOT)
     drift, notes = [], []
     if foreign:
@@ -242,7 +259,7 @@ def check(root=_ROOT):
         base_files = trusted_files(_ROOT)
         for fn in expected:
             if fn not in base_files:
-                notes.append(f"{fn}: added to the trusted files by this change; it must be pinned and reviewed")
+                notes.append(f"{fn}: added to the trusted files by this change; it must be pinned, and the maintainer who merges reads the manifest diff")
         expected = tuple(dict.fromkeys(expected + base_files))
     for fn in expected:
         if fn not in cur:
@@ -260,7 +277,11 @@ def check(root=_ROOT):
             notes.append(f"{fn}: added to the trusted list by this change")
         else:
             drift.append(f"{fn}: pinned but no longer in the trusted list")
-    for fn in tracked_bytecode(root):
+    tracked = tracked_bytecode(root)
+    if tracked is None:
+        drift.append(".git: could not list the files Git tracks (`git ls-files` failed), "
+                     "so tracked bytecode cannot be ruled out")
+    for fn in tracked or ():
         drift.append(f"{fn}: compiled bytecode tracked by Git (Python can import it in place of a pinned source)")
     for n in notes:
         print(f"note: {n}")
@@ -270,8 +291,9 @@ def check(root=_ROOT):
             print(f"  - {d}")
         print(
             "\nIf this change is intended, re-pin with "
-            "`python verify/check_validator_integrity.py --update` and have the "
-            "manifest diff reviewed (these files gate what the board accepts)."
+            "`python verify/check_validator_integrity.py --update` and commit the "
+            "manifest; the maintainer who merges reads its diff (these files gate "
+            "what the board accepts)."
         )
         return 1
     print(f"ok: trusted validation stack matches the pin ({len(expected)} files)")

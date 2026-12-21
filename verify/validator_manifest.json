@@ -1,5 +1,5 @@
 {
-  "_comment": "Pinned SHA-256 of every trusted file: the evaluator, the runner, the worker image, the hostile suite, the repository checks, the workflows, the suite pins and build requirements, the test requirements, the freeze tooling, the baselines, the board, the main freeze run's figures, the site build and refs.bib. CI (check_validator_integrity.py) fails if any of these files drifts from this pin. Re-pin deliberately with `python verify/check_validator_integrity.py --update` and get the diff reviewed.",
+  "_comment": "Pinned SHA-256 of every trusted file: the evaluator, the runner, the worker image, the hostile suite, the repository checks, the workflows, the suite pins and build requirements, the test requirements, the freeze tooling, the baselines, the board, the main freeze run's figures, the site build and refs.bib. CI (check_validator_integrity.py) fails if any of these files drifts from this pin. Re-pin deliberately with `python verify/check_validator_integrity.py --update`; the maintainer who merges reads the manifest diff.",
   "files": {
     ".github/CODEOWNERS": "b151c30dcfafe3f5b46f5c68e5c592c2f69b66b14e0c99c7c2fb4637a90e43bc",
     "suite/suite.json": "dc30548160c65fe6c02c7b12e0524924fdb09c1fc5a1a56c2afb1406273b87bc",
@@ -38,14 +38,14 @@
     "verify/check_added_blobs.py": "3f3eedea58f5a6a3527138387e112f80584c9e79a26023daaaac85dfda740435",
     "verify/check_authorship.py": "2d12d8c04ba416c1b4025eddc7b406fdbfa2504304cc69205ea98f52f7336195",
     "verify/check_pr_duplicates.py": "0faba9dbd10c61a363dfe280e80a02cc81167380a48bce3c346b1f6c1da0aeca",
-    "verify/check_prose.py": "054945c2b56a49f9567e48a52eb1c45834ed6efe8758ecc8529e4dc8a75be6b6",
+    "verify/check_prose.py": "c600c504e1498f9012fbe194ea1db91c74f471a2c657387ef80aadf5815e3ae0",
     "verify/check_result_bindings.py": "35956a62ab10a395a0958abea17534f6c4e9cbd584b371d5d0b61a07092097f7",
     "verify/check_size_budget.py": "37a07f18e78e6cdf5a6b1ddcf211bc13033f8723c7de3b1e65b6091f13d5c58a",
     "verify/check_submission_scope.py": "0242b8d574f21349d5147c3fd5b5eae7b3d6cf91fbd6e0e2c2cd7a932023ab4b",
     "verify/check_submission_tree.py": "88175ffe73e0f8015a9960621b938eaaa266e7e73f52cfa2b5f67ca277108390",
     "verify/check_submissions_format.py": "74132e752f187398399aecd1dacfdab82577c51abea70d6ac86e71c79d9629d6",
     "verify/check_upstream_drift.py": "9c5cfa95937a2404924c500303c0718a9877e0cd613b6c3e8b07fbd64f658145",
-    "verify/check_validator_integrity.py": "48ddd2c65576ae7d87d90582b2f0e00f0664f4fe25bf30214e6c0ae0570c57fe",
+    "verify/check_validator_integrity.py": "333677dcf56540689be3fa269205d3b39c1e0f34310d2d6ebd9c607f8a814313",
     "verify/envelope_schema.py": "37b93f352132cb804db4254992c1461de3e0a368d07b2c557f764f8d67981605",
     "verify/pr_diagnosis_comment.py": "02067cccde05553b8640900dfb330a9b2bceaa167da676c578f596c9f9be3fc9",
     "verify/run_pr_checks.py": "b0e93be0022d8016ecc001148798df14575386422b21a1dc9a8028a29c1e3624",

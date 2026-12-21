@@ -324,6 +324,124 @@ def test_placeholders_outside_the_template_are_not_scaffolding(tree, text):
     assert problems_for(text, tree) == []
 
 
+def _refused(tmp_path, body):
+    path = tmp_path / "body.md"
+    path.write_text(body)
+    r = run("--files", "--body-file", path)
+    return r.returncode == 1 and "unfilled pull request template placeholder" in r.stdout, r.stdout
+
+
+# The Local check commands left as the template has them, with every other field filled in.
+_LOCAL_CHECK_UNFILLED = ("submissions/<id>", "--decoder <module>:<attribute>", "--regime <regime>")
+
+
+# Second review of #94, note 3: the Local check rule no longer depends on the label's styling.
+@pytest.mark.parametrize("old, new", [
+    ("**Local check:**", "Local check:"),
+    ("**Local check:**", "**Local checks:**"),
+    ("**Local check:**", "__Local check:__"),
+    ("**Local check:** ", "**Local check:**\n\n"),
+])
+def test_an_unfilled_local_check_is_caught_however_its_label_is_styled(tmp_path, old, new):
+    body = _filled_template(skip=_LOCAL_CHECK_UNFILLED)
+    assert old in body
+    refused, out = _refused(tmp_path, body.replace(old, new))
+    assert refused, out
+
+
+# Note 3, continued: placeholders left in the correctly labelled paragraph, written another way.
+@pytest.mark.parametrize("old, new", [
+    ("submissions/baseline-bposd0", "submissions/<id>/"),
+    ("--decoder decoder:Decoder", "--decoder=<module>:<attribute>"),
+    ("--decoder decoder:Decoder", "--decoder  <module>:<attribute>"),
+    ("--regime general", "--regime=<regime>"),
+])
+def test_a_rewritten_placeholder_in_the_local_check_is_caught(tmp_path, old, new):
+    body = _filled_template()
+    assert old in body
+    refused, out = _refused(tmp_path, body.replace(old, new))
+    assert refused, out
+
+
+# Note 4: the same gap in the other fields, closed by one rule for any `<...>` outside code and for
+# code spans made of placeholders alone, rather than a pattern per field.
+@pytest.mark.parametrize("old, new", [
+    ("**Decoder:** `decoder:Decoder`", "**Decoder:** <module>:<attribute>"),
+    ("**Decoder:** `decoder:Decoder`", "**Decoder (entry point):** `<module>:<attribute>`"),
+    ("`qldpc-memory.72-12-6` for each task", "`<track>.<code>` per task"),
+    ("Belief propagation with ordered-statistics post-processing.", "<what the decoder does>"),
+    ("Ordered-statistics post-processing at a higher order, for the `general` record.", "<the idea>"),
+    ("**AI assistance:** none", "**AI assistance:** <none>"),
+    # Escaped or written as entities, a placeholder still renders as one.
+    ("**AI assistance:** none", "**AI assistance:** \\<none\\>"),
+    ("**AI assistance:** none", "**AI assistance:** &lt;none&gt;"),
+    ("**AI assistance:** none", "**AI assistance:** `<the model and tool>`"),
+])
+def test_a_shortened_or_unstyled_placeholder_in_another_field_is_caught(tmp_path, old, new):
+    body = _filled_template()
+    assert old in body
+    refused, out = _refused(tmp_path, body.replace(old, new))
+    assert refused, out
+
+
+@pytest.mark.parametrize("extra", [
+    # Paths, flags and single words with a placeholder, in code.
+    "Each entry lives in `submissions/<id>/`, its note in `notes/<id>.md`, and `<id>` is lowercase.",
+    "The evaluator takes `--decoder <module>:<attribute>` and `--regime <regime>`; see `refs/pull/<n>/head`.",
+    "```sh\npython evaluator/evaluate.py checks --submission submissions/<id> --decoder <module>:<attribute>\n```",
+    # Markup GitHub renders, an autolink, an e-mail address and comparisons.
+    "<details>\n<summary>Timings</summary>\n\nAll under the cap.<br>\n</details>",
+    "See <https://unitaryfoundation.github.io/decoder-challenge/> for the board.",
+    "Co-Authored-By: A Person <a.person@example.org>",
+    "The LFR is p < 0.01 here and 3 > 2 there, with p<0.05 on the smaller code.",
+    "The table uses <sub>subscripts</sub> and <code>inline code</code>.",
+])
+def test_a_filled_body_with_ordinary_angle_brackets_passes(tmp_path, extra):
+    path = tmp_path / "body.md"
+    path.write_text(_filled_template() + "\n" + extra + "\n")
+    r = run("--files", "--body-file", path)
+    assert r.returncode == 0, r.stdout
+
+
+def test_a_trusted_change_body_naming_placeholders_in_code_passes(tmp_path):
+    path = tmp_path / "body.md"
+    path.write_text(
+        "The prose check now refuses a `<...>` span outside code. The **Local check** paragraph of a\n"
+        "submission's description still names `submissions/<id>` in its commands, and `cli/decoder.py pr <id>`\n"
+        "fills each `**Label:**` field of `.github/pull_request_template.md`.\n")
+    r = run("--files", "--body-file", path)
+    assert r.returncode == 0, r.stdout
+
+
+def test_placeholders_in_a_note_are_not_the_body_rule(tree):
+    # The template's placeholders are a PR body's: a note may name them in its prose.
+    assert problems_for("Each entry is a <module>:<attribute> pair; <the idea> comes first.", tree) == []
+
+
+# Note 6: a field directly under the Local check paragraph, with no blank line between, is not part of it.
+def test_a_field_under_the_local_check_paragraph_is_not_part_of_it(tmp_path):
+    body = _filled_template().replace(
+        "\n\n**AI assistance:**",
+        "\n**Notes:** the decoder is named as `--decoder <module>:<attribute>` in general.\n\n**AI assistance:**")
+    assert "**Notes:**" in body
+    path = tmp_path / "body.md"
+    path.write_text(body)
+    r = run("--files", "--body-file", path)
+    assert r.returncode == 0, r.stdout
+
+
+# Note 5: the Local check search is linear in the body's length. A body near GitHub's cap made of
+# repeated labels took 2.7 s with the earlier pattern, against 0.07 s for a normal body.
+@pytest.mark.parametrize("unit", ["**Local check:** x ", "**Local check:** x\n", "Local check: <a\n", "`a", "<a"])
+def test_the_placeholder_rules_are_linear_in_the_body(tmp_path, unit):
+    import time
+
+    body = unit * (64_600 // len(unit))
+    start = time.perf_counter()
+    check_prose.check_text(body, check_prose.BODY_LABEL, str(tmp_path), [], body=True)
+    assert time.perf_counter() - start < 1.5
+
+
 @pytest.mark.parametrize(
     "cited, why",
     [
