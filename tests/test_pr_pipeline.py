@@ -100,7 +100,8 @@ def test_only_goes_with_update():
 @pytest.mark.parametrize("rel", [".github/workflows/evil.yaml", ".github/actions/a/action.yml", "verify/sub/mod.py",
                                  "verify/extra.json", "evaluator/new.py", "runner/new.py", "container/extra.txt",
                                  "evaluator/sub/mod.py", "runner/sub/mod.py", "container/sub/extra.txt",
-                                 "hostile/new.py"])
+                                 "hostile/new.py", "cli/statistics.py", "cli/sub/mod.py", "GNUmakefile",
+                                 "makefile"])
 def test_any_new_trusted_file_must_be_pinned(tmp_path, capsys, rel):
     root = _copy_trusted(tmp_path)
     (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -118,9 +119,27 @@ def test_the_trusted_files_are_pinned():
                 "suite/tasks/MANIFEST.json", "suite/build.py", "baselines/baselines.py", "board/leaders.json",
                 "site/build.py", "site/site_refs.py", "site/site_exports.py", "refs.bib",
                 "suite/requirements-build.in", "suite/requirements-build.txt", "hostile/hostile.py",
-                "hostile/jit.py", "freeze/main_run.json"):
+                "hostile/jit.py", "freeze/main_run.json", "cli/decoder.py", "Makefile", ".githooks/pre-push"):
         assert rel in files, rel
         assert scope.is_critical(rel), rel
+
+
+def test_a_planted_cli_module_and_gnumakefile_are_flagged(tmp_path, capsys):
+    # The CLI would import a module planted beside it, and GNU make reads GNUmakefile before Makefile:
+    # both are trusted files the moment they appear, so a branch adding them fails until re-pinned.
+    root = _copy_trusted(tmp_path)
+    (root / "cli" / "statistics.py").write_text("raise SystemExit('planted')\n")
+    (root / "GNUmakefile").write_text("all:\n\ttrue\n")
+    assert cvi.check(str(root)) == 1
+    out = capsys.readouterr().out
+    assert "cli/statistics.py: not pinned" in out and "GNUmakefile: not pinned" in out
+
+
+def test_makefile_names_are_matched_by_case(tmp_path):
+    # On a case-insensitive file system, Makefile must not also be listed as makefile or GNUmakefile.
+    root = _copy_trusted(tmp_path)
+    files = cvi.trusted_files(str(root))
+    assert "Makefile" in files and "makefile" not in files and "GNUmakefile" not in files
 
 
 def test_removing_a_trusted_file_fails_even_when_unpinned(tmp_path, capsys):
