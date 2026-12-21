@@ -508,3 +508,28 @@ def test_a_fresh_pair_rerun_carries_the_attempts_other_verdicts(tmp_path):
     assert env["verdicts"][TASK]["significant_record"]
     assert env["verdicts"][other] == {"carried_from": "https://example.org/1", "significant_record": True}
     assert env["stage_a"][other]["p"] == 1.0  # not claimed again in this run
+
+
+@pytest.mark.parametrize("stage", ["A", "B"])
+def test_a_leader_dnf_again_in_the_owed_fresh_pair_fails_the_claim(tmp_path, stage):
+    # An attempt gets one fresh seed pair: in that rerun, a reigning record DNF again owes nothing more.
+    if stage == "A":
+        masked(tmp_path, TASK, "A", {"claimant": CL})
+        masked(tmp_path, TASK, "A", {"leader": None}, dirsuffix="-leader", leader_only=True)
+    else:
+        masked(tmp_path, TASK, "A", {"claimant": CL, "leader": LD})
+        masked(tmp_path, TASK, "B", {"claimant": CL})
+        masked(tmp_path, TASK, "B", {"leader": None}, dirsuffix="-leader", leader_only=True)
+    leader_rerun(tmp_path, stage, None)
+    claim = tmp_path / "claim.json"
+    claim.write_text(json.dumps({"submission_id": "t", "tasks": [TASK], "claims": [TASK],
+                                 "protocol_rerun": {"run_url": "https://example.org/1", "tasks": [TASK],
+                                                    "verdicts": {}}}))
+    (tmp_path / "checks.json").write_text(json.dumps({"passed": True}))
+    evaluate.main(["adjudicate", "--claim", str(claim), "--results", str(tmp_path), "--stage", "final",
+                   "--checks", str(tmp_path / "checks.json"), "--out", str(tmp_path)])
+    env = json.loads((tmp_path / "envelope.json").read_text())
+    v = env["verdicts"][TASK]
+    assert not v["significant_record"] and "rerun_fresh_seed_pair" not in v
+    assert v["reason"] == evaluate.FRESH_PAIR_SPENT % stage
+    assert env["fresh_seed_pair_tasks"] == []

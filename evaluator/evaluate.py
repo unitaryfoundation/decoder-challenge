@@ -790,6 +790,9 @@ def seed_b(ra, rb, fresh_pair=True):
 
 FRESH_PAIR_REASON = ("the reigning record was DNF on seed %s, and again on its rerun on the same inputs: "
                      "the claim on this task is rerun on a fresh seed pair, under the same attempt")
+FRESH_PAIR_SPENT = ("the reigning record was DNF on seed %s, and again on its rerun on the same inputs, in the "
+                    "fresh seed pair this attempt was owed: an attempt gets one fresh seed pair, so the claim on "
+                    "this task fails")
 
 
 def protocol_reruns(a, b, verdicts):
@@ -906,6 +909,11 @@ def cmd_adjudicate(args):
             v["replaces_instance_specific"] = False
             v["against_instance_specific"]["significant_record"] = False
             v["against_instance_specific"]["reason"] = v["reason"]
+    if claim.get("protocol_rerun"):
+        # This run is the attempt's one fresh seed pair: a reigning record DNF again owes nothing more.
+        for v in verdicts.values():
+            if v.pop("rerun_fresh_seed_pair", None):
+                v["reason"] = FRESH_PAIR_SPENT % ("A" if v["reason"] == FRESH_PAIR_REASON % "A" else "B")
     for task, v in verdicts.items():
         if v.get("rerun_fresh_seed_pair") and not out["valid_tasks"].get(task):
             # No fresh seed pair for an entry that could not become a record on this task anyway.

@@ -364,3 +364,16 @@ def test_the_owed_rerun_waits_for_the_earlier_results_pull_request(tmp_path, boa
     (board / "results" / "my-decoder.json").unlink()
     with pytest.raises(SystemExit, match="merge its results pull request first"):
         _prepare(tmp_path, c)
+
+
+def test_a_fresh_pair_rerun_that_still_owes_a_pair_is_refused_at_publish(tmp_path, board):
+    # The evaluator fails such a claim (one fresh seed pair per attempt); publish refuses to owe a second.
+    c = candidate(tmp_path, [T2])
+    plan = _prepare(tmp_path, c)
+    env = {"label": "official", "verdicts": {T2: {"significant_record": False, "rerun_fresh_seed_pair": True}},
+           "protocol_reruns": [], "fresh_seed_pair_tasks": [T2]}
+    _publish(tmp_path, board, plan, env, "https://example.org/1")
+    plan2 = _prepare(tmp_path, c)
+    assert plan2["protocol_rerun"]["tasks"] == [T2]
+    with pytest.raises(SystemExit, match="an attempt gets one"):
+        _publish(tmp_path, board, plan2, env, "https://example.org/2")

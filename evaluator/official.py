@@ -332,7 +332,11 @@ def cmd_publish(args):
                 {"kind": "fresh_seed_pair_run", "tasks": plan["claims"], "run_url": args.run_url,
                  "significant_records": won}] + reruns
             row["significant_records"] = [t for t in row["claims"] if t in set(row["significant_records"]) | set(won)]
-            row["fresh_seed_pair"] = owed
+            # An attempt gets one fresh seed pair (RULES.md): its rerun never owes another.
+            if owed:
+                raise SystemExit(f"the fresh-seed-pair rerun of {sid} owes another pair on {owed}: "
+                                 "an attempt gets one; the envelope should have failed those claims")
+            row["fresh_seed_pair"] = []
         else:
             versions = plan.get("task_versions") or {t: task_version(t) for t in plan["claims"]}
             ledger["attempts"].append({"submission_id": sid, "task_version": version,
