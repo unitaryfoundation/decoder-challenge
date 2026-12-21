@@ -283,6 +283,36 @@ def test_an_entry_docker_cp_left_out_fails_the_copy(tmp_path, monkeypatch, count
     assert sandbox._copy_out("h", tmp_path) == "1 entry in /out could not be copied out (a socket, say)"
 
 
+@pytest.mark.parametrize("listed", [1, 0, -1])
+def test_a_count_below_what_the_copy_carried_fails_the_copy(tmp_path, monkeypatch, count, listed):
+    # The tar cannot carry a top-level name the listing lacks: a smaller count means one of them is wrong.
+    s = tar(("meta.json", "file", b"{}"), ("z_pred.npy", "file", b"abc")).getvalue()
+    monkeypatch.setattr(subprocess, "Popen", FakePopen(s))
+    count["n"] = listed
+    assert sandbox._copy_out("h", tmp_path) == f"/out lists {listed} entries in the container, but the copy carried 2"
+
+
+def test_what_docker_cp_writes_after_the_archive_is_drained(tmp_path, monkeypatch, count):
+    # A real process writes a complete archive, then 4 MiB more: far past a pipe's buffer. Unless the
+    # copy reads it, the writer blocks, the timer kills it, and a complete /out is refused as a timeout.
+    data = tmp_path / "stream"
+    data.write_bytes(tar(("meta.json", "file", b"{}"), ("z_pred.npy", "file", b"abc")).getvalue())
+    popen = subprocess.Popen
+    script = ("import sys; out = sys.stdout.buffer; out.write(open(sys.argv[1], 'rb').read()); "
+              "out.write(b'x' * (4 * 1024 * 1024)); out.flush()")
+
+    def stand_in(cmd, **kw):
+        assert cmd == ["docker", "cp", "h:/hold", "-"]
+        return popen([sys.executable, "-I", "-c", script, str(data)], **kw)
+
+    monkeypatch.setattr(subprocess, "Popen", stand_in)
+    count["n"] = 2
+    out = tmp_path / "out"
+    out.mkdir()
+    assert sandbox._copy_out("h", out, timeout_s=30) is None
+    assert sorted(p.name for p in out.iterdir()) == ["meta.json", "z_pred.npy"]
+
+
 def test_an_out_that_cannot_be_counted_fails_the_copy(tmp_path, monkeypatch, count):
     monkeypatch.setattr(subprocess, "Popen", FakePopen(tar(("z_pred.npy", "file", b"abc")).getvalue()))
     count["n"] = None

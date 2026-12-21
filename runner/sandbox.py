@@ -96,6 +96,7 @@ OUT_TMPFS_INODES = 64
 OUT_COPY_TIMEOUT_S = 120
 OUT_COPY_MAX_MEMBERS = 4 * OUT_TMPFS_INODES  # cannot be reached under the inode cap; a second bound
 OUT_COUNT_TIMEOUT_S = 60
+COPY_DRAIN_CHUNK = 64 * 1024  # bytes read at a time from what docker cp writes after the archive
 # The holder outlives the worker by at most this much past the wall cap and the copy-out: room for the
 # worker's start, `docker wait`, `docker inspect` and the log read-back (LOG_TIMEOUT_S) on a loaded host.
 HOLDER_MARGIN_S = 600
@@ -161,6 +162,8 @@ def _log_tail(cid, chars=STDERR_TAIL_CHARS):
 
     stderr is kept first: its last `chars` characters at most, and stdout gets only the room left. So a
     decoder that prints its error to stderr and then floods stdout still leaves the error in the tail.
+    The trade-off: stdout gets only the room stderr leaves (none once stderr fills `chars`), and an error
+    at the start of a long stderr can still be cut, because what is kept is a tail.
     The whole log is read, with no `--tail` line count: `docker logs --tail N` counts the lines of both
     streams together, so N lines of stdout after an error would push it out before it got here.
 
@@ -349,8 +352,10 @@ def _copy_out(holder, out, timeout_s=OUT_COPY_TIMEOUT_S):
 
     Returns None, or the reason the copy failed or stopped. Bounded in bytes by `_extract_out`, and
     in time by timeout_s: past it, `docker cp` is killed and the copy fails. It fails closed: a
-    `docker cp` that exits non-zero, or a tar that carried fewer top-level entries than /out holds
-    (Docker skips sockets), is a reason too, even when what did arrive reads as a complete archive.
+    `docker cp` that exits non-zero, or a tar whose top-level entries differ in number from what /out
+    holds (fewer: Docker skips sockets; more: the count or the copy is wrong), is a reason too, even
+    when what did arrive reads as a complete archive. Whatever `docker cp` writes after the end of the
+    archive is read and discarded, under the same timer, so that it can never block on a full pipe.
     """
     proc = subprocess.Popen(["docker", "cp", f"{holder}:/hold", "-"], stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL)
@@ -361,7 +366,11 @@ def _copy_out(holder, out, timeout_s=OUT_COPY_TIMEOUT_S):
     try:
         reason = _extract_out(proc.stdout, out, seen=seen)
         if reason is None:
-            code = proc.wait()  # the stream ended: docker cp's own verdict, still under the timer
+            # The archive ended. Read what docker cp may still write after it, discarding it, so that it
+            # never blocks on a full pipe; then its own verdict. Both still under the timer.
+            while proc.stdout.read(COPY_DRAIN_CHUNK):
+                pass
+            code = proc.wait()
     except (tarfile.TarError, OSError, EOFError) as e:
         reason = f"/out could not be copied out of the container: {type(e).__name__}"
     finally:
@@ -383,6 +392,8 @@ def _copy_out(holder, out, timeout_s=OUT_COPY_TIMEOUT_S):
     if count > len(seen):
         missing = count - len(seen)
         return f"{missing} {'entry' if missing == 1 else 'entries'} in /out could not be copied out (a socket, say)"
+    if count != len(seen):  # the tar cannot carry a top-level name the listing lacks: the count or the copy is wrong
+        return f"/out lists {count} entries in the container, but the copy carried {len(seen)}"
     return None
 
 

@@ -45,7 +45,9 @@ def unexpected(names, shown=SHOWN_NAMES):
     """The reason for unexpected names in /out: the first `shown` in sorted order, then how many more.
 
     Its length is bounded whatever the worker left, at about `shown` x (SHOWN_NAME_CHARS + 5) characters
-    (under 1 KB by default): the names end up in result.json and the envelope.
+    (under 1,000 characters by default): the names end up in result.json and the envelope. The bound is
+    in characters, not bytes: JSON-encoded, a reason takes more bytes (about twice as many for names of
+    backslashes or quotes).
     """
     names = sorted(names)
     text = "unexpected files in /out: " + ", ".join(shown_name(n) for n in names[:shown])
