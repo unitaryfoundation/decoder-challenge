@@ -26,6 +26,7 @@
     ".github/workflows/pr-diagnosis.yml": "7ec8cb1539267bbf7c99deb6bc69734d8f5a761c7b7e2ab3e5280e149d9eb776",
     ".github/workflows/preflight.yml": "56b32a6ba57187ff03360d156931388928d50388de102a3e0557425fae75ba33",
     ".github/workflows/site.yml": "e291eea404f16979bf83ccfe12b897a8c789aaa1616408d435d97f9af232d21d",
+    ".github/workflows/stub-checks.yml": "a0114cc8abd57150c621b5ff38038e86e635bcaf11322f14d174d5e9ba5feb01",
     ".github/workflows/suite.yml": "a06b0f92c9ca3eded83d47ca5aea41c92e9c8300cc988abb1d1e69c6bdbd3eb4",
     ".github/workflows/tests.yml": "828cca6cfa7fb1c42d057f659cb2618d7f478afa9a973343ac1004c2df3b7661",
     ".githooks/pre-push": "849647cb6d2bb508ced1bf38a231982f01ec2b5b2f85bdeb4cde2b990241efbc",
