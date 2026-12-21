@@ -6,13 +6,15 @@ Most contributions are submissions: see [`SUBMIT.md`](SUBMIT.md). This file cove
 
 Everything outside `submissions/` is trusted: it decides what the board accepts and how entries are ranked.
 
-- **Merging.** `.github/CODEOWNERS` names the maintainers, who are requested as reviewers and who merge. The branch rules on `main` require no approval: a maintainer merges a change to a trusted path once the required checks (`checks`, `tests`, `gonogo` and `build`) pass. Only maintainers change trusted paths, since only they can merge.
+- **Merging.** `.github/CODEOWNERS` names two maintainers, who are requested as reviewers. Merging needs write access, and every account with more than read access holds it: currently 8 accounts, all with the admin role, so more people can merge than CODEOWNERS names. The ruleset on `main` requires no approval and no code-owner review, only the required checks (`checks`, `tests`, `gonogo` and `build`), and it lets the admin role bypass those checks when merging a pull request, so for those accounts the checks are a convention, not a gate. The author of a trusted change re-pins the manifest and can merge the change themselves, so a second person reads the manifest diff only when someone other than the author merges.
+- **Expected practice.** A maintainer merges a change to a trusted path only once the required checks pass, merges another person's trusted change only after reading its diff, and never merges a submission pull request that touches anything outside `submissions/`.
 - **No mixing.** A pull request may change trusted paths or add a submission, never both. The scope check refuses one that does.
 - **Checks run from `main`.** CI checks out the base branch as a trusted tree and runs every check from there against the pull request, so a pull request cannot change a check before it judges it.
 
-Run the tests before opening a pull request. They need the built suite:
+Run the tests before opening a pull request. They need the built suite. `uv pip` and `uv run` use an active virtual or conda environment before the checkout's `.venv`, so deactivate any other environment first (`deactivate`, `conda deactivate`), or clear it for this shell as the first line does:
 
 ```sh
+unset VIRTUAL_ENV CONDA_PREFIX
 uv venv --python 3.12 .venv
 uv pip install --require-hashes \
   -r container/requirements.txt -r suite/requirements-build.txt -r tests/requirements.txt
@@ -37,7 +39,7 @@ A pull request that changes a pinned file re-pins the manifest in the same pull 
 python verify/check_validator_integrity.py --update
 ```
 
-The manifest diff shows exactly which trusted files changed, and the maintainer who merges reads that diff to accept them. A new file under a pinned directory must be pinned before it can run. Run `--update` after every edit, and commit the manifest if it changed.
+The manifest diff shows exactly which trusted files changed. A maintainer who merges another person's change reads that diff to accept those files; when the author merges their own change, no second person has read it (see "Merging" above). A new file under a pinned directory must be pinned before it can run. Run `--update` after every edit, and commit the manifest if it changed.
 
 ## The suite
 
