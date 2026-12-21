@@ -3,7 +3,8 @@
 #   commit: f80f39f50670e658179f6884896e9714d8677693
 #   adapted: maintainers come from decoder-challenge's CODEOWNERS; upstream's notes/<id>.md binding kept, but a
 #     note arrives in its own pull request (the scope check refuses one in a submission pull request), so every
-#     touched note is bound, and a path under notes/ other than notes/<id>.md is for maintainers only
+#     touched note is bound to its entry's authors (maintainers may moderate any note), and a path under
+#     notes/ other than notes/<id>.md is for maintainers only
 """Bind a submission to the person opening the PR.
 
 Author handles in submission.json are self-reported, so without a check anyone
@@ -33,7 +34,9 @@ binds or fails.
 Notes bind the same way. Every notes/<id>.md the PR adds, modifies, deletes
 or retypes (a rename counts as a deletion plus an addition) must belong to an
 entry submissions/<id>/ whose `authors` include the PR author, because the
-board shows the note as written by the entry's authors. A note arrives in its
+board shows the note as written by the entry's authors. The one exception is a
+maintainer (--maintainers, the CODEOWNERS handles), who may add, change or
+remove any note, for moderation; the output names the rule that passed. A note arrives in its
 own pull request, after its entry is on the base branch; the scope check
 refuses a submission pull request that carries one. Any other path under
 notes/ may be changed only by a maintainer.
@@ -257,8 +260,13 @@ def touched_notes(base, root=ROOT):
     return sorted(found), sorted(other)
 
 
-def check_note(rel, sid, author, root=ROOT):
-    """Return (ok_message, None) or (None, violation) for one touched notes/<id>.md."""
+def check_note(rel, sid, author, maintainers=frozenset(), root=ROOT):
+    """Return (ok_message, None) or (None, violation) for one touched notes/<id>.md.
+
+    A maintainer may add, change or remove any note, for moderation; anyone else must be an author of the entry.
+    """
+    if author in maintainers:
+        return f"rule: maintainer (PR author @{author} is a maintainer; may moderate any note)", None
     doc, why = load_envelope(os.path.join(root, SUBMISSIONS, sid, ENVELOPE_FILE))
     if why:
         return None, f"no entry {SUBMISSIONS}/{sid}/ to bind the note to ({why})"
@@ -266,7 +274,7 @@ def check_note(rel, sid, author, root=ROOT):
     if author not in hs:
         return None, (f"the note on {sid} may be added, changed or removed only by its authors "
                       f"{['@' + h for h in hs]}, not @{author}")
-    return f"PR author @{author} is an author of {sid}", None
+    return f"rule: author of {sid} (PR author @{author} is listed)", None
 
 
 def _login(value, flag):
@@ -339,7 +347,7 @@ def main(argv):
         else:
             violations.append((d, why))
     for rel, sid in notes:
-        ok, why = check_note(rel, sid, author, root)
+        ok, why = check_note(rel, sid, author, args.maintainers, root)
         if ok:
             print(f"ok    {rel}: {ok}")
         else:

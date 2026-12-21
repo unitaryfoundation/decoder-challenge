@@ -254,9 +254,31 @@ def test_a_note_by_someone_else_is_refused(repo, capsys):
     assert "only by its authors ['@alice'], not @bob" in capsys.readouterr().out
 
 
-def test_a_maintainer_is_bound_like_anyone_else(repo):
+def test_a_maintainer_may_moderate_any_note(repo, capsys):
+    # Maintainers may add, change or remove any note, for moderation, and the output names that rule.
     write_file(repo, "notes/alice-bp.md", "# How it works\n")
-    assert run(repo, "vprusso", "--maintainers", MAINTAINERS) == 1
+    assert run(repo, "vprusso", "--maintainers", MAINTAINERS) == 0
+    assert "notes/alice-bp.md: rule: maintainer" in capsys.readouterr().out
+    os.remove(os.path.join(repo, "notes", "alice-bp.md"))
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "back")
+    write_file(repo, "notes/alice-bp.md", "# by alice\n")
+    assert run(repo, "alice", "--maintainers", MAINTAINERS) == 0
+    assert "notes/alice-bp.md: rule: author of alice-bp" in capsys.readouterr().out
+
+
+def test_a_non_author_non_maintainer_is_still_refused(repo, capsys):
+    write_file(repo, "notes/alice-bp.md", "# How it works\n")
+    assert run(repo, "bob", "--maintainers", MAINTAINERS) == 1
+    assert "only by its authors ['@alice'], not @bob" in capsys.readouterr().out
+
+
+def test_note_binding_fails_closed_without_the_diff(repo):
+    write_file(repo, "notes/alice-bp.md", "# How it works\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "note")
+    assert check_authorship.main(["--author", "vprusso", "--maintainers", MAINTAINERS, "--root", repo,
+                                  "--base", "no-such-ref"]) == 1
 
 
 def test_changing_or_removing_a_note_is_bound_too(repo):
