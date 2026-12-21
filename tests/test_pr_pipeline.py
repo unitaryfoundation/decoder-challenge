@@ -242,6 +242,15 @@ def test_the_checks_job_runs_only_trusted_code():
     assert job.count("working-directory: trusted") == 1
 
 
+def test_the_repository_checks_get_the_jobs_read_only_token():
+    # The duplicate check compares with the other open pull requests only when it has a token. The job's own
+    # github.token is not a secret, so the trust boundary above (no `${{ secrets.`) still holds.
+    text = (ROOT / ".github" / "workflows" / "pr-checks.yml").read_text()
+    step = text.split("- name: repository checks (from trusted/)\n", 1)[1].split("\n        run: |", 1)[0]
+    assert "GH_TOKEN: ${{ github.token }}" in step
+    assert "${{ secrets." not in text
+
+
 def test_the_drift_workflow_runs_only_in_this_repository():
     text = (ROOT / ".github" / "workflows" / "drift.yml").read_text()
     assert "if: github.repository == 'unitaryfoundation/decoder-challenge'" in text

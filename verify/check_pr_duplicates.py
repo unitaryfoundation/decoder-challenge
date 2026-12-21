@@ -1,12 +1,16 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: verify/check_pr_duplicates.py
 #   commit: f80f39f50670e658179f6884896e9714d8677693
-#   adapted: the identity is a decoder's entry point with the SHA-256 of its modules and weights, and a match counts only on a shared task and task version; the open-PR comparison is skipped, with a warning, when CI gives it no token or no pull request number is known
+#   adapted: the identity is a decoder's entry-point attribute with the SHA-256 of its entry module, modules and weights (contents, not names), and a match counts only on a shared task and task version;
+#     the open-PR comparison is skipped, with a warning, when CI gives it no token or no pull request number is known; a local run skips its own open PR; --candidate for the official run's prepare job
 """Refuse a submission whose decoder is already on the board or in another open PR, on the same tasks.
 
-A decoder's identity is its entry point (`decoder` in submission.json) and
-the SHA-256 of every module and weights file in its directory, by name. Two
-submissions with the same identity are one decoder filed twice. That is a
+A decoder's identity is the attribute its entry point names (`decoder` in
+submission.json, after the colon), the SHA-256 of the module that entry point
+names, and the SHA-256 of every module and weights file in its directory, by
+content and not by file name: renaming decoder.py to dec.py, with the entry
+point to match, is the same decoder. Two submissions with the same identity
+are one decoder filed twice. That is a
 duplicate when they also share a task at the same version (a `task_ids`
 entry): the second official run would spend compute measuring the same
 decoder on the same task again, and under a new id it would open a fresh row
@@ -23,7 +27,11 @@ submissions/<id>/ the PR adds or changes with:
 - every entry another open PR adds or changes. The later PR, the higher
   number, is the one refused, so exactly one of the pair can merge and the
   other waits until the first has landed or been withdrawn; the earlier PR
-  gets a warning naming the later one.
+  gets a warning naming the later one. A PR number is not filing order: an
+  older PR can push a copy of a newer one's decoder. The warning asks the
+  maintainer to check which head carried the decoder first, and the official
+  run's prepare job runs this check again with --candidate, so a copy of a
+  decoder that reached main in the meantime is refused before any compute.
 
 The open PRs are listed with `gh` and their heads fetched with --depth=1
 from refs/pull/<n>/head into a throwaway bare repository that is deleted
@@ -35,10 +43,17 @@ The open-PR comparison needs a repository and this PR's number (taken from
 --repo and --pr-number), and in CI a token (GH_TOKEN or GITHUB_TOKEN). When
 one is missing, it is skipped with a warning and the base comparison still
 runs: a local preflight run without --repo compares with the base only.
+A local run with --repo and no --pr-number skips the open PR whose head is
+the checked-out commit, which is this branch's own PR, and takes its number.
+
+This is hygiene against wasted compute and accidental re-filing, not a
+security boundary. Appending a comment to a module, or adding an unused
+module, changes the identity and passes; those are left to review.
 
 Standard library only: it runs with plain python3 before anything is installed.
 
     python3 verify/check_pr_duplicates.py --root PATH --base origin/main [--repo OWNER/NAME --pr-number N]
+    python3 verify/check_pr_duplicates.py --root . --base HEAD --candidate candidate/submissions/<id>
 
 Exit 0 if no duplicate (warnings may be printed), 1 if a duplicate this PR
 must not merge with, or if a comparison could not run.
@@ -105,10 +120,13 @@ def identity(files):
     `files` maps a file name in the entry's directory to its bytes. Returns
     (identity, tasks): identity is None when the entry has no module, and
     tasks is a frozenset of `task_ids`, empty when submission.json does not
-    parse. The entry point is part of the identity: two attributes of the same
-    modules are two decoders.
+    parse. The entry point is part of the identity, by its attribute and the
+    contents of the module it names: two attributes of the same modules, or
+    the same attribute of two different modules of one set, are two decoders.
+    File names are not: a renamed module with the entry point to match is the
+    same decoder.
     """
-    code = sorted((name, hashlib.sha256(data).hexdigest()) for name, data in files.items() if is_code(name))
+    code = sorted(hashlib.sha256(data).hexdigest() for name, data in files.items() if is_code(name))
     try:
         doc = json.loads(files.get(ENVELOPE_FILE, b"").decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -116,10 +134,13 @@ def identity(files):
     doc = doc if isinstance(doc, dict) else {}
     tasks = doc.get("task_ids")
     tasks = frozenset(t for t in tasks if isinstance(t, str)) if isinstance(tasks, list) else frozenset()
-    if not any(MODULE_FILE_RE.fullmatch(name) for name, _ in code):
+    if not any(MODULE_FILE_RE.fullmatch(name) for name in files):
         return None, tasks
     decoder = doc.get("decoder") if isinstance(doc.get("decoder"), str) else ""
-    blob = json.dumps({"decoder": decoder, "files": code}, sort_keys=True).encode()
+    module, _, attribute = decoder.partition(":")
+    entry = files.get(module + ".py") if MODULE_FILE_RE.fullmatch(module + ".py") else None
+    entry = hashlib.sha256(entry).hexdigest() if entry is not None else ""
+    blob = json.dumps({"attribute": attribute, "entry": entry, "files": code}, sort_keys=True).encode()
     return hashlib.sha256(blob).hexdigest(), tasks
 
 
@@ -131,7 +152,11 @@ def changed_entries(root, base):
 
 
 def read_worktree_entry(root, entry):
-    d = os.path.join(root, "submissions", entry)
+    return read_dir(os.path.join(root, "submissions", entry))
+
+
+def read_dir(d):
+    """{name: bytes} for the regular files directly in directory `d`."""
     files = {}
     for name in sorted(os.listdir(d)):
         p = os.path.join(d, name)
@@ -170,16 +195,25 @@ def tree_entries(git, rev, entries=None, cwd=None, env=None):
 
 
 def open_prs(repo, exclude):
-    """Return the other open PRs of `repo` as {number: {"author", "title"}}."""
+    """Return the other open PRs of `repo` as {number: {"author", "title", "head"}}, head being its commit."""
     out = _run_text(["gh", "api", "--paginate", f"repos/{repo}/pulls?state=open&per_page=100",
-                     "--jq", ".[] | {number: .number, author: .user.login, title: .title}"])
+                     "--jq", ".[] | {number: .number, author: .user.login, title: .title, head: .head.sha}"])
     prs = {}
     for line in out.splitlines():
         if line.strip():
             pr = json.loads(line)
             if pr["number"] != exclude:
-                prs[pr["number"]] = {"author": pr["author"], "title": pr["title"]}
+                prs[pr["number"]] = {"author": pr["author"], "title": pr["title"], "head": pr.get("head")}
     return prs
+
+
+def own_pr(prs, root):
+    """The number of the open PR whose head is the commit checked out at `root`, or 0."""
+    try:
+        head = _run_text(["git", "rev-parse", "HEAD"], cwd=root).strip()
+    except (subprocess.CalledProcessError, OSError):
+        return 0
+    return next((n for n, pr in sorted(prs.items()) if pr.get("head") == head), 0)
 
 
 def pr_entries(repo, number):
@@ -320,8 +354,10 @@ def verdict(found, pr_number, prs):
             lines.append(f"::error::{what}, on {tasks}: one decoder is filed once per task; this PR waits "
                          f"until #{where} has merged or been withdrawn, then re-run this check")
         else:
-            lines.append(f"::warning::{what}, on {tasks}; this PR is the earlier filing and may merge, "
-                         f"#{where} is held by this check")
+            lines.append(f"::warning::{what}, on {tasks}; this PR has the lower number, so this check lets it "
+                         f"merge and holds #{where}. A PR number is not filing order: before merging either, "
+                         f"a maintainer checks which head carried this decoder first (the commit history of "
+                         f"both pull requests)")
     return code, lines
 
 
@@ -336,23 +372,34 @@ def main(argv=None):
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--repo", default="", help="OWNER/NAME; without it, only the base branch is compared")
     ap.add_argument("--pr-number", type=int, default=0, help="this PR's number; 0 if it has none yet")
+    ap.add_argument("--candidate", default="",
+                    help="a submission directory to compare with the base branch only, in place of the entries "
+                         "the checked-out PR adds (the official run's prepare job)")
     args = ap.parse_args(argv)
 
-    try:
-        changed = changed_entries(args.root, args.base)
-    except subprocess.CalledProcessError as e:
-        print(f"could not diff against {args.base}: {e.stderr.strip()}; failing closed")
-        return 1
-    if not changed:
-        print("no submission added or changed; nothing to compare")
-        return 0
     mine = {}
-    for entry in changed:
+    if args.candidate:
+        entry = os.path.basename(os.path.normpath(args.candidate))
         try:
-            mine[entry] = identity(read_worktree_entry(args.root, entry))
+            mine[entry] = identity(read_dir(args.candidate))
         except OSError as e:
-            print(f"could not read submissions/{entry}/ ({e}); failing closed")
+            print(f"could not read {args.candidate} ({e}); failing closed")
             return 1
+    else:
+        try:
+            changed = changed_entries(args.root, args.base)
+        except subprocess.CalledProcessError as e:
+            print(f"could not diff against {args.base}: {e.stderr.strip()}; failing closed")
+            return 1
+        if not changed:
+            print("no submission added or changed; nothing to compare")
+            return 0
+        for entry in changed:
+            try:
+                mine[entry] = identity(read_worktree_entry(args.root, entry))
+            except OSError as e:
+                print(f"could not read submissions/{entry}/ ({e}); failing closed")
+                return 1
 
     others = []
     try:
@@ -362,8 +409,10 @@ def main(argv=None):
         print(f"could not read the entries on {args.base} ({getattr(e, 'stderr', '') or e}); failing closed")
         return 1
 
-    prs, compared = {}, False
-    if not args.repo:
+    prs, compared, pr_number = {}, False, args.pr_number
+    if args.candidate:
+        print(f"comparing {args.candidate} with the entries on {args.base} only")
+    elif not args.repo:
         print("note: no --repo given, so this run compares with the base branch only, not with open PRs")
     elif _token_missing():
         print("::warning::no GH_TOKEN or GITHUB_TOKEN in this job, so the comparison with the other open "
@@ -376,6 +425,13 @@ def main(argv=None):
             print(f"::error::could not list the open pull requests of {args.repo} ({str(detail).strip()}); "
                   "the comparison against open PRs did not run. Failing closed: rerun this check once GitHub answers")
             return 1
+        if not pr_number:
+            # A local run on a branch whose PR is already open: that PR is this one, not another filing.
+            pr_number = own_pr(prs, args.root)
+            if pr_number:
+                prs.pop(pr_number)
+                print(f"note: open PR #{pr_number} has the checked-out commit as its head, so it is this PR; "
+                      "the other open PRs are compared with it")
         touched = {}
         for number in sorted(prs):
             try:
@@ -409,7 +465,7 @@ def main(argv=None):
             finally:
                 drop_heads(store)
 
-    code, lines = verdict(matches(mine, others), args.pr_number, prs)
+    code, lines = verdict(matches(mine, others), pr_number, prs)
     for line in lines:
         print(line)
     if code == 0:

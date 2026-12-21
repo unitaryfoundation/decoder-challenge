@@ -1,7 +1,7 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: .github/workflows/pr-checks.yml
 #   commit: f80f39f50670e658179f6884896e9714d8677693
-#   adapted: no tests job (tests.yml runs them) and no verifier step (the evaluator runs elsewhere); no duplicate check, so no pull-requests scope; the tree sweep runs on push to main;
+#   adapted: no tests job (tests.yml runs them) and no verifier step (the evaluator runs elsewhere); the duplicate check reads the other open pull requests with the job's read-only token; the tree sweep runs on push to main;
 #     upstream's merge_group trigger not ported (main uses no merge queue), nor its tests job, compatibility sweep and verifier retry (no tests job or verifier here)
 name: pr-checks
 
@@ -102,6 +102,10 @@ jobs:
           fi
       - name: repository checks (from trusted/)
         working-directory: trusted
+        env:
+          # The job's own read-only token, not a secret: the duplicate check lists the other open pull
+          # requests with it and compares their submissions with this one's.
+          GH_TOKEN: ${{ github.token }}
         run: |
           BASE=$(cat "$RUNNER_TEMP/pr_base")
           PR_AUTHOR=$(cat "$RUNNER_TEMP/pr_author")

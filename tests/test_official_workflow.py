@@ -81,6 +81,45 @@ def test_prepare_checks_the_records_bindings_on_main():
     assert "continue-on-error" not in prepare
 
 
+def test_prepare_refuses_a_decoder_already_on_main_before_the_plan():
+    # A pull request's number is not its filing order, so pr-checks may have passed a copy of a decoder that
+    # reached main later: prepare compares again, with main as it is now, before any compute is spent.
+    prepare = job("prepare")
+    step = prepare.index("- name: the decoder is not already on main")
+    assert prepare.index("git archive") < step < prepare.index("evaluator/official.py prepare")
+    script = step_script("- name: the decoder is not already on main")
+    assert 'verify/check_pr_duplicates.py --root . --base HEAD --candidate "candidate/submissions/$SID"' in script
+
+
+def _git(cwd, *args):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
+                   capture_output=True)
+
+
+@pytest.mark.parametrize("sid, change, refused", [
+    ("my-decoder", b"", True),  # a copy of an entry on main under a new id
+    ("my-decoder", b"# changed\n", False),  # a different decoder
+    ("baseline-bplsd0", b"", False),  # a deliberate rerun of the entry itself
+])
+def test_the_duplicate_step_compares_the_candidate_with_main(tmp_path, sid, change, refused):
+    sub = ROOT / "submissions" / "baseline-bplsd0"
+    shutil.copytree(sub, tmp_path / "submissions" / "baseline-bplsd0")
+    shutil.copytree(ROOT / "verify", tmp_path / "verify", ignore=shutil.ignore_patterns("__pycache__"))
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "main")
+    cand = tmp_path / "candidate" / "submissions" / sid
+    shutil.copytree(sub, cand)
+    for module in cand.glob("*.py"):
+        module.write_bytes(module.read_bytes() + change)
+    env = dict(os.environ, SID=sid)
+    p = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step_script("- name: the decoder is not already on main")],
+                       env=env, cwd=tmp_path, capture_output=True, text=True)
+    assert (p.returncode != 0) == refused, p.stdout + p.stderr
+    if refused:
+        assert "submissions/baseline-bplsd0/ on the board" in p.stdout
+
+
 def test_publish_checks_the_pins_before_it_writes_and_re_pins_only_the_board():
     publish = job("publish")
     first_check = publish.index("python3 verify/check_validator_integrity.py --root .")

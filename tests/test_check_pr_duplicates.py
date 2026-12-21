@@ -37,8 +37,17 @@ def test_the_identity_is_the_entry_point_modules_and_weights():
     assert D.identity(entry(code=OTHER))[0] != ident
     assert D.identity(entry(decoder="decoder:other"))[0] != ident
     assert D.identity(entry(weights=b"a"))[0] != D.identity(entry(weights=b"b"))[0] != ident
+    # A module is identified by its contents, not its name: renaming decoder.py to dec.py with the entry
+    # point to match is the same decoder. Renaming it without the entry point leaves the entry module unnamed.
+    assert D.identity({"submission.json": meta((T1,), "dec:decoder"), "dec.py": DEC})[0] == ident
     renamed = {"submission.json": meta((T1,)), "decoder2.py": DEC}
     assert D.identity(renamed)[0] != ident
+    # The same attribute of a different module of the same set is a different decoder.
+    pair = {"a.py": DEC, "b.py": OTHER}
+    assert (D.identity({"submission.json": meta((T1,), "a:decoder"), **pair})[0]
+            != D.identity({"submission.json": meta((T1,), "b:decoder"), **pair})[0])
+    # Left to review, as the docstring says: an appended comment or an unused module changes the identity.
+    assert D.identity({**entry(), "unused.py": b"x = 1\n"})[0] != ident
     # No module, no identity; a submission.json that does not parse has no tasks.
     assert D.identity({"submission.json": meta((T1,)), "w.npz": b"a"})[0] is None
     assert D.identity({"submission.json": b"{not json", "decoder.py": DEC})[1] == frozenset()
@@ -68,7 +77,8 @@ def test_matches_and_verdict():
     assert code == 1
     assert lines[0].startswith("::error::submissions/x/") and "on the board" in lines[0] and T2 in lines[0]
     assert lines[1].startswith("note:") and "#10" in lines[1]
-    assert lines[2].startswith("::warning::") and "#30" in lines[2] and "earlier filing" in lines[2]
+    assert lines[2].startswith("::warning::") and "#30" in lines[2]
+    assert "not filing order" in lines[2] and "which head carried this decoder first" in lines[2]
 
 
 def test_the_later_filing_is_refused_and_an_unknown_number_refuses_any():
@@ -142,6 +152,22 @@ def test_main_passes_a_new_decoder_and_a_pr_without_submissions(repo, capsys):
     assert "nothing to compare" in capsys.readouterr().out
 
 
+def test_a_candidate_directory_is_compared_with_the_base_only(repo, tmp_path, capsys, monkeypatch):
+    # The official run's prepare job: the extracted submission against main as it is now.
+    _git(repo, "checkout", "-q", "main")
+    monkeypatch.setattr(D, "open_prs", lambda *a: (_ for _ in ()).throw(AssertionError("no call")))
+    for ident, files, code in (("alice-1", entry((T2, T3)), 1), ("alice-1", entry((T3,)), 0),
+                               ("alice-2", entry((T1,), code=OTHER), 0), ("baseline-b", entry((T1, T2)), 0)):
+        cand = tmp_path / "candidate" / ident
+        cand.mkdir(parents=True, exist_ok=True)
+        for name, data in files.items():
+            (cand / name).write_bytes(data)
+        assert D.main(["--root", repo, "--base", "HEAD", "--candidate", str(cand), "--repo", "o/r"]) == code, ident
+        out = capsys.readouterr().out
+        if code:
+            assert "::error::submissions/alice-1/" in out and "submissions/baseline-b/ on the board" in out
+
+
 def test_main_fails_closed_on_a_bad_base(repo, capsys):
     _commit(repo, "alice-1", entry((T3,)))
     assert D.main(["--root", repo, "--base", "no-such-ref"]) == 1
@@ -175,6 +201,28 @@ def test_main_fetches_open_pr_heads_and_refuses_the_later_filing(github, capsys)
     assert not _git(github, "for-each-ref", "refs/pr-dup/").strip()
     assert D.main(["--root", github, "--base", "main", "--repo", "o/r", "--pr-number", "5"]) == 0
     assert "::warning::" in capsys.readouterr().out
+
+
+def test_a_local_run_skips_its_own_open_pr(github, monkeypatch, capsys):
+    # A local run with --repo and no --pr-number, on a branch whose PR (#20) is already open: #20 is this PR,
+    # not another filing of the same decoder, and the order against the other open PRs is #20's.
+    _commit(github, "alice-1", entry((T1,), code=OTHER + b"# alice\n"))
+    head = _git(github, "rev-parse", "HEAD").decode().strip()
+    origin = _git(github, "remote", "get-url", "origin").decode().strip()
+    _git(github, "push", "-q", origin, f"HEAD:refs/pull/20/head")
+    prs = {10: {"author": "bob", "title": "t", "head": "0" * 40}, 20: {"author": "alice", "title": "t", "head": head}}
+    monkeypatch.setattr(D, "open_prs", lambda r, exclude: {n: p for n, p in prs.items() if n != exclude})
+    monkeypatch.setattr(D, "pr_entries", lambda r, n: {10: ["bob-1"], 20: ["alice-1"]}[n])
+    assert D.main(["--root", github, "--base", "main", "--repo", "o/r"]) == 0
+    out = capsys.readouterr().out
+    assert "open PR #20 has the checked-out commit as its head" in out and "::error::" not in out
+    # A copy of #10's decoder is still refused, as the later filing #20.
+    _commit(github, "alice-2", entry((T3,)))
+    prs[20]["head"] = _git(github, "rev-parse", "HEAD").decode().strip()
+    _git(github, "push", "-q", "-f", origin, "HEAD:refs/pull/20/head")
+    assert D.main(["--root", github, "--base", "main", "--repo", "o/r"]) == 1
+    out = capsys.readouterr().out
+    assert "waits until #10" in out and "#20 by" not in out
 
 
 def test_main_fails_closed_when_github_does_not_answer(github, monkeypatch, capsys):
