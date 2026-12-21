@@ -334,7 +334,9 @@ def _count_out(holder):
     Counted inside the holder, which still mounts the tmpfs, so entries `docker cp` leaves out of its
     tar (sockets) are counted too. Bounded by the inode cap, so the answer is one short line.
     """
-    cmd = ["docker", "exec", holder, "python", "-c", "import os; print(len(os.listdir('/hold')))"]
+    # From /, in isolated mode: the image's WORKDIR is /out, and `python -c` would otherwise import from
+    # the working directory first, so nothing the worker wrote can ever be on this interpreter's path.
+    cmd = ["docker", "exec", "-w", "/", holder, "python", "-I", "-c", "import os; print(len(os.listdir('/hold')))"]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=OUT_COUNT_TIMEOUT_S)
         return int(p.stdout.strip()) if p.returncode == 0 else None

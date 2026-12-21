@@ -298,7 +298,7 @@ def test_the_count_runs_in_the_holder(monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     assert sandbox._count_out("h") == 3
-    assert seen[0][:4] == ["docker", "exec", "h", "python"] and "/hold" in seen[0][-1]
+    assert seen[0][:7] == ["docker", "exec", "-w", "/", "h", "python", "-I"] and "/hold" in seen[0][-1]
     monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "no"))
     assert sandbox._count_out("h") is None
 
