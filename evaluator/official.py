@@ -1,14 +1,17 @@
 """Bookkeeping for an official run: what to run before it starts, and what to record after.
 
-    python evaluator/official.py prepare --candidate DIR --id ID --commit SHA --out PLAN.json
+    python evaluator/official.py prepare --candidate DIR --id ID --commit SHA --out PLAN.json [--rerun]
     python evaluator/official.py dnf     --results DIR --stage A|B           # prints a job matrix
     python evaluator/official.py leader-is --results DIR --stage A|B --plan PLAN.json   # prints a job matrix
     python evaluator/official.py archive --results DIR --out ARCHIVE.tar.gz   # prints its SHA-256
     python evaluator/official.py publish --envelope ENV.json --plan PLAN.json --run-url URL \
         [--archive-url URL --archive-sha256 HEX]
 
-- prepare reads the candidate's submission.json (already extracted with git
-  archive onto the trusted checkout), checks the attempt cap against
+- prepare checks the candidate (already extracted with git archive onto the
+  trusted checkout) with the trusted checkout's own submission checks
+  (verify/check_submissions_format.py check_dir: envelope, modules, size
+  caps, weights), refuses an id that already has a result on main unless
+  --rerun says the rerun is deliberate, checks the attempt cap against
   board/attempts.json, and writes the plan: decoder, training regime, the
   tasks to run (every task the entry names) and the tasks it claims, plus the
   pull-request commit it was extracted from and the tree digest of
@@ -45,7 +48,12 @@ import tarfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "verify"))
 from check_result_bindings import tree_sha256  # noqa: E402  one digest for the run and the check on main
+# The candidate is checked by the trusted checkout's rules, never by code from the candidate.
+import check_submissions_format as submission_format  # noqa: E402
+from attribution import HANDLE  # noqa: E402
+from check_submission_scope import SUBMISSION_ID_RE, is_submission_file  # noqa: E402
 BOARD = ROOT / "board"
+SUBMISSIONS = ROOT / "submissions"
 SUITE = ROOT / "suite" / "suite.json"
 MAX_ATTEMPTS = 3
 
@@ -88,10 +96,79 @@ def load(path, default):
     return json.loads(p.read_text()) if p.exists() else default
 
 
+def candidate_problems(d, sid):
+    """Every reason the candidate directory ``d`` cannot be run as submission ``sid``. The rules are the
+    trusted checkout's: the layout of check_submission_scope.py, all of check_submissions_format.py's
+    check_dir (envelope schema and form, decoder rules, module syntax, size caps, weights safety), and
+    the fields the plan reads, checked again here so prepare never relies on an earlier job."""
+    if d.is_symlink() or not d.is_dir():
+        return [f"submissions/{sid}/ is not a directory in the candidate"]
+    out = []
+    for f in sorted(d.iterdir()):
+        if f.is_symlink() or not f.is_file():
+            out.append(f"{f.name} is not a regular file; a submission is one flat directory of regular files")
+        elif not is_submission_file(f.name):
+            out.append(f"{f.name} is not a file a submission may hold (submission.json, .py modules, .npz or .safetensors)")
+    if out:
+        return out
+    out = submission_format.check_dir(str(d), ranked_tasks())
+    if out:
+        return out
+    sub = json.loads((d / "submission.json").read_text())
+    if sub.get("submission_id") != sid:
+        out.append(f"submission_id {sub.get('submission_id')!r} is not --id {sid!r}")
+    authors = sub.get("authors")
+    if not isinstance(authors, list) or not authors or not all(isinstance(a, str) and HANDLE.fullmatch(a) for a in authors):
+        out.append("authors must be a non-empty list of GitHub @handles")
+    claims = sub.get("claims", [])
+    if not isinstance(claims, list) or not all(isinstance(c, str) for c in claims):
+        out.append("claims must be a list of task names")
+    elif len(set(claims)) != len(claims):
+        out.append("claims names a task twice")
+    if sub.get("training_regime") not in submission_format.REGIMES:
+        out.append(f"training_regime must be one of {list(submission_format.REGIMES)}")
+    decoder = sub.get("decoder")
+    if not isinstance(decoder, str) or not submission_format.DECODER_RE.fullmatch(decoder):
+        out.append(f"decoder {decoder!r} must be \"module:attribute\"")
+    return out
+
+
+def check_not_recorded(d, sid, rerun):
+    """Refuse a second official run of ``sid`` unless ``rerun`` says it is deliberate.
+
+    A result on main (board/results/<id>.json) means the id was already run: publish would overwrite
+    that record. --rerun allows it, for a deliberate rerun (the baselines at the freeze); with no
+    result to replace, --rerun is refused, so it is never left on by mistake. submissions/<id>/ on
+    main is normal by itself (a baseline merged before its run, an entry merged before its results
+    pull request): it is refused only when it differs from the candidate, because the result would
+    then bind a directory main does not hold (verify/check_result_bindings.py)."""
+    recorded = (BOARD / "results" / f"{sid}.json").exists()
+    on_main = SUBMISSIONS / sid
+    differs = on_main.is_dir() and tree_sha256(on_main) != tree_sha256(d)
+    if rerun:
+        if not recorded:
+            raise SystemExit(f"--rerun: board/results/{sid}.json is not on main, so there is no result to rerun")
+        print(f"::warning::deliberate rerun of {sid}: its result on main, board/results/{sid}.json, will be replaced"
+              + (f"; submissions/{sid}/ differs from the one on main" if differs else ""), file=sys.stderr)
+        return
+    if recorded:
+        raise SystemExit(f"board/results/{sid}.json is already on main: {sid} has had its official run. "
+                         "A deliberate rerun needs the maintainer's rerun input (prepare --rerun)")
+    if differs:
+        raise SystemExit(f"submissions/{sid}/ on main differs from the candidate: an official run evaluates "
+                         "the directory main holds, or a new submission id")
+
+
 def cmd_prepare(args):
     if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
         raise SystemExit("--commit must be a full 40-hex commit SHA")
+    if not SUBMISSION_ID_RE.fullmatch(args.id):
+        raise SystemExit("--id must be a submission id: lowercase letters, digits and hyphens")
     d = pathlib.Path(args.candidate) / "submissions" / args.id
+    problems = candidate_problems(d, args.id)
+    if problems:
+        raise SystemExit(f"the candidate submissions/{args.id}/ fails the submission checks:\n  " + "\n  ".join(problems))
+    check_not_recorded(d, args.id, args.rerun)
     sub = json.loads((d / "submission.json").read_text())
     tasks = [t.split("@", 1)[0] for t in sub["task_ids"]]
     if not tasks:
@@ -125,7 +202,7 @@ def cmd_prepare(args):
             "training_regime": sub["training_regime"], "authors": sub["authors"],
             "baseline": bool(sub.get("baseline")), "tasks": tasks, "claims": claims,
             "tracks": sorted({t.split(".", 1)[0] for t in tasks}),
-            "submission_commit": args.commit, "submission_tree_sha256": tree_sha256(d)}
+            "submission_commit": args.commit, "submission_tree_sha256": tree_sha256(d), "rerun": args.rerun}
     pathlib.Path(args.out).write_text(json.dumps(plan, indent=1) + "\n")
     print(json.dumps({"include": [{"task": t} for t in tasks]}))
 
@@ -248,6 +325,9 @@ def cmd_publish(args):
     sid = plan["submission_id"]
     version = plan.get("task_version") or env.get("task_version") or suite_version()
     results = BOARD / "results"
+    # main may have moved since prepare: a result that landed meanwhile is replaced only by a deliberate rerun.
+    if (results / f"{sid}.json").exists() and not plan.get("rerun"):
+        raise SystemExit(f"board/results/{sid}.json is already on main, and this run's plan is not a deliberate rerun")
     results.mkdir(parents=True, exist_ok=True)
     rec = {"submission_id": sid, "task_version": version, "decoder": plan["decoder"],
            "training_regime": plan["training_regime"], "authors": plan["authors"],
@@ -288,6 +368,8 @@ def main(argv=None):
     p.add_argument("--id", required=True)
     p.add_argument("--commit", required=True, help="the pull-request commit the candidate was extracted from")
     p.add_argument("--out", required=True)
+    p.add_argument("--rerun", action="store_true",
+                   help="a deliberate rerun of an id whose result is on main (a maintainer's dispatch input only)")
     p = sub.add_parser("dnf")
     p.add_argument("--results", required=True)
     p.add_argument("--stage", required=True, choices=["A", "B"])
