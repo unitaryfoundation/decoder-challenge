@@ -95,3 +95,14 @@ def test_modules_are_capped_in_total_per_submission(tmp_path, capsys):
     assert B.audit(str(tmp_path)) == 1
     out = capsys.readouterr().out
     assert "oversized modules: submissions/x" in out and "oversized submission file" not in out
+
+
+def test_modules_in_subdirectories_count_toward_their_submission(tmp_path, capsys):
+    # A direct push can put modules in subdirectories; they still count toward submissions/x.
+    n = B.MAX_MODULES_BYTES // B.MAX_MODULE_BYTES + 1
+    for i in range(n):
+        f = tmp_path / "submissions" / "x" / f"d{i}" / f"m{i}.py"
+        f.parent.mkdir(parents=True)
+        f.write_bytes(b"x" * B.MAX_MODULE_BYTES)
+    assert B.audit(str(tmp_path)) == 1
+    assert "oversized modules: submissions/x (" in capsys.readouterr().out

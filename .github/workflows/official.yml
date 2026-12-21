@@ -444,9 +444,13 @@ jobs:
           # A pull request opened with the workflow token starts no pull_request workflow, so the required
           # checks (tests, checks, gonogo, build) would never report. workflow_dispatch is the one event
           # the workflow token may start: dispatch each required workflow on the results branch, and the
-          # runs report on its head commit, which is the pull request's. If a dispatch fails, a
-          # maintainer closes and reopens the pull request, which starts the pull_request workflows.
-          gh workflow run pr-checks.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" -f pr_number="$number"
+          # runs report on its head commit, which is the pull request's. The pull request exists by now,
+          # so a failed dispatch only warns: rerunning publish would fail on the branch and pull request
+          # it already made. A maintainer then closes and reopens the pull request, which starts the
+          # pull_request workflows.
+          gh workflow run pr-checks.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" -f pr_number="$number" \
+            || echo "::warning::could not dispatch pr-checks on $branch: close and reopen pull request #$number"
           for wf in tests.yml gonogo.yml suite.yml; do
-            gh workflow run "$wf" --repo "$GITHUB_REPOSITORY" --ref "$branch"
+            gh workflow run "$wf" --repo "$GITHUB_REPOSITORY" --ref "$branch" \
+              || echo "::warning::could not dispatch $wf on $branch: close and reopen pull request #$number"
           done

@@ -528,6 +528,10 @@ def load_results(results, stage, expect=None):
                 raise ValueError(f"{task}: a separate job of stage {stage} decoded other inputs than {task}.{stage}")
         ref = (expect or {}).get(task, base)
         want = {"leader": ref.get("leader"), "leader_is": ref.get("leader_is")}
+        if expect is not None:
+            # Stage B is judged against the leaders stage A recorded, whatever main held when the
+            # stage-B jobs started: against() compares these ids, so they must be stage A's.
+            merged["leader"], merged["leader_is"] = want["leader"], want["leader_is"]
         dropped = []
         for role in ("leader", "leader_is"):
             # A leader decoded in the claimant's own job (a local or draft run) is checked the same way.
@@ -596,8 +600,16 @@ def against(r, leader):
     if r.get("regime") != "general":
         return None
     if "leader_is" not in r["decoders"]:
-        same = r.get("leader_is") in (None, r.get("leader"))
-        return r if same else None
+        if r.get("leader_is") in (None, r.get("leader")):
+            return r
+        if any(d.get("role") == "leader_is" for d in r.get("dropped", [])):
+            # The instance_specific leader's decode was dropped (it was of another entry): a view
+            # with no leader, which scores p = 1 and carries the reason, never the general leader.
+            v = dict(r, decoders={k: d for k, d in r["decoders"].items() if k not in ("leader", "leader_is")})
+            v.pop("paired", None)
+            v.pop("paired_is", None)
+            return v
+        return None
     v = dict(r, decoders=dict(r["decoders"], leader=r["decoders"]["leader_is"]))
     v.pop("paired", None)
     if "paired_is" in r:
@@ -620,6 +632,10 @@ def stage_a(claim, results, leader="leader"):
             continue
         cl, ld = r["decoders"]["claimant"], r["decoders"].get("leader")
         row.update(claimant_dnf=cl["dnf"], leader_dnf=bool(ld and ld["dnf"]))
+        role = "leader" if leader == "leader" else "leader_is"
+        gone = [d for d in r.get("dropped", []) if d.get("role") == role]
+        if gone and not ld:
+            row["dropped"] = gone
         if cl["dnf"] or not ld or ld["dnf"] or "paired" not in r:
             pvals[task] = 1.0
         else:
@@ -649,6 +665,9 @@ def seed_b(ra, rb):
                "note": "rerun the claim on a fresh seed pair"}
         if rb.get("dropped"):
             out["dropped"] = rb["dropped"]
+            if not ld:
+                out["reason"] = ("the leader's seed-B decode was dropped: it was not of the entry stage A "
+                                 "recorded")
         return out
     if "paired" not in rb:
         return {"significant_record": False, "reason": "seed B has no paired counts"}

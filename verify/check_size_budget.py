@@ -94,6 +94,14 @@ def file_cap(fn):
     return MAX_OTHER_FILE_BYTES
 
 
+def _submission_dir(rel):
+    """submissions/<id> for a file anywhere under it, so files in subdirectories count toward the
+    submission's own totals (the scope check refuses subdirectories on a pull request, but this
+    budget also runs on direct pushes)."""
+    parts = rel.split(os.sep)
+    return os.path.join(*parts[:2]) if len(parts) > 2 else os.path.dirname(rel)
+
+
 def audit(root, quiet=False):
     problems = []
     submissions_dir = os.path.join(root, "submissions")
@@ -112,10 +120,10 @@ def audit(root, quiet=False):
             if sz > cap:
                 problems.append(f"oversized submission file: {rel} ({sz} > {cap})")
             if full.endswith(WEIGHTS_SUFFIXES):
-                d = os.path.dirname(rel)
+                d = _submission_dir(rel)
                 weights[d] = weights.get(d, 0) + sz
             if full.endswith(".py"):
-                d = os.path.dirname(rel)
+                d = _submission_dir(rel)
                 modules[d] = modules.get(d, 0) + sz
     for d, total in sorted(modules.items()):
         if total > MAX_MODULES_BYTES:

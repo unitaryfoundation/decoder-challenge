@@ -320,6 +320,25 @@ def test_seed_b_against_another_instance_specific_leader_replaces_nothing(tmp_pa
     v = env["verdicts"][TASK]
     assert v["significant_record"] and not v["replaces_instance_specific"]
     assert env["tasks"][TASK]["stage_b"]["dropped"][0]["decoded"] == "later"
+    # The verdict says why: the seed-B decode was dropped, not that seed B is missing.
+    vi = v["against_instance_specific"]
+    assert vi["reason"].startswith("the leader's seed-B decode was dropped")
+    assert vi["dropped"][0]["role"] == "leader_is"
+
+
+def test_seed_b_is_judged_against_the_leaders_stage_a_recorded(tmp_path):
+    # Between the stages main moved the instance_specific record back onto the general leader, so
+    # stage B recorded leader_is = leader and scheduled no -is job. Seed B must not then be judged
+    # against the general leader in place of the instance_specific one stage A compared against.
+    masked(tmp_path, TASK, "A", {"claimant": CL, "leader": LD})
+    masked(tmp_path, TASK, "A", {"leader_is": WEAK_IS}, dirsuffix="-is")
+    masked(tmp_path, TASK, "B", {"claimant": CL, "leader": LD}, leader_is="baseline")
+    a = evaluate.load_results(tmp_path, "A")
+    b = evaluate.load_results(tmp_path, "B", expect=a)[TASK]
+    assert b["leader"] == "baseline" and b["leader_is"] == "is-entry"
+    assert evaluate.against(b, "instance_specific") is None
+    v = adjudicate(tmp_path, "final", regime="general")["verdicts"][TASK]
+    assert v["significant_record"] and not v["replaces_instance_specific"]
 
 
 def test_leader_decodes_of_the_recorded_entries_are_kept(tmp_path):
