@@ -132,6 +132,17 @@ def test_weights_over_ten_megabytes_in_total_are_refused(tmp_path):
     assert any("weights total" in p and "over the 10,000,000-byte cap" in p for p in found)
 
 
+def test_modules_over_two_megabytes_in_total_are_refused(tmp_path):
+    # Every module is within the per-file cap; together they are over the per-submission cap.
+    filler = b"#" * (F.MAX_MODULE_BYTES - 1) + b"\n"
+    files = {"decoder.py": MODULE, **{f"m{i}.py": filler for i in range(F.MAX_MODULES_BYTES // len(filler))}}
+    found = problems(tmp_path, files=files)
+    assert found == [f"modules total {sum(map(len, files.values())):,} bytes, over the 2,000,000-byte cap "
+                     "for a submission's code"]
+    files.pop("m0.py")
+    assert problems(tmp_path / "ok", files=files) == []
+
+
 @pytest.mark.parametrize("body, needle", [
     (b"x = 1\n" + b"#" * F.MAX_MODULE_BYTES, "over the 1,000,000-byte cap"),
     (b"x = '\0'\n", "contains NUL bytes"),

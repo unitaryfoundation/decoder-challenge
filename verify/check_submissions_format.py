@@ -15,7 +15,8 @@ given with --files), this checks:
   training_regime, track_id, task_ids, claims, the decoder entry point and the
   artifact, which names the decoder module and pins its SHA-256;
 * the files: at least one .py module, each valid UTF-8 without NUL bytes and
-  at most MAX_MODULE_BYTES, and weights (.npz, .safetensors) of at most
+  at most MAX_MODULE_BYTES, with at most MAX_MODULES_BYTES of modules in
+  total, and weights (.npz, .safetensors) of at most
   MAX_WEIGHTS_BYTES in total, each structurally valid (weights_format.py: no
   pickled or object arrays, no zip bombs, exact byte lengths). The decoder
   module must parse with ``ast`` and bind the named attribute at its top level.
@@ -57,6 +58,8 @@ TRACKS = ("qldpc-memory", "surface-memory")
 ALL_TRACKS = "all"
 MAX_ENVELOPE_BYTES = 256 * 1024
 MAX_MODULE_BYTES = 1_000_000
+# All of a submission's modules together, so many modules under the per-file cap cannot add up.
+MAX_MODULES_BYTES = 2_000_000
 MAX_WEIGHTS_BYTES = 10_000_000
 WEIGHTS_SUFFIXES = (".npz", ".safetensors")
 DECODER_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*):([A-Za-z_][A-Za-z0-9_]*)")
@@ -241,6 +244,9 @@ def check_dir(path, tasks):
         why = module_problem(name, files[name])
         if why:
             out.append(why)
+    code = sum(len(files[n]) for n in modules)
+    if code > MAX_MODULES_BYTES:
+        out.append(f"modules total {code:,} bytes, over the {MAX_MODULES_BYTES:,}-byte cap for a submission's code")
     weights = sum(len(b) for n, b in files.items() if n.endswith(WEIGHTS_SUFFIXES))
     if weights > MAX_WEIGHTS_BYTES:
         out.append(f"weights total {weights:,} bytes, over the {MAX_WEIGHTS_BYTES:,}-byte cap")

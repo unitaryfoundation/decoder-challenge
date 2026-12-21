@@ -14,7 +14,8 @@ board fills.
 
 Checks:
   1. No submission.json under submissions/ exceeds MAX_ENVELOPE_BYTES, no .py
-     module exceeds MAX_MODULE_BYTES, no submission's weights (.npz,
+     module exceeds MAX_MODULE_BYTES, no submission's modules exceed
+     MAX_MODULES_BYTES in total, no submission's weights (.npz,
      .safetensors) exceed MAX_WEIGHTS_BYTES in total, and no other file under
      submissions/ exceeds MAX_OTHER_FILE_BYTES.
   2. Total size of submissions/ does not exceed SUBMISSIONS_BUDGET_BYTES.
@@ -36,7 +37,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_submissions_format import (  # noqa: E402  one set of caps for every check
-    MAX_ENVELOPE_BYTES, MAX_MODULE_BYTES, MAX_WEIGHTS_BYTES, WEIGHTS_SUFFIXES,
+    MAX_ENVELOPE_BYTES, MAX_MODULE_BYTES, MAX_MODULES_BYTES, MAX_WEIGHTS_BYTES, WEIGHTS_SUFFIXES,
 )
 
 # The scope check admits no other file; one that slips in by a direct push stays small.
@@ -47,27 +48,34 @@ SUBMISSIONS_BUDGET_BYTES = 200_000_000
 SUITE_BUDGET_BYTES = 10_000_000
 TREE_BUDGET_BYTES = 250_000_000
 
-# Directories that are never committed (see .gitignore); hidden directories are skipped too.
+# Directories that are never committed (see .gitignore): skipped at the root of the tree only, so
+# a submission with the id "build" is still counted. Hidden directories are skipped at every depth,
+# and __pycache__ (never a valid submission id) too.
 SKIP_DIRS = {"__pycache__", "_site", "build"}
+SKIP_EVERYWHERE = {"__pycache__"}
 # The circuits and models suite/build.py writes next to MANIFEST.json (see .gitignore).
 BUILT_SUFFIXES = (".stim", ".dem")
 
 
-def _walk(path):
-    """Yield every file under ``path``, skipping hidden and build directories and the built suite."""
+def _walk(path, root):
+    """Yield every file under ``path``, skipping hidden and build directories and the built suite.
+
+    SKIP_DIRS applies to the directories directly under ``root``, the repository root."""
+    top = os.path.abspath(root)
     for dirpath, dirs, files in os.walk(path):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS]
+        skip = SKIP_DIRS if os.path.abspath(dirpath) == top else SKIP_EVERYWHERE
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in skip]
         built = os.path.basename(dirpath) == "tasks" and os.path.basename(os.path.dirname(dirpath)) == "suite"
         for fn in files:
             if not (built and fn.endswith(BUILT_SUFFIXES)):
                 yield os.path.join(dirpath, fn)
 
 
-def dir_size(path):
+def dir_size(path, root):
     total = 0
     if not os.path.isdir(path):
         return 0
-    for full in _walk(path):
+    for full in _walk(path, root):
         try:
             total += os.path.getsize(full)
         except OSError:
@@ -92,9 +100,9 @@ def audit(root, quiet=False):
     suite_dir = os.path.join(root, "suite")
 
     # 1. per-file caps, and each submission's weights in total
-    weights = {}
+    weights, modules = {}, {}
     if os.path.isdir(submissions_dir):
-        for full in _walk(submissions_dir):
+        for full in _walk(submissions_dir, root):
             try:
                 sz = os.path.getsize(full)
             except OSError:
@@ -106,22 +114,28 @@ def audit(root, quiet=False):
             if full.endswith(WEIGHTS_SUFFIXES):
                 d = os.path.dirname(rel)
                 weights[d] = weights.get(d, 0) + sz
+            if full.endswith(".py"):
+                d = os.path.dirname(rel)
+                modules[d] = modules.get(d, 0) + sz
+    for d, total in sorted(modules.items()):
+        if total > MAX_MODULES_BYTES:
+            problems.append(f"oversized modules: {d} ({total} > {MAX_MODULES_BYTES} in total)")
     for d, total in sorted(weights.items()):
         if total > MAX_WEIGHTS_BYTES:
             problems.append(f"oversized weights: {d} ({total} > {MAX_WEIGHTS_BYTES} in total)")
 
     # 2. submissions budget
-    ssz = dir_size(submissions_dir)
+    ssz = dir_size(submissions_dir, root)
     if ssz > SUBMISSIONS_BUDGET_BYTES:
         problems.append(f"submissions/ exceeds budget: {ssz} > {SUBMISSIONS_BUDGET_BYTES} bytes")
 
     # 3. suite budget
-    usz = dir_size(suite_dir)
+    usz = dir_size(suite_dir, root)
     if usz > SUITE_BUDGET_BYTES:
         problems.append(f"suite/ exceeds budget: {usz} > {SUITE_BUDGET_BYTES} bytes")
 
     # 4. tree budget
-    tsz = dir_size(root)
+    tsz = dir_size(root, root)
     if tsz > TREE_BUDGET_BYTES:
         problems.append(f"tree exceeds budget: {tsz} > {TREE_BUDGET_BYTES} bytes")
 

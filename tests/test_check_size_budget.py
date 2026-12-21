@@ -65,3 +65,33 @@ def test_hidden_and_build_directories_and_the_built_suite_are_skipped(tmp_path, 
 
 def test_the_repository_is_within_budget():
     assert B.audit(ROOT, quiet=True) == 0
+
+
+def test_a_submission_named_build_is_counted(tmp_path, monkeypatch):
+    # SKIP_DIRS is for build output at the root of the tree; "build" is a valid submission id.
+    d = tmp_path / "submissions" / "build"
+    d.mkdir(parents=True)
+    (d / "decoder.py").write_bytes(b"x" * 100)
+    monkeypatch.setattr(B, "SUBMISSIONS_BUDGET_BYTES", 10)
+    assert B.audit(str(tmp_path), quiet=True) == 1
+    monkeypatch.undo()
+    monkeypatch.setattr(B, "TREE_BUDGET_BYTES", 10)
+    assert B.audit(str(tmp_path), quiet=True) == 1
+
+
+def test_a_nested_build_or_site_directory_is_counted(tmp_path, monkeypatch):
+    monkeypatch.setattr(B, "TREE_BUDGET_BYTES", 10)
+    for rel in ("site/build/blob", "submissions/_site/blob"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_bytes(b"x" * 100)
+        assert B.audit(str(tmp_path), quiet=True) == 1
+        (tmp_path / rel).unlink()
+
+
+def test_modules_are_capped_in_total_per_submission(tmp_path, capsys):
+    # Each module is under the per-file cap; together they are over the per-submission one.
+    n = B.MAX_MODULES_BYTES // B.MAX_MODULE_BYTES + 1
+    _sub(tmp_path, {f"m{i}.py": B.MAX_MODULE_BYTES for i in range(n)})
+    assert B.audit(str(tmp_path)) == 1
+    out = capsys.readouterr().out
+    assert "oversized modules: submissions/x" in out and "oversized submission file" not in out
