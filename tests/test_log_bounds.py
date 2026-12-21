@@ -20,14 +20,20 @@ def args(tmp_path):
     return dict(decoder="m:d", submission=tmp_path, inputs=tmp_path, out=tmp_path, name="n")
 
 
+def worker_args(tmp_path):
+    kw = args(tmp_path)
+    del kw["out"]
+    return dict(kw, out_volume="n-out")
+
+
 def test_docker_args_cap_the_log_with_the_json_file_driver(tmp_path):
-    a = sandbox.docker_args(**args(tmp_path))
+    a = sandbox.docker_args(**worker_args(tmp_path))
     assert "--log-driver=json-file" in a
     opts = [a[i + 1] for i, x in enumerate(a) if x == "--log-opt"]
     assert opts == [f"max-size={sandbox.LOG_MAX_SIZE}", "max-file=1"]
     # Options to `docker run` must come before the image.
     assert max(i for i, x in enumerate(a) if x.startswith("--log")) < a.index(sandbox.IMAGE)
-    assert sandbox.docker_command(**args(tmp_path))[3:] == a
+    assert sandbox.docker_command(**worker_args(tmp_path))[3:] == a
 
 
 class FakeDocker:
@@ -38,7 +44,7 @@ class FakeDocker:
 
     def docker(self, *a):
         self.calls.append(a)
-        out = {"run": "cid\n", "inspect": "false\n", "wait": "0\n", "rm": "", "kill": ""}[a[0]]
+        out = {"run": "cid\n", "inspect": "false\n", "wait": "0\n", "rm": "", "kill": "", "volume": ""}[a[0]]
         if a[:2] == ("inspect", "-f") and "ExitCode" in a[2]:
             out = "0|2026-01-01T00:00:00.000000000Z|2026-01-01T00:00:02.500000000Z\n"
         return subprocess.CompletedProcess(["docker", *a], 0, out, "")
@@ -57,6 +63,7 @@ def fake(monkeypatch):
         f = FakeDocker(**kw)
         monkeypatch.setattr(sandbox, "_docker", f.docker)
         monkeypatch.setattr(subprocess, "run", f.run)
+        monkeypatch.setattr(sandbox, "_copy_out", lambda holder, out: None)
         return f
     return install
 

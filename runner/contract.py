@@ -25,7 +25,26 @@ import stat
 import numpy as np
 
 OUT_CAP_BYTES = 64 * 1024 * 1024
+SHOWN_NAMES = 10  # unexpected names quoted in a reason; the rest are counted
+SHOWN_NAME_CHARS = 64  # characters of each quoted name
 _OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+
+
+def shown_name(name, limit=SHOWN_NAME_CHARS):
+    """A name from /out as it may appear in a reason: at most `limit` characters, then "...", in repr."""
+    return repr(name if len(name) <= limit else name[:limit] + "...")
+
+
+def unexpected(names, shown=SHOWN_NAMES):
+    """The reason for unexpected names in /out: the first `shown` in sorted order, then how many more.
+
+    Its length is bounded whatever the worker left: the names end up in result.json and the envelope.
+    """
+    names = sorted(names)
+    text = "unexpected files in /out: " + ", ".join(shown_name(n) for n in names[:shown])
+    if len(names) > shown:
+        text += f" and {len(names) - shown} more"
+    return text
 
 
 def _kind(mode):
@@ -117,7 +136,7 @@ def check_outputs(out, expected):
     names = set(os.listdir(out))
     allowed = {f"{b}_pred.npy" for b in expected} | {"meta.json"}
     if names - allowed:
-        return None, f"unexpected files in /out: {sorted(names - allowed)}"
+        return None, unexpected(names - allowed)
     total = 0
     for name in sorted(names):
         try:
