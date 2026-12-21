@@ -38,7 +38,7 @@
     "evaluator/evaluate.py": "d265c34e867ba59a079c2bf292975697b498c60be548b720d78729708369a13d",
     "evaluator/official.py": "b5aa0180f7842a8195f719f490f2e16010546199d746e74f1244254e0c5acd64",
     "evaluator/stats.py": "74ce3a668c3400ff4683fd957b5471a0566fe35fd9b426206e1b50c8b95e0424",
-    "runner/contract.py": "a7b59cea2c353b6fa720af1bafc7a07ec88c65a278cb6c43b76f2489f557bd1a",
+    "runner/contract.py": "808a3647449d90a87701002dfbd916e1ddddf7e826ddf2fa91751985fcfcc200",
     "runner/gonogo.py": "6f68aff29c94c1f3775acd586160483ff6fb6913bfe13434ed9dcca717ff9675",
     "runner/known_answer.py": "4db933ce23e5f805d67f1edbb443c205145d04adb7c32069d226c2d98e28cf46",
     "runner/sandbox.py": "d50c94d29ce66a3782362ff2f34a1dd5153762ad3af7f0f88afe6942c54b3e0d",
