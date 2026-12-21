@@ -1,7 +1,9 @@
 """Official-run bookkeeping: the claim is fixed up front, the cap holds, and a win moves the leader."""
 
+import hashlib
 import json
 import pathlib
+import shutil
 import sys
 
 import pytest
@@ -13,13 +15,40 @@ import official  # noqa: E402
 SHA = "ab" * 20
 
 
-def candidate(tmp, claims, authors=("@alice",), regime="general"):
-    d = tmp / "candidate" / "submissions" / "my-decoder"
+DECODER = b"def decoder(*args):\n    return None\n"
+
+
+def write_envelope(d, doc):
+    (d / "submission.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+
+
+def candidate(tmp, claims, authors=("@alice",), regime="general", sid="my-decoder"):
+    """A candidate that passes verify/check_submissions_format.py, as an official run extracts it."""
+    d = tmp / "candidate" / "submissions" / sid
     d.mkdir(parents=True, exist_ok=True)
-    (d / "submission.json").write_text(json.dumps({
-        "decoder": "dec:decoder", "training_regime": regime, "authors": list(authors),
-        "task_ids": ["qldpc-memory.72-12-6@0.1.0", "qldpc-memory.56-6-7@0.1.0"], "claims": claims}))
+    (d / "dec.py").write_bytes(DECODER)
+    doc = {"schema_version": "0.1", "challenge_id": "qec.decoder", "challenge_version": "0.1.0",
+           "track_id": "qldpc-memory", "task_ids": ["qldpc-memory.72-12-6@0.1.0", "qldpc-memory.56-6-7@0.1.0"],
+           "submission_id": sid, "authors": list(authors), "decoder": "dec:decoder", "training_regime": regime,
+           "artifact": {"kind": "python-module", "path": "dec.py", "sha256": hashlib.sha256(DECODER).hexdigest()},
+           "provenance": {"source_repository": "https://example.org/my-decoder", "source_revision": SHA}}
+    if claims:
+        doc["claims"] = claims
+    write_envelope(d, doc)
     return tmp / "candidate"
+
+
+def edit(c, sid="my-decoder", **fields):
+    sub = c / "submissions" / sid / "submission.json"
+    doc = json.loads(sub.read_text())
+    doc.update(fields)
+    write_envelope(sub.parent, doc)
+
+
+def prepare(c, tmp, *extra, sid="my-decoder"):
+    official.main(["prepare", "--candidate", str(c), "--id", sid, "--commit", SHA,
+                   "--out", str(tmp / "plan.json"), *extra])
+    return json.loads((tmp / "plan.json").read_text())
 
 
 @pytest.fixture
@@ -29,8 +58,11 @@ def board(tmp_path, monkeypatch):
     (b / "leaders.json").write_text((ROOT / "board" / "leaders.json").read_text())
     s = tmp_path / "suite.json"
     s.write_text((ROOT / "suite" / "suite.json").read_text())
+    subs = tmp_path / "main-submissions"
+    subs.mkdir()
     monkeypatch.setattr(official, "BOARD", b)
     monkeypatch.setattr(official, "SUITE", s)
+    monkeypatch.setattr(official, "SUBMISSIONS", subs)
     return b
 
 
@@ -94,7 +126,7 @@ def test_version_bump_resets_the_attempt_cap(tmp_path, board):
 
 def test_claim_outside_the_entry_is_refused(tmp_path, board):
     c = candidate(tmp_path, ["surface-memory.49-1-7"])
-    with pytest.raises(SystemExit, match="claimed"):
+    with pytest.raises(SystemExit, match="not one of the tasks in task_ids"):
         official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--commit", SHA, "--out", str(tmp_path / "p.json")])
 
 
@@ -242,15 +274,155 @@ def test_the_ledger_row_records_each_claimed_tasks_version(tmp_path, board):
 
 
 @pytest.mark.parametrize("task_ids, needle", [
-    ([], "task_ids is empty"),
-    (["qldpc-memory.72-12-6@0.1.0", "qldpc-memory.72-12-6@0.1.0"], "names a task twice"),
+    ([], "task_ids needs at least 1 item"),
+    (["qldpc-memory.72-12-6@0.1.0", "qldpc-memory.72-12-6@0.1.0"], "is listed twice"),
 ])
 def test_prepare_refuses_empty_or_repeated_task_ids(tmp_path, board, task_ids, needle):
     c = candidate(tmp_path, [])
-    sub = c / "submissions" / "my-decoder" / "submission.json"
-    doc = json.loads(sub.read_text())
-    doc["task_ids"] = task_ids
-    sub.write_text(json.dumps(doc))
+    edit(c, task_ids=task_ids)
     with pytest.raises(SystemExit, match=needle):
-        official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--commit", SHA,
-                       "--out", str(tmp_path / "p.json")])
+        prepare(c, tmp_path)
+
+
+# The candidate is checked by the trusted checkout's rules before any plan is written (#67).
+
+@pytest.mark.parametrize("fields, needle", [
+    ({"decoder": "--evil"}, "module:attribute"),
+    ({"decoder": "dec:decoder;rm"}, "module:attribute"),
+    ({"authors": []}, "authors needs at least 1 item"),
+    ({"authors": ["alice"]}, "GitHub @handles"),
+    ({"authors": ["@a b"]}, "GitHub @handles"),
+    ({"claims": ["qldpc-memory.72-12-6", "qldpc-memory.72-12-6"]}, "listed twice"),
+    ({"claims": [7]}, "claims must be"),
+    ({"claims": "qldpc-memory.72-12-6"}, "claims"),
+    ({"training_regime": "tuned"}, "training_regime"),
+    ({"submission_id": "someone-else"}, "submission_id"),
+])
+def test_prepare_refuses_a_malformed_envelope(tmp_path, board, fields, needle):
+    c = candidate(tmp_path, ["qldpc-memory.72-12-6"])
+    edit(c, **fields)
+    with pytest.raises(SystemExit, match=needle):
+        prepare(c, tmp_path)
+    assert not (tmp_path / "plan.json").exists()
+
+
+def test_the_extra_field_checks_hold_even_when_check_dir_passes(tmp_path, board, monkeypatch):
+    # prepare checks the fields its plan reads itself, so a gap in check_dir cannot reach the plan.
+    monkeypatch.setattr(official.submission_format, "check_dir", lambda path, tasks: [])
+    for fields, needle in [({"authors": []}, "authors must be"), ({"decoder": "-x"}, "module:attribute"),
+                           ({"claims": ["qldpc-memory.72-12-6"] * 2}, "claims names a task twice"),
+                           ({"training_regime": "x"}, "training_regime"), ({"submission_id": "other"}, "--id")]:
+        c = candidate(tmp_path, ["qldpc-memory.72-12-6"])
+        edit(c, **fields)
+        with pytest.raises(SystemExit, match=needle):
+            prepare(c, tmp_path)
+
+
+def test_prepare_refuses_a_canonical_form_slip_or_a_bad_artifact_hash(tmp_path, board):
+    c = candidate(tmp_path, [])
+    sub = c / "submissions" / "my-decoder" / "submission.json"
+    sub.write_text(json.dumps(json.loads(sub.read_text())))
+    with pytest.raises(SystemExit, match="canonical form"):
+        prepare(c, tmp_path)
+    c = candidate(tmp_path, [])
+    edit(c, artifact={"kind": "python-module", "path": "dec.py", "sha256": "00" * 32})
+    with pytest.raises(SystemExit, match="artifact.sha256"):
+        prepare(c, tmp_path)
+
+
+@pytest.mark.parametrize("name, data, needle", [
+    ("dec.py", b"def decoder(:\n", "does not parse"),
+    ("helper.py", b"x = 1\0", "NUL bytes"),
+    ("big.py", b"#" * 1_000_001, "cap for a module"),
+    ("w.npz", b"PK\x03\x04not a zip", "w.npz"),
+    ("w.safetensors", b"\xff" * 16, "w.safetensors"),
+    ("w.pkl", b"x", "not a file a submission may hold"),
+])
+def test_prepare_refuses_bad_modules_and_weights(tmp_path, board, name, data, needle):
+    c = candidate(tmp_path, [])
+    d = c / "submissions" / "my-decoder"
+    (d / name).write_bytes(data)
+    if name == "dec.py":
+        edit(c, artifact={"kind": "python-module", "path": "dec.py", "sha256": hashlib.sha256(data).hexdigest()})
+    with pytest.raises(SystemExit, match=needle):
+        prepare(c, tmp_path)
+
+
+def test_prepare_refuses_a_symlink_or_a_subdirectory(tmp_path, board):
+    c = candidate(tmp_path, [])
+    d = c / "submissions" / "my-decoder"
+    (d / "link.py").symlink_to(d / "dec.py")
+    with pytest.raises(SystemExit, match="not a regular file"):
+        prepare(c, tmp_path)
+    (d / "link.py").unlink()
+    (d / "sub").mkdir()
+    with pytest.raises(SystemExit, match="not a regular file"):
+        prepare(c, tmp_path)
+
+
+def test_prepare_refuses_a_missing_candidate_or_a_bad_id(tmp_path, board):
+    c = candidate(tmp_path, [])
+    with pytest.raises(SystemExit, match="not a directory"):
+        prepare(c, tmp_path, sid="other-decoder")
+    with pytest.raises(SystemExit, match="--id"):
+        prepare(c, tmp_path, sid="../my-decoder")
+
+
+def test_the_candidate_is_checked_with_the_trusted_checkouts_code():
+    # official.py imports its checks from its own checkout's verify/, never from the candidate.
+    assert pathlib.Path(official.submission_format.__file__).resolve() == ROOT / "verify" / "check_submissions_format.py"
+
+
+# One official run per submission id, unless a maintainer asks for a deliberate rerun (#68).
+
+def test_prepare_refuses_an_id_whose_result_is_on_main(tmp_path, board):
+    (board / "results").mkdir()
+    (board / "results" / "my-decoder.json").write_text("{}")
+    c = candidate(tmp_path, ["qldpc-memory.72-12-6"])
+    with pytest.raises(SystemExit, match="already on main"):
+        prepare(c, tmp_path)
+    assert not (tmp_path / "plan.json").exists()
+
+
+def test_the_rerun_flag_allows_it_and_says_so(tmp_path, board, capsys):
+    (board / "results").mkdir()
+    (board / "results" / "my-decoder.json").write_text("{}")
+    c = candidate(tmp_path, [])
+    plan = prepare(c, tmp_path, "--rerun")
+    assert plan["rerun"] is True
+    assert "deliberate rerun of my-decoder" in capsys.readouterr().err
+
+
+def test_the_rerun_flag_is_refused_with_nothing_to_rerun(tmp_path, board):
+    c = candidate(tmp_path, [])
+    with pytest.raises(SystemExit, match="no result to rerun"):
+        prepare(c, tmp_path, "--rerun")
+    assert prepare(c, tmp_path)["rerun"] is False  # off by default
+
+
+def test_a_merged_submission_is_run_only_as_it_stands_on_main(tmp_path, board):
+    # A baseline merged before its run: the same directory on main is normal.
+    c = candidate(tmp_path, [])
+    shutil.copytree(c / "submissions" / "my-decoder", official.SUBMISSIONS / "my-decoder")
+    prepare(c, tmp_path)
+    # A candidate that differs from the directory on main is refused.
+    (c / "submissions" / "my-decoder" / "helper.py").write_bytes(b"x = 1\n")
+    with pytest.raises(SystemExit, match="differs from the candidate"):
+        prepare(c, tmp_path)
+
+
+def test_publish_refuses_to_replace_a_result_unless_the_plan_is_a_rerun(tmp_path, board):
+    plan = {"submission_commit": SHA, "submission_tree_sha256": "cd" * 32, "submission_id": "my-decoder",
+            "decoder": "dec:decoder", "training_regime": "general", "authors": ["@alice"], "baseline": False,
+            "claims": []}
+    (tmp_path / "env.json").write_text(json.dumps({"label": "draft", "verdicts": {}}))
+    (board / "results").mkdir()
+    (board / "results" / "my-decoder.json").write_text("{}")
+    args = ["publish", "--envelope", str(tmp_path / "env.json"), "--plan", str(tmp_path / "plan.json"),
+            "--run-url", "https://example.org/run"]
+    (tmp_path / "plan.json").write_text(json.dumps(plan))
+    with pytest.raises(SystemExit, match="already on main"):
+        official.main(args)
+    (tmp_path / "plan.json").write_text(json.dumps(dict(plan, rerun=True)))
+    official.main(args)
+    assert json.loads((board / "results" / "my-decoder.json").read_text())["run_url"] == "https://example.org/run"
