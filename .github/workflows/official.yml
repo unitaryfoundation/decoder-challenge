@@ -12,7 +12,9 @@ name: official
 #              job holds two decoders near the cap (a hosted job lasts at most 6 hours)
 #   rerun-a    a DNF claimant, once more on the same inputs on a fresh runner
 #   is-a       for a general claim whose instance_specific leader is a different entry, that
-#              leader on the same inputs, in its own job (and is-b on seed B)
+#              leader on the same inputs, in its own job (and is-b on seed B). Planned by plan-is-a
+#              after the reruns, for claimed tasks whose claimant finished only. A failed is-a or
+#              is-b holds decide-a or final until it is rerun: a missing decode is never a loss.
 #   decide-a   Holm over the four ranked tasks and the 5% bar: which tasks go on to seed B
 #   stage-b    the replication run, for those tasks only (and leader-b, and rerun-b for a DNF there)
 #   final      the significance rule and the hashed result envelope
@@ -219,7 +221,6 @@ jobs:
     timeout-minutes: 10
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
-      leader_is: ${{ steps.m.outputs.leader_is }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -233,7 +234,6 @@ jobs:
       - id: m
         run: |
           echo "matrix=$(python3 evaluator/official.py dnf --results results --stage A)" >> "$GITHUB_OUTPUT"
-          echo "leader_is=$(python3 evaluator/official.py leader-is --results results --stage A)" >> "$GITHUB_OUTPUT"
 
   rerun-a:
     needs: [prepare, dnf-a]
@@ -245,24 +245,54 @@ jobs:
       matrix: ${{ fromJSON(needs.dnf-a.outputs.matrix) }}
     steps: *evaluator
 
+  # After rerun-a: a claimant DNF on its first try gets its rerun first, and the leader is decoded
+  # only if the claimant then finished. Only claimed tasks (the plan) can change a verdict.
+  plan-is-a:
+    needs: [prepare, dnf-a, rerun-a]
+    if: always() && needs.dnf-a.result == 'success' && needs.rerun-a.result != 'failure' && needs.rerun-a.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: candidate
+          path: candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: results-*
+          path: results
+          merge-multiple: true
+      - id: m
+        run: |
+          echo "matrix=$(python3 evaluator/official.py leader-is --results results --stage A --plan candidate/plan.json)" >> "$GITHUB_OUTPUT"
+
   is-a:
-    needs: [prepare, dnf-a]
-    if: fromJSON(needs.dnf-a.outputs.leader_is).include[0] != null
+    needs: [prepare, plan-is-a]
+    if: fromJSON(needs.plan-is-a.outputs.matrix).include[0] != null
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.dnf-a.outputs.leader_is) }}
+      matrix: ${{ fromJSON(needs.plan-is-a.outputs.matrix) }}
     steps: *evaluator
 
-  # A failed is-a job only means the instance_specific leader is not replaced (p = 1 there).
+  # A failed plan-is-a or is-a holds decide-a: rerun it, then decide-a. adjudicate also refuses a
+  # missing instance_specific decode, so a lost artifact fails decide-a instead of reading as a loss.
   decide-a:
-    needs: [prepare, checks, stage-a, leader-a, rerun-a, is-a]
+    needs: [prepare, checks, stage-a, leader-a, rerun-a, plan-is-a, is-a]
     if: >-
       always() && needs.checks.result == 'success'
       && (needs.stage-a.result == 'success' || (needs.stage-a.result == 'skipped' && needs.checks.outputs.passed != 'true'))
       && needs.leader-a.result != 'failure'
       && needs.rerun-a.result != 'failure'
+      && needs.plan-is-a.result != 'failure'
+      && needs.is-a.result != 'failure'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -295,7 +325,6 @@ jobs:
     timeout-minutes: 10
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
-      leader_is: ${{ steps.m.outputs.leader_is }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -309,7 +338,6 @@ jobs:
       - id: m
         run: |
           echo "matrix=$(python3 evaluator/official.py dnf --results results --stage B)" >> "$GITHUB_OUTPUT"
-          echo "leader_is=$(python3 evaluator/official.py leader-is --results results --stage B)" >> "$GITHUB_OUTPUT"
 
   rerun-b:
     needs: [prepare, dnf-b]
@@ -321,21 +349,49 @@ jobs:
       matrix: ${{ fromJSON(needs.dnf-b.outputs.matrix) }}
     steps: *evaluator
 
+  # After rerun-b: a claimant DNF on its first try gets its rerun first, and the leader is decoded
+  # only if the claimant then finished. Only claimed tasks (the plan) can change a verdict.
+  plan-is-b:
+    needs: [prepare, dnf-b, rerun-b]
+    if: always() && needs.dnf-b.result == 'success' && needs.rerun-b.result != 'failure' && needs.rerun-b.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: candidate
+          path: candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: results-*
+          path: results
+          merge-multiple: true
+      - id: m
+        run: |
+          echo "matrix=$(python3 evaluator/official.py leader-is --results results --stage B --plan candidate/plan.json)" >> "$GITHUB_OUTPUT"
+
   is-b:
-    needs: [prepare, dnf-b]
-    if: fromJSON(needs.dnf-b.outputs.leader_is).include[0] != null
+    needs: [prepare, plan-is-b]
+    if: fromJSON(needs.plan-is-b.outputs.matrix).include[0] != null
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.dnf-b.outputs.leader_is) }}
+      matrix: ${{ fromJSON(needs.plan-is-b.outputs.matrix) }}
     steps: *evaluator
 
   final:
-    needs: [prepare, decide-a, stage-b, leader-b, rerun-b, is-b]
+    needs: [prepare, decide-a, stage-b, leader-b, rerun-b, plan-is-b, is-b]
     if: >-
       always() && needs.decide-a.result == 'success' && needs.stage-b.result != 'failure'
       && needs.leader-b.result != 'failure' && needs.rerun-b.result != 'failure'
+      && needs.plan-is-b.result != 'failure' && needs.is-b.result != 'failure'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps: *evaluator

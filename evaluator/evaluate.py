@@ -37,6 +37,7 @@ import contextlib
 import hashlib
 import io
 import json
+import math
 import os
 import pathlib
 import platform
@@ -71,7 +72,9 @@ GATE_CAP_S = 900
 # label differ by up to about 1.8x in speed, so a cap fixed in seconds would depend on the runner.
 CAP_MULTIPLIER = 10
 CALIBRATION = {"submission": str(ROOT / "baselines"), "decoder": "baselines:bplsd", "id": "calibration-bplsd0"}
-CALIBRATION_MIN_SHOTS = 100
+# At least 300 shots per basis: the per-shot decode time varies, and at 100 shots the calibrated cap
+# carried a relative standard deviation of 2-3% on the qLDPC tasks; at 300 it is under 2%.
+CALIBRATION_MIN_SHOTS = 300
 # An official job holds the image build, the sampling, the calibration and one decoder under the cap
 # (official.yml runs the claimant, the reigning record, a DNF rerun and the instance_specific leader
 # in jobs of their own), within the 350-minute job timeout. So the calibrated cap is held to at most
@@ -214,6 +217,15 @@ def calibration_shots(shots):
     return min(shots, max(CALIBRATION_MIN_SHOTS, -(-shots // 10)))
 
 
+def calibration_timeout(nominal):
+    """The calibration decode's own timeout: the serial time at the cap's ceiling (CAP_CEILING x the
+    nominal serial time, nominal / CAP_MULTIPLIER), 1,350 s at a 9,000 s nominal cap. The calibration
+    decodes at most the full budget, so one that runs longer predicts a serial time above the ceiling's,
+    a cap the ceiling would clamp anyway: past that point the runner is broken, or the baseline hung,
+    and the job fails as an evaluator error instead of holding the runner for hours."""
+    return nominal * CAP_CEILING / CAP_MULTIPLIER
+
+
 def calibrate_cap(run, tids, dets, shots, nominal):
     """The task's cap on this runner: CAP_MULTIPLIER x the serial BP+LSD-0 wall-clock for `shots` per basis.
 
@@ -221,18 +233,26 @@ def calibrate_cap(run, tids, dets, shots, nominal):
     each basis in the same container. Its harness reports compile and decode times per basis; the rest
     of its wall-clock is the fixed cost (container start, imports). The prediction for the full budget
     is fixed + compile + decode per shot x shots. A calibration that fails is an evaluator error, never
-    a DNF of the entry."""
+    a DNF of the entry.
+
+    The calibration decode is itself held to calibration_timeout(nominal): the largest serial time the
+    ceiling allows, so a hung baseline fails the job in minutes rather than at the ceiling."""
     k = calibration_shots(shots)
-    r = decode_entry(run, CALIBRATION, tids, {t: dets[t][:k] for t in tids}, nominal * CAP_CEILING)
+    r = decode_entry(run, CALIBRATION, tids, {t: dets[t][:k] for t in tids}, calibration_timeout(nominal))
     meta = r.get("self_reported") or {}
     bases = [t.split("-")[-2] for t in tids]
     try:
-        compile_s = sum(float(meta[f"{b}_compile_seconds"]) for b in bases)
-        decode_s = sum(float(meta[f"{b}_decode_seconds"]) for b in bases)
+        compiles = [float(meta[f"{b}_compile_seconds"]) for b in bases]
+        decodes = [float(meta[f"{b}_decode_seconds"]) for b in bases]
     except (KeyError, TypeError, ValueError):
         raise SystemExit(f"cap calibration failed: {r.get('error') or 'no timings from the baseline'}")
     if r["preds"] is None or r["wall_seconds"] is None:
         raise SystemExit(f"cap calibration failed: {r.get('error')}")
+    # A zero, negative or non-finite time would set a cap of a few seconds (or none) with no error.
+    if not all(math.isfinite(t) and t > 0 for t in decodes) or not all(math.isfinite(t) and t >= 0 for t in compiles):
+        raise SystemExit(f"cap calibration failed: the baseline reported compile times {compiles} and decode "
+                         f"times {decodes} s; every decode time must be positive")
+    compile_s, decode_s = sum(compiles), sum(decodes)
     fixed = max(0.0, r["wall_seconds"] - compile_s - decode_s)
     serial = fixed + compile_s + decode_s / k * shots
     cap = CAP_MULTIPLIER * serial
@@ -445,7 +465,8 @@ def cmd_task(args):
             roles = [("claimant", claimant)] + ([] if args.claimant_only else [("leader", leader)])
         for role, entry in roles:
             r = decode_entry(run, entry, tids, dets, cap)
-            d = {"id": entry["id"], "dnf": r["preds"] is None, "error": r["error"], "cap_seconds": cap, "cpu_model": cpu,
+            d = {"id": entry["id"], "dnf": r["preds"] is None, "error": r["error"],
+                 "timed_out": r.get("status") == "timeout", "cap_seconds": cap, "cpu_model": cpu,
                  **({"cap_calibration": calibration} if calibration else {}),
                  "wall_seconds": r["wall_seconds"], "peak_memory_bytes": r["peak_memory_bytes"],
                  "self_reported": r.get("self_reported"), "bases": {}}
@@ -553,6 +574,15 @@ def load_results(results, stage, expect=None):
             if why:
                 dropped.append(why)
                 is_run = None
+        if (expect is not None and base.get("leader_is") != want["leader_is"] and is_run is None
+                and want["leader_is"] not in (None, want["leader"]) and "leader_is" not in merged["decoders"]
+                and not any(d["role"] == "leader_is" for d in dropped)):
+            # Main moved the instance_specific record between the stages, so stage B scheduled no decode
+            # of the leader stage A compared against. No rerun can supply it: recorded, not missing.
+            dropped.append({"role": "leader_is", "decoded": None, "recorded": want["leader_is"],
+                            "reason": f"stage B recorded the instance_specific leader as {base.get('leader_is')!r}, "
+                                      f"not {want['leader_is']!r} as stage A did (main changed between the stages), "
+                                      "so nothing decoded seed B against stage A's"})
         if dropped:
             merged["dropped"] = dropped
         if rerun is None and is_run is None and ld_run is None:
@@ -619,6 +649,21 @@ def against(r, leader):
     return v
 
 
+def leader_is_missing(r):
+    """True when `r` (a merged result, load_results) needed a decode of a separate instance_specific
+    leader and has none: a general claim, an instance_specific leader that is a different entry, and a
+    claimant that finished (after its rerun, if any). official.py leader-is schedules exactly these
+    decodes, so a missing one is a failed or lost job, never a loss of the claimant. A decode that
+    arrived but was dropped (``dropped``, role ``leader_is``: it was of another entry than recorded) is
+    not missing: that outcome is recorded with its reason."""
+    return (r is not None and r.get("regime") == "general" and r.get("leader_is") not in (None, r.get("leader"))
+            and "leader_is" not in r["decoders"] and not r["decoders"]["claimant"]["dnf"]
+            and not any(d.get("role") == "leader_is" for d in r.get("dropped", [])))
+
+
+LEADER_IS_MISSING = "the instance_specific leader's own decode (the -is job) is missing"
+
+
 def stage_a(claim, results, leader="leader"):
     """Holm over the fixed family of ranked tasks, and the seed-A bar."""
     family = ranked_tasks()
@@ -628,6 +673,12 @@ def stage_a(claim, results, leader="leader"):
         # Only the tasks the submission claims enter Holm with a real p-value: the plan's
         # "tasks" are every task the entry is evaluated on, its "claims" the ones it claims.
         row = {"claimed": task in claim.get("claims", [])}
+        if row["claimed"] and leader == "instance_specific" and leader_is_missing(results.get(task)):
+            # Not a loss: cmd_adjudicate refuses to go on until the job is rerun.
+            pvals[task] = row["p"] = 1.0
+            row.update(leader_missing=True, reason=LEADER_IS_MISSING)
+            rows[task] = row
+            continue
         if not row["claimed"] or r is None:
             pvals[task] = row["p"] = 1.0
             rows[task] = row
@@ -668,8 +719,8 @@ def seed_b(ra, rb):
         if rb.get("dropped"):
             out["dropped"] = rb["dropped"]
             if not ld:
-                out["reason"] = ("the leader's seed-B decode was dropped: it was not of the entry stage A "
-                                 "recorded")
+                out["reason"] = ("the leader's seed-B decode was dropped, or never made, because it was not "
+                                 "of the entry stage A recorded: see dropped")
         return out
     if "paired" not in rb:
         return {"significant_record": False, "reason": "seed B has no paired counts"}
@@ -693,8 +744,18 @@ def cmd_adjudicate(args):
            "claim": claim, "family": ranked_tasks(), "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
     general = claim.get("training_regime") == "general"
     rows_is = stage_a(claim, a, leader="instance_specific") if general else {}
+    # Stage B is loaded once, for the missing-decode check and the verdicts alike.
+    b = load_results(args.results, "B", expect=a) if args.stage != "A" else {}
     if general:
         out["stage_a_instance_specific"] = rows_is
+        missing = [f"{t} on seed A" for t, r in rows_is.items() if r.get("leader_missing")]
+        if args.stage != "A":
+            # Seed B needs the leader's decode on every task stage-a.json lists for it (seed_b_leader_is_tasks).
+            missing += [f"{t} on seed B" for t, r in rows.items() if r["to_seed_b"] and rows_is[t]["to_seed_b"]
+                        and leader_is_missing(b.get(t))]
+        if missing:
+            raise SystemExit(f"{LEADER_IS_MISSING} for {', '.join(missing)}: rerun the failed is-a or is-b job, "
+                             "then this one. A missing decode is never read as a loss.")
     if args.stage == "A":
         out["seed_b_tasks"] = [t for t, r in rows.items() if r["to_seed_b"]]
         # Seed-B tasks on which the instance_specific leader, a different entry, needs its own decode.
@@ -703,7 +764,6 @@ def cmd_adjudicate(args):
         write(args.out, "stage-a.json", out)
         print(json.dumps({"seed_b_tasks": out["seed_b_tasks"]}))
         return 0
-    b = load_results(args.results, "B", expect=a)
     verdicts = {}
     for task, row in rows.items():
         v = {"significant_record": False}

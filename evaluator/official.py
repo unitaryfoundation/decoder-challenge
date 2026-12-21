@@ -2,6 +2,7 @@
 
     python evaluator/official.py prepare --candidate DIR --id ID --commit SHA --out PLAN.json
     python evaluator/official.py dnf     --results DIR --stage A|B           # prints a job matrix
+    python evaluator/official.py leader-is --results DIR --stage A|B --plan PLAN.json   # prints a job matrix
     python evaluator/official.py archive --results DIR --out ARCHIVE.tar.gz   # prints its SHA-256
     python evaluator/official.py publish --envelope ENV.json --plan PLAN.json --run-url URL \
         [--archive-url URL --archive-sha256 HEX]
@@ -15,6 +16,8 @@
   before any shot is drawn.
 - dnf lists the tasks whose claimant was DNF at a stage, as a job matrix for
   the rerun on the same inputs on a fresh runner.
+- leader-is lists, after those reruns, the claimed tasks of a general entry
+  whose instance_specific leader is a different entry and needs its own decode.
 - archive checks every .npy array a run saved (detection events,
   observables, per-shot failure masks) against the SHA-256 its result.json
   records, and packs the run's results into one reproducible .tar.gz. The
@@ -138,17 +141,28 @@ def cmd_dnf(args):
 
 def cmd_leader_is(args):
     """Tasks of a general claim whose instance_specific leader is a different entry, and so needs its
-    own decode on the stage's shots. Seed B: only tasks that passed seed A against that leader too."""
+    own decode on the stage's shots. Only tasks the plan claims (an unclaimed task's comparison can
+    change nothing), and only where the claimant finished: official.yml runs this after the stage's DNF
+    reruns, so a rerun's claimant replaces the first try's, and a claimant DNF after its rerun needs no
+    leader. Seed B: only tasks that passed seed A against that leader too. evaluate.py
+    leader_is_missing is the same rule, read back by adjudicate."""
+    plan = json.loads(pathlib.Path(args.plan).read_text())
+    claims = set(plan["claims"]) if plan.get("training_regime") == "general" else set()
+    results = pathlib.Path(args.results)
     out = []
     keep = None
     if args.stage == "B":
-        sa = pathlib.Path(args.results) / "stage-a.json"
+        sa = results / "stage-a.json"
         keep = set(json.loads(sa.read_text()).get("seed_b_leader_is_tasks", [])) if sa.exists() else set()
-    for p in sorted(pathlib.Path(args.results).glob(f"*.{args.stage}/result.json")):
+    for p in sorted(results.glob(f"*.{args.stage}/result.json")):
         r = json.loads(p.read_text())
-        if r.get("regime") != "general" or r.get("leader_is") in (None, r.get("leader")):
+        if r["task"] not in claims or r.get("regime") != "general" or r.get("leader_is") in (None, r.get("leader")):
             continue
         if keep is not None and r["task"] not in keep:
+            continue
+        rerun = results / f"{r['task']}.{args.stage}-rerun" / "result.json"
+        claimant = json.loads(rerun.read_text())["decoders"]["claimant"] if rerun.exists() else r["decoders"]["claimant"]
+        if claimant["dnf"]:
             continue
         out.append({"task": r["task"]})
     print(json.dumps({"include": out}))
@@ -279,6 +293,7 @@ def main(argv=None):
     p.add_argument("--stage", required=True, choices=["A", "B"])
     p = sub.add_parser("leader-is")
     p.add_argument("--results", required=True)
+    p.add_argument("--plan", required=True, help="the run's plan.json (prepare): its claims")
     p.add_argument("--stage", required=True, choices=["A", "B"])
     p = sub.add_parser("publish")
     p.add_argument("--envelope", required=True)

@@ -12,10 +12,38 @@ def job(name):
     return m.group(1)
 
 
-def test_a_failed_instance_specific_decode_never_blocks_the_claim():
-    # A failed is-a or is-b only means the instance_specific leader is not replaced.
-    assert "needs.is-a.result" not in job("decide-a")
-    assert "needs.is-b.result" not in job("final")
+def test_a_failed_instance_specific_decode_holds_the_verdict_until_it_is_rerun():
+    # A failed is-a or is-b is a gap, never a loss: decide-a and final wait for its rerun.
+    for st, consumer in (("a", "decide-a"), ("b", "final")):
+        body = job(consumer)
+        assert f"needs.is-{st}.result != 'failure'" in body
+        assert f"needs.plan-is-{st}.result != 'failure'" in body
+        assert f"plan-is-{st}, is-{st}]" in body
+
+
+def test_instance_specific_decodes_are_planned_after_the_reruns_from_the_plan():
+    for st, ST in (("a", "A"), ("b", "B")):
+        plan = job(f"plan-is-{st}")
+        assert f"needs: [prepare, dnf-{st}, rerun-{st}]" in plan
+        assert f"needs.rerun-{st}.result != 'failure'" in plan
+        assert "name: candidate" in plan
+        assert f"leader-is --results results --stage {ST} --plan candidate/plan.json" in plan
+        assert f"fromJSON(needs.plan-is-{st}.outputs.matrix)" in job(f"is-{st}")
+        assert "leader-is" not in job(f"dnf-{st}")
+
+
+def test_ci_runs_one_task_under_the_calibrated_cap():
+    tests = (pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflows" / "tests.yml").read_text()
+    step = tests.split("evaluator smoke run with the calibrated cap")[1].split("- uses:")[0]
+    command = [l for l in step.splitlines() if not l.strip().startswith("#")]
+    assert "evaluate.py task" in step and not any("--cap-seconds" in l for l in command)
+    assert '["cap_calibration"]' in step
+
+
+def test_preflight_warns_on_a_timeout_and_fails_on_a_crash():
+    pre = (pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflows" / "preflight.yml").read_text()
+    assert 'c["dnf"] and c.get("timed_out")' in pre and "::warning::" in pre
+    assert "the decoder did not finish" in pre
 
 
 def test_missing_checks_json_fails_the_checks_job():

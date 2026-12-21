@@ -288,6 +288,56 @@ def test_draft_suite_provides_provisional_budgets_and_labels_envelopes_draft(tmp
     assert env["task_version"] == s["version"]
 
 
+def test_a_missing_instance_specific_decode_on_seed_a_is_recorded_and_stops_decide_a(tmp_path):
+    # The is-a job failed or its artifact was lost: no -is result for a claimed task that needed one.
+    masked(tmp_path, TASK, "A", {"claimant": CL, "leader": LD})
+    rows = evaluate.stage_a({"claims": [TASK]}, evaluate.load_results(tmp_path, "A"), leader="instance_specific")
+    assert rows[TASK]["leader_missing"] and rows[TASK]["reason"] == evaluate.LEADER_IS_MISSING
+    assert "wins" not in rows[TASK] and not rows[TASK]["to_seed_b"]
+    with pytest.raises(SystemExit, match=f"is missing for {TASK} on seed A"):
+        adjudicate(tmp_path, "A", regime="general")
+    assert not (tmp_path / "stage-a.json").exists()
+
+
+def test_a_missing_instance_specific_decode_on_seed_b_stops_final(tmp_path):
+    for stage in ("A", "B"):
+        masked(tmp_path, TASK, stage, {"claimant": CL, "leader": LD})
+    masked(tmp_path, TASK, "A", {"leader_is": WEAK_IS}, dirsuffix="-is")
+    assert adjudicate(tmp_path, "A", regime="general")["seed_b_leader_is_tasks"] == [TASK]
+    with pytest.raises(SystemExit, match=f"is missing for {TASK} on seed B"):
+        adjudicate(tmp_path, "final", regime="general")
+    assert not (tmp_path / "envelope.json").exists()
+
+
+def test_no_instance_specific_decode_is_needed_where_it_was_never_scheduled(tmp_path):
+    # An unclaimed task, and a claimant DNF after its rerun: official.py leader-is schedules neither.
+    other = "qldpc-memory.56-6-7"
+    masked(tmp_path, TASK, "A", {"claimant": None, "leader": LD})
+    masked(tmp_path, TASK, "A", {"claimant": None}, dirsuffix="-rerun")
+    masked(tmp_path, other, "A", {"claimant": CL, "leader": LD})
+    a = adjudicate(tmp_path, "A", tasks=(TASK, other), claims=[TASK], regime="general")
+    assert a["seed_b_tasks"] == [] and not any(r.get("leader_missing") for r in a["stage_a_instance_specific"].values())
+
+
+def test_a_missing_decode_after_a_successful_rerun_is_still_missing(tmp_path):
+    masked(tmp_path, TASK, "A", {"claimant": None, "leader": LD})
+    masked(tmp_path, TASK, "A", {"claimant": CL}, dirsuffix="-rerun")
+    with pytest.raises(SystemExit, match="is missing"):
+        adjudicate(tmp_path, "A", regime="general")
+
+
+def test_a_dropped_leader_is_decode_is_not_missing():
+    # A -is decode that arrived but was of another entry than recorded is dropped with a reason by
+    # load_results; that is a recorded outcome, not a lost job, so adjudication goes on.
+    r = {"regime": "general", "leader": "baseline", "leader_is": "is-entry",
+         "decoders": {"claimant": {"dnf": False}, "leader": {"dnf": False}}}
+    assert evaluate.leader_is_missing(r)
+    r["dropped"] = [{"role": "leader_is", "decoded": "other", "recorded": "is-entry", "reason": "dropped"}]
+    assert not evaluate.leader_is_missing(r)
+    r["dropped"] = [{"role": "leader", "decoded": "other", "recorded": "baseline", "reason": "dropped"}]
+    assert evaluate.leader_is_missing(r)
+
+
 def test_a_leader_decode_of_another_entry_than_recorded_is_dropped(tmp_path):
     # A results pull request merged between stage-a and leader-a: the leader job loaded another entry.
     masked(tmp_path, TASK, "A", {"claimant": CL})
@@ -336,9 +386,14 @@ def test_seed_b_is_judged_against_the_leaders_stage_a_recorded(tmp_path):
     a = evaluate.load_results(tmp_path, "A")
     b = evaluate.load_results(tmp_path, "B", expect=a)[TASK]
     assert b["leader"] == "baseline" and b["leader_is"] == "is-entry"
-    assert evaluate.against(b, "instance_specific") is None
+    # Seed B has no decode of is-entry, and no rerun can make one: recorded with its reason, which
+    # also keeps it from being read as a missing -is job.
+    assert b["dropped"][0]["role"] == "leader_is" and b["dropped"][0]["decoded"] is None
+    assert not evaluate.leader_is_missing(b)
+    assert "leader" not in evaluate.against(b, "instance_specific")["decoders"]
     v = adjudicate(tmp_path, "final", regime="general")["verdicts"][TASK]
     assert v["significant_record"] and not v["replaces_instance_specific"]
+    assert v["against_instance_specific"]["dropped"][0]["recorded"] == "is-entry"
 
 
 def test_leader_decodes_of_the_recorded_entries_are_kept(tmp_path):

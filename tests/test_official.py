@@ -154,23 +154,57 @@ def test_a_draft_record_is_logged_but_never_moves_a_leader(tmp_path, board, caps
     assert row["label"] == "draft" and row["significant_records"] == ["qldpc-memory.72-12-6"]
 
 
+def _stage(res, task, stage, regime="general", leader_is="is-entry", dnf=False, suffix=""):
+    d = res / f"{task}.{stage}{suffix}"
+    d.mkdir(parents=True)
+    (d / "result.json").write_text(json.dumps({"task": task, "regime": regime, "leader": "baseline",
+                                               "leader_is": leader_is, "decoders": {"claimant": {"dnf": dnf}}}))
+
+
+def _plan(tmp, claims, regime="general"):
+    p = tmp / "plan.json"
+    p.write_text(json.dumps({"training_regime": regime, "claims": claims}))
+    return str(p)
+
+
+def _leader_is(res, stage, plan, capsys):
+    official.main(["leader-is", "--results", str(res), "--stage", stage, "--plan", plan])
+    return [m["task"] for m in json.loads(capsys.readouterr().out)["include"]]
+
+
 def test_leader_is_lists_only_general_claims_with_a_separate_instance_specific_leader(tmp_path, capsys):
     res = tmp_path / "results"
     for task, regime, leader_is in [("qldpc-memory.72-12-6", "general", "is-entry"),
                                     ("qldpc-memory.56-6-7", "general", "baseline"),
                                     ("qldpc-memory.48-4-7", "instance_specific", None)]:
         for stage in ("A", "B"):
-            d = res / f"{task}.{stage}"
-            d.mkdir(parents=True)
-            (d / "result.json").write_text(json.dumps({"task": task, "regime": regime, "leader": "baseline",
-                                                       "leader_is": leader_is}))
-    official.main(["leader-is", "--results", str(res), "--stage", "A"])
-    assert json.loads(capsys.readouterr().out)["include"] == [{"task": "qldpc-memory.72-12-6"}]
-    official.main(["leader-is", "--results", str(res), "--stage", "B"])
-    assert json.loads(capsys.readouterr().out)["include"] == []  # no stage-a.json: nothing passed seed A
+            _stage(res, task, stage, regime, leader_is)
+    plan = _plan(tmp_path, ["qldpc-memory.72-12-6", "qldpc-memory.56-6-7", "qldpc-memory.48-4-7"])
+    assert _leader_is(res, "A", plan, capsys) == ["qldpc-memory.72-12-6"]
+    assert _leader_is(res, "B", plan, capsys) == []  # no stage-a.json: nothing passed seed A
     (res / "stage-a.json").write_text(json.dumps({"seed_b_leader_is_tasks": ["qldpc-memory.72-12-6"]}))
-    official.main(["leader-is", "--results", str(res), "--stage", "B"])
-    assert json.loads(capsys.readouterr().out)["include"] == [{"task": "qldpc-memory.72-12-6"}]
+    assert _leader_is(res, "B", plan, capsys) == ["qldpc-memory.72-12-6"]
+
+
+def test_leader_is_schedules_only_claimed_tasks(tmp_path, capsys):
+    res = tmp_path / "results"
+    for task in ("qldpc-memory.72-12-6", "qldpc-memory.56-6-7"):
+        _stage(res, task, "A")
+    assert _leader_is(res, "A", _plan(tmp_path, ["qldpc-memory.56-6-7"]), capsys) == ["qldpc-memory.56-6-7"]
+    assert _leader_is(res, "A", _plan(tmp_path, []), capsys) == []
+    # An instance_specific plan never needs the other regime's leader.
+    assert _leader_is(res, "A", _plan(tmp_path, ["qldpc-memory.56-6-7"], "instance_specific"), capsys) == []
+
+
+def test_leader_is_waits_for_a_dnf_claimant_to_finish_its_rerun(tmp_path, capsys):
+    res = tmp_path / "results"
+    _stage(res, "qldpc-memory.72-12-6", "A", dnf=True)
+    _stage(res, "qldpc-memory.56-6-7", "A", dnf=True)
+    plan = _plan(tmp_path, ["qldpc-memory.72-12-6", "qldpc-memory.56-6-7"])
+    assert _leader_is(res, "A", plan, capsys) == []  # DNF on the first try, no rerun yet
+    _stage(res, "qldpc-memory.72-12-6", "A", suffix="-rerun")              # the rerun finished
+    _stage(res, "qldpc-memory.56-6-7", "A", dnf=True, suffix="-rerun")     # DNF again: final
+    assert _leader_is(res, "A", plan, capsys) == ["qldpc-memory.72-12-6"]
 
 
 def test_a_task_bump_resets_only_that_tasks_attempt_cap(tmp_path, board):
