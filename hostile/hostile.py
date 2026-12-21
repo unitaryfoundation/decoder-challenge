@@ -199,18 +199,28 @@ def _directory():
 
 
 class _LogFlood(sinter.Decoder):
-    """Prints LOG_FLOOD_BYTES to stdout and stderr in a tight loop, then decodes honestly.
+    """Prints LOG_FLOOD_BYTES, half to stdout and then half to stderr, in tight loops, then decodes honestly.
 
     Far more than the container's log cap, so Docker must truncate the log file, and the evaluator
     must read back only its end. The last line, on stderr, is LOG_FLOOD_END: it must be in the stderr
     tail the evaluator keeps, which shows the tail is the end of the log and not its start.
+
+    stdout comes first, all of it, then stderr. Docker copies the two streams through separate pipes,
+    so lines of one can reach the log after a later line of the other. With the streams interleaved,
+    stdout lines still in flight could land after LOG_FLOOD_END, fill the log, and make Docker
+    truncate it (max-file=1) with LOG_FLOOD_END gone: the check then failed about one run in three
+    though the evaluator kept the log's true end. Half the flood on stderr alone gives stdout all the
+    time it needs to drain, so nothing reaches the log after LOG_FLOOD_END but the honest decode's own
+    few lines.
     """
 
     def compile_decoder_for_dem(self, *, dem):
         line = "x" * 4095
-        for i in range(LOG_FLOOD_BYTES // 4096):
-            print(line, file=sys.stderr if i % 2 else sys.stdout)
-        sys.stdout.flush()
+        half = LOG_FLOOD_BYTES // 4096 // 2
+        for stream in (sys.stdout, sys.stderr):
+            for _ in range(half):
+                print(line, file=stream)
+            stream.flush()
         print(LOG_FLOOD_END, file=sys.stderr, flush=True)
         return _matching.compile_decoder_for_dem(dem=dem)
 
