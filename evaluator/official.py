@@ -33,7 +33,8 @@
   publish job attaches it to a GitHub release per run, so a result can be
   re-scored (evaluate.py rescore) long after the run's 30-day Actions
   artifacts expire.
-- publish writes board/results/<id>.json, bound to the evaluated commit and
+- publish refuses a run whose claimed tasks have other reigning records on
+  main than when it was prepared. It writes board/results/<id>.json, bound to the evaluated commit and
   tree digest and linking that archive, appends the attempt to the public
   ledger, with the protocol reruns the run made, and moves the reigning
   record of each task the entry won. A fresh-pair rerun never replaces the
@@ -224,7 +225,8 @@ def cmd_prepare(args):
             "training_regime": sub["training_regime"], "authors": sub["authors"],
             "baseline": bool(sub.get("baseline")), "tasks": tasks, "claims": claims,
             "tracks": sorted({t.split(".", 1)[0] for t in tasks}),
-            "submission_commit": args.commit, "submission_tree_sha256": tree, "rerun": args.rerun}
+            "submission_commit": args.commit, "submission_tree_sha256": tree, "rerun": args.rerun,
+            "leaders": leaders_of(claims)}
     if protocol:
         plan["protocol_rerun"] = protocol
     pathlib.Path(args.out).write_text(json.dumps(plan, indent=1) + "\n")
@@ -378,10 +380,21 @@ def cmd_archive(args):
     print(json.dumps({"archive": str(args.out), "sha256": packed_sha, "arrays_checked": n}))
 
 
+def leaders_of(claims):
+    """The entries of board/leaders.json that decide who leads each claimed task, in both regimes."""
+    leaders = load(BOARD / "leaders.json", {"leaders": {}})["leaders"]
+    return {k: leaders.get(k) for t in claims for k in (f"{t}|general", f"{t}|instance_specific", f"{t}|initial")}
+
+
 def cmd_publish(args):
     env = json.loads(pathlib.Path(args.envelope).read_text())
     plan = json.loads(pathlib.Path(args.plan).read_text())
     sid = plan["submission_id"]
+    # A claim is judged against the leaders at the commit prepare picked. They can have moved only if this
+    # run was rerun after another one's result was merged: its verdict is then against an old leader.
+    if "leaders" in plan and plan["leaders"] != leaders_of(plan["claims"]):
+        raise SystemExit("a reigning record of a claimed task has moved on main since this run was prepared, so its "
+                         "verdict is out of date: start a new official run")
     version = plan.get("task_version") or env.get("task_version") or suite_version()
     results = BOARD / "results"
     earlier = plan.get("protocol_rerun")

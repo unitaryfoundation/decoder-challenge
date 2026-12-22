@@ -7,6 +7,12 @@ run-name: official ${{ inputs.submission_id }}
 # submissions/<id>/ is taken from the pull request, with git archive, and the
 # submission's code runs only inside the hardened container.
 #
+# prepare picks main's commit when the run starts, and every later job up to
+# final checks out that same commit. A merge during a run therefore cannot
+# score the claimant and the reigning record with different evaluators, or
+# change the reigning record under the run. Only publish checks out main as
+# it is by then, because it adds the result to the board's current files.
+#
 #   prepare    check the commit, extract the submission and check it, refuse a decoder already on
 #              main or in another open pull request on a shared task and an id already run (unless the
 #              rerun input is set), fix the claim, check the attempt cap, and hold a claiming run while a
@@ -81,11 +87,28 @@ jobs:
       pull-requests: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      main_sha: ${{ steps.main.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
+      # Not github.sha: that is main when the run was started, and a run can wait in line for hours.
+      - name: the commit of main that every later job up to final uses
+        id: main
+        run: |
+          # Set apart, so that a failure stops the job: an empty ref would check out github.sha.
+          sha=$(git rev-parse HEAD)
+          printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # The steps come from the commit the run was started on, and the scripts they call from the one above.
+      - name: this workflow is the one on main
+        run: |
+          if [ "$GITHUB_SHA" != "$(git rev-parse HEAD)" ]; then
+            git fetch --quiet --depth=1 origin "$GITHUB_SHA"
+            git diff --exit-code "$GITHUB_SHA" HEAD -- .github/workflows/official.yml \
+              || { echo "official.yml changed on main since this run was started: start a new run"; exit 1; }
+          fi
       # Later jobs load reigning records from submissions/<id>/ on main. A record whose directory
       # changed after its run (or a leader with no bound result) must stop the run before any decode.
       - name: every record on main is bound to the submission it evaluated
@@ -180,7 +203,7 @@ jobs:
     steps: &evaluator
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ needs.prepare.outputs.main_sha }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -296,7 +319,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ needs.prepare.outputs.main_sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -333,7 +356,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ needs.prepare.outputs.main_sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -406,7 +429,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ needs.prepare.outputs.main_sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -443,7 +466,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ needs.prepare.outputs.main_sha }}
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -519,6 +542,7 @@ jobs:
           SID: ${{ inputs.submission_id }}
           PR: ${{ inputs.pr_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MAIN_SHA: ${{ needs.prepare.outputs.main_sha }}
         run: |
           name="arrays-$SID-$GITHUB_RUN_ID.tar.gz"
           tag="official/$SID/$GITHUB_RUN_ID"
@@ -531,7 +555,7 @@ jobs:
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            gh release create "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --target "$MAIN_SHA" \
               --latest=false --title "Official run arrays: $SID (run $GITHUB_RUN_ID)" \
               --notes "The detection events, observables and per-shot failure masks of the official run $RUN_URL (pull request #$PR). Archive SHA-256: $sha. Re-score with: python evaluator/evaluate.py rescore --archive $name --envelope board/results/$SID.json$rerun"
           fi
