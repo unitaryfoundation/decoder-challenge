@@ -9,7 +9,7 @@ import json
 import re
 from xml.sax.saxutils import escape
 
-from site_data import is_record, is_valid, known_answer_gate, result_label
+from site_data import is_record, is_valid, known_answer_gate, result_label, time_multiple
 from site_render import REPO_ROOT, SITE_NAME, SITE_URL
 
 
@@ -19,7 +19,8 @@ COLUMNS = ["task", "task_version", "label", "submission_id", "training_regime", 
            "significant_record", "attempts", "dnf", "failures", "shots", "lfr", "ci95_low", "ci95_high", "cp_upper95",
            *[f"{b.lower()}_{k}" for b in BASES for k in ("failures", "shots")],
            *[f"gate_{b.lower()}_{g}" for b in BASES for g in ("no_flip", "flip")],
-           "per_round_failure_rate", "memory_quop_proxy", "wall_seconds", "peak_memory_bytes", "authors", "run_url"]
+           "per_round_failure_rate", "memory_quop_proxy", "wall_seconds", "time_vs_serial_bplsd0",
+           "peak_memory_bytes", "authors", "run_url"]
 
 
 def _basis(tid):
@@ -50,7 +51,8 @@ def leaderboard_rows(board):
                 "failures": po.get("failures"), "shots": po.get("shots"), "lfr": po.get("lfr"),
                 "ci95_low": ci[0], "ci95_high": ci[1], "cp_upper95": po.get("cp_upper95"),
                 "per_round_failure_rate": d.get("per_round_failure_rate"), "memory_quop_proxy": d.get("memory_quop_proxy"),
-                "wall_seconds": cl.get("wall_seconds"), "peak_memory_bytes": cl.get("peak_memory_bytes"),
+                "wall_seconds": cl.get("wall_seconds"), "time_vs_serial_bplsd0": None if cl.get("dnf") else time_multiple(r),  # a crash is not a fast decode
+                "peak_memory_bytes": cl.get("peak_memory_bytes"),
                 "authors": [str(a) for a in e.get("authors", [])],
                 # A task an attempt's fresh seed pair settled links that run, not the first.
                 "run_url": (e["envelope"].get("task_runs") or {}).get(task) or e.get("run_url"),

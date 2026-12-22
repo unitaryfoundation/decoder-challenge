@@ -4,10 +4,11 @@
 #   adapted: the reigning record of a task's pooled LFR on a log axis, one chart per regime: the line starts at the
 #     best pinned baseline and steps only at significant records, every entry is a dot, and each pinned baseline's
 #     LFR is a dashed reference line with labels kept apart; a zero LFR sits on the axis floor; round-rate ticks
-#     with a finer fallback and the range's ends labelled when they still give fewer than two
-"""Record chart: a task's reigning record after each result reached main, as a small inline SVG.
+#     with a finer fallback and the range's ends labelled when they still give fewer than two; the chart of LFR
+#     against decoding time is this board's own
+"""Two small inline SVG charts: a task's reigning record after each result, and LFR against decoding time.
 
-The line starts at the best pinned baseline and steps only at a significant
+The record chart's line starts at the best pinned baseline and steps only at a significant
 record, so a lucky point estimate that did not pass the paired test never moves
 it; every entry is a dot at its own pooled LFR. The chart is a view of the same
 official results as the tables; it ranks nothing. Every label is escaped, and every coordinate is a number this module
@@ -77,6 +78,36 @@ def _label_ys(ys, gap=LABEL_GAP):
     return [out[i] for i in range(len(ys))]
 
 
+def _open_svg(label):
+    return [f'<svg class=chart viewBox="0 0 {WIDTH} {HEIGHT}" role=img aria-label="{html.escape(label)}">',
+            f"<title>{html.escape(label)}</title>"]
+
+
+def _lfr_axis(values, w):
+    """The log LFR axis for a plot `w` wide: (the height of a rate, the axis and grid lines with their labels)."""
+    h = HEIGHT - PAD_T - PAD_B
+    positive = [v for v in values if v > 0]
+    # A zero LFR (no failure in the shots) has no logarithm: it sits on the axis floor, half the smallest rate.
+    floor = (min(positive) / 2 if min(values) == 0 else min(positive)) if positive else 1e-4
+    lo, hi = math.log10(floor), math.log10(max(positive)) if positive else math.log10(floor) + 1
+    pad = max((hi - lo) * 0.08, 0.15)
+    lo, hi = lo - pad, hi + pad
+
+    def sy(v):
+        y = math.log10(max(v, floor))
+        return PAD_T + h * (hi - y) / (hi - lo)
+
+    out = [f"<line class=ax x1={PAD_L} y1={PAD_T + h} x2={PAD_L + w} y2={PAD_T + h} />",
+           f"<line class=ax x1={PAD_L} y1={PAD_T} x2={PAD_L} y2={PAD_T + h} />"]
+    zero = min(values) == 0
+    ticks = [(t, f"{t:.3g}") for t in _ticks(lo, hi) if not zero or t > floor * 1.5]
+    for tick, text in ticks + ([(floor, "0")] if zero else []):
+        y = sy(tick)
+        out.append(f"<line class=grid x1={PAD_L} y1={y:.1f} x2={PAD_L + w} y2={y:.1f} />"
+                   f"<text x={PAD_L - 6} y={y + 4:.1f} text-anchor=end>{text}</text>")
+    return sy, out
+
+
 def running_best_svg(points, baselines, label):
     """An SVG of the reigning record, or "" when there is no point to draw.
 
@@ -91,33 +122,14 @@ def running_best_svg(points, baselines, label):
     baselines = [(str(n), float(v)) for n, v in baselines if _finite(v)]
     if not points:
         return ""
-    values = [v for _, v, _, _ in points] + [v for _, v in baselines]
-    positive = [v for v in values if v > 0]
-    # A zero LFR (no failure in the shots) has no logarithm: it sits on the axis floor, half the smallest rate.
-    floor = (min(positive) / 2 if min(values) == 0 else min(positive)) if positive else 1e-4
-    lo, hi = math.log10(floor), math.log10(max(positive)) if positive else math.log10(floor) + 1
-    pad = max((hi - lo) * 0.08, 0.15)
-    lo, hi = lo - pad, hi + pad
-    w, h = WIDTH - PAD_L - PAD_R, HEIGHT - PAD_T - PAD_B
+    w = WIDTH - PAD_L - PAD_R
     n = len(points)
 
     def sx(i):
         return PAD_L + w * i / n
 
-    def sy(v):
-        y = math.log10(max(v, floor))
-        return PAD_T + h * (hi - y) / (hi - lo)
-
-    out = [f'<svg class=chart viewBox="0 0 {WIDTH} {HEIGHT}" role=img aria-label="{html.escape(label)}">',
-           f"<title>{html.escape(label)}</title>",
-           f"<line class=ax x1={PAD_L} y1={PAD_T + h} x2={PAD_L + w} y2={PAD_T + h} />",
-           f"<line class=ax x1={PAD_L} y1={PAD_T} x2={PAD_L} y2={PAD_T + h} />"]
-    zero = min(values) == 0
-    ticks = [(t, f"{t:.3g}") for t in _ticks(lo, hi) if not zero or t > floor * 1.5]
-    for tick, text in ticks + ([(floor, "0")] if zero else []):
-        y = sy(tick)
-        out.append(f"<line class=grid x1={PAD_L} y1={y:.1f} x2={PAD_L + w} y2={y:.1f} />"
-                   f"<text x={PAD_L - 6} y={y + 4:.1f} text-anchor=end>{text}</text>")
+    sy, axis = _lfr_axis([v for _, v, _, _ in points] + [v for _, v in baselines], w)
+    out = _open_svg(label) + axis
     out.append(f"<text x={PAD_L} y={HEIGHT - 8}>{'baselines' if baselines else 'start'}</text>"
                f"<text x={PAD_L + w} y={HEIGHT - 8} text-anchor=end>result {n}</text>")
     ordered = sorted(baselines, key=lambda b: b[1])
@@ -143,5 +155,58 @@ def running_best_svg(points, baselines, label):
         what = (" &middot; significant record" + (" (draft)" if draft else "")) if sig else ""
         out.append(f'<circle class="pt{" sig" if sig else ""}" cx={sx(i):.1f} cy={sy(v):.1f} r={6 if sig else 4}>'
                    f"<title>{html.escape(sid)}: LFR {_rate(v)}{what}</title></circle>")
+    out.append("</svg>")
+    return "".join(out)
+
+
+TIME_PAD_R = 24
+CAP_MULTIPLE = 10  # RULES.md, "Time cap"
+MAX_LABELS = 8
+CHAR_W = 6.5  # px, a generous width for one character of a dot's name
+
+
+def time_svg(points, label):
+    """An SVG of pooled LFR against decoding time, or "" when there is no point to draw.
+
+    `points` lists (name, kind, time as a multiple of serial BP+LSD-0, pooled LFR); `kind` is "baseline",
+    "general" or "instance_specific" and sets the dot's style. Both axes are logarithmic, and the time
+    axis always reaches from 1 to the cap. Every dot has its figures as a tooltip. Up to MAX_LABELS dots
+    are all named; above that, only those that no other dot beats on both time and LFR.
+    """
+    points = [(str(s), kind, float(m), float(v)) for s, kind, m, v in points if _finite(v) and _finite(m) and m > 0]
+    if not points:
+        return ""
+    w = WIDTH - PAD_L - TIME_PAD_R
+    lo = math.log10(min(1, *(m for _, _, m, _ in points))) - 0.12
+    hi = math.log10(max(CAP_MULTIPLE, *(m for _, _, m, _ in points))) + 0.04
+
+    def sx(m):
+        return PAD_L + w * (math.log10(m) - lo) / (hi - lo)
+
+    sy, axis = _lfr_axis([v for _, _, _, v in points], w)
+    bottom = HEIGHT - PAD_B
+    out = _open_svg(label) + axis
+    for m in _ticks(lo, hi):
+        out.append(f"<text x={sx(m):.1f} y={HEIGHT - 12} text-anchor=middle>{m:g}&times;</text>")
+    for m, text, gap, anchor in ((1, "serial BP+LSD-0", 5, "start"), (CAP_MULTIPLE, "time cap", -5, "end")):
+        out.append(f"<line class=base x1={sx(m):.1f} y1={PAD_T} x2={sx(m):.1f} y2={bottom} />"
+                   f"<text class=basel x={sx(m) + gap:.1f} y={PAD_T + 8} text-anchor={anchor}>{text}</text>")
+    for name, kind, m, v in points:
+        out.append(f'<circle class="pt {kind}" cx={sx(m):.1f} cy={sy(v):.1f} r=4.5>'
+                   f"<title>{html.escape(name)}: LFR {_rate(v)}, {m:.3g}&times; serial BP+LSD-0</title></circle>")
+    named = points if len(points) <= MAX_LABELS else [
+        p for p in points if not any(q[2] <= p[2] and q[3] <= p[3] and q[2:] != p[2:] for q in points)]
+    placed = []  # (left, right, height) of each name so far; one that would overlap another moves down
+    for name, _, m, v in sorted(named, key=lambda p: -p[3]):
+        name, y = name[:28], sy(v)
+        width = CHAR_W * len(name)
+        left = sx(m) + 9 + width > WIDTH
+        x0 = sx(m) - 9 - width if left else sx(m) + 9
+        for a, b, other in sorted(placed, key=lambda p: p[2]):
+            if a < x0 + width and x0 < b and abs(y - other) < LABEL_GAP:
+                y = other + LABEL_GAP
+        placed.append((x0, x0 + width, y))
+        out.append(f"<text x={sx(m) + (-9 if left else 9):.1f} y={y + 4:.1f}{' text-anchor=end' if left else ''}>"
+                   f"{html.escape(name)}</text>")
     out.append("</svg>")
     return "".join(out)

@@ -43,7 +43,9 @@ The surface-code models have their errors decomposed into edges, so matching dec
 | `qldpc-memory.48-4-7` | 1,070 | 9,000 s |
 | `surface-memory.49-1-7` | 9,400 | 9,000 s |
 
-The cap covers compile and decode for both bases. Each official job calibrates it on its own runner, as 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, held to at most 1.5× the nominal cap. The shot budgets are what 10× serial BP+LSD-0 decodes in 9,000 s on the median runner of the freeze timing. The decoder runs on one CPU with 4,096 MB of memory and no network. [`RULES.md`](RULES.md), "How it runs" and "Shot budgets", gives the details. The minimum detectable effect of each task is published at freeze.
+A claimed task is decoded as 16 shards of this budget, pooled before the test, and so is every task of a baseline; an unclaimed task gets one ([`RULES.md`](RULES.md), "How it runs").
+
+The cap covers compile and decode for both bases of one shard. Each official job calibrates it on its own runner, as 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, held to at most 1.5× the nominal cap. The shot budgets are what 10× serial BP+LSD-0 decodes in 9,000 s on the median runner of the freeze timing. The decoder runs on one CPU with 4,096 MB of memory and no network. [`RULES.md`](RULES.md), "How it runs" and "Shot budgets", gives the details. The minimum detectable effect of each task is published at freeze.
 
 ## The correctness gate
 

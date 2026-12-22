@@ -1,6 +1,7 @@
 """The board: pages and exports build from empty and populated boards, escape submitted strings, and follow RULES.md."""
 
 import csv
+import http.client
 import io
 import json
 import math
@@ -614,7 +615,39 @@ def test_a_draft_best_lfr_on_a_card_is_labelled_draft(tmp_path):
     add_entry(root, "draft1", {QL: task_result(QL, pooled(12))}, extra_env={"label": "draft"})
     build.build(tmp_path / "out", root=root)
     ql = card(read(tmp_path, "index.html"), QL)
-    assert "<dt>Best LFR on the board</dt><dd>0.60% <span class='lvl draft'>draft</span></dd>" in ql
+    assert "<dt>Best LFR on the board</dt><dd>0.60% <span class='lvl draft'>draft</span><br>" in ql
+
+
+SHOTS_NOTE = "Rates come from different shots. Only a paired test on the same shots replaces the leader."
+
+
+def task_card(tmp_path, task):
+    return card(read(tmp_path, "index.html").replace("</dl><p class=note>", "<p class=note>"), task)
+
+
+def test_a_best_lfr_that_is_not_the_leaders_names_its_entry_and_says_why(tmp_path):
+    root = tree(tmp_path)
+    add_baseline(root, "baseline-bposd0", QL, 44)
+    add_baseline(root, "baseline-beliefmatching", SURF, 12)
+    build.build(tmp_path / "out", root=root)
+    # The leader's own rate is the best one: nothing to explain.
+    assert "<dt>Best LFR on the board</dt><dd>2.20%</dd>" in task_card(tmp_path, QL)
+    assert SHOTS_NOTE not in read(tmp_path, "index.html")
+    add_entry(root, "lucky", {QL: task_result(QL, pooled(30))})
+    build.build(tmp_path / "out", root=root)
+    assert "<dd>1.50%<br>by <a href='entries/lucky.html'>lucky</a>, not a record</dd>" in task_card(tmp_path, QL)
+    assert SHOTS_NOTE in task_card(tmp_path, QL) and SHOTS_NOTE not in task_card(tmp_path, SURF)
+    # A baseline that does not lead is named by its method.
+    add_baseline(root, "baseline-bplsd0", QL, 20)
+    build.build(tmp_path / "out", root=root)
+    assert ">BP+LSD-0 (baseline)</a>, not a record</dd>" in task_card(tmp_path, QL)
+    # An entry that did set a record is never called "not a record".
+    add_entry(root, "past", {QL: task_result(QL, pooled(10))}, record=[QL])
+    build.build(tmp_path / "out", root=root)
+    assert ">past</a>, a record, but not the current leader</dd>" in task_card(tmp_path, QL)
+    add_entry(root, "past", {QL: task_result(QL, pooled(10))}, record=[QL], extra_env={"label": "draft"})
+    build.build(tmp_path / "out", root=root)
+    assert ">past</a>, a draft record, which replaces no leader</dd>" in task_card(tmp_path, QL)
 
 
 def test_cards_and_task_pages_show_the_freeze_runs_baselines_as_draft(tmp_path):
@@ -652,6 +685,7 @@ def test_cards_and_task_pages_show_the_improvement_the_budget_can_detect(tmp_pat
         text = f"{near:.0%} for a decoder that fails much like the leader, {far:.0%} for one that fails very differently {chip}</dd>"
         assert text in card(read(tmp_path, "index.html"), task) and text in read(tmp_path, f"tasks/{task}.html")
     suite = json.loads((root / "suite" / "suite.json").read_text())
+    suite["shards"] = 1
     suite["shots_per_basis"][small] = 600  # too few for any reduction up to 30%
     (root / "suite" / "suite.json").write_text(json.dumps(suite))
     build.build(tmp_path / "out", root=root)
@@ -660,6 +694,18 @@ def test_cards_and_task_pages_show_the_improvement_the_budget_can_detect(tmp_pat
     (root / "suite" / "suite.json").write_text(json.dumps(suite))
     build.build(tmp_path / "out", root=root)
     assert "<dd>29% for a decoder that fails much like" in card(read(tmp_path, "index.html"), small)
+
+
+def test_the_detectable_improvement_pools_every_shard_of_a_claim(tmp_path):
+    root = tree(tmp_path)
+    (root / "freeze").mkdir()
+    shutil.copy(ROOT / "freeze" / "main_run.json", root / "freeze" / "main_run.json")
+    suite, found = json.loads((root / "suite" / "suite.json").read_text()), {}
+    for shards, factor in ((1, 1), (16, 1), (1, 16)):
+        varied = dict(suite, shards=shards, shots_per_basis={t: n * factor for t, n in suite["shots_per_basis"].items()})
+        (root / "suite" / "suite.json").write_text(json.dumps(varied))
+        found[shards, factor] = site_limits.limits(site_data.load_board(root), QL)
+    assert found[16, 1] == found[1, 16] and all(a < b for a, b in zip(found[16, 1], found[1, 1]))
 
 
 def test_the_detectable_improvement_follows_the_budget_and_each_regimes_leader(tmp_path):
@@ -1104,3 +1150,199 @@ def test_inline_markdown_is_well_nested(md, html_out):
         else:
             stack.append(tag)
     assert not stack
+
+
+# --- decoding time, the preview card, fonts, the skip link and the challenges block ---
+
+import hashlib  # noqa: E402
+import struct  # noqa: E402
+
+import site_fonts  # noqa: E402
+import site_og_image  # noqa: E402
+
+
+def timed(task, failures, wall, serial, **claimant):
+    return task_result(task, pooled(failures), wall_seconds=wall,
+                       cap_calibration={"predicted_serial_seconds": serial}, **claimant)
+
+
+@pytest.mark.parametrize("wall, serial, want", [
+    (300.0, 100.0, 3.0), (None, 100.0, None), (300.0, None, None), (300.0, 0, None), (float("nan"), 100.0, None),
+    (300.0, "100", None), (300.0, True, None)])
+def test_time_is_a_multiple_of_serial_bplsd0_from_the_same_job(wall, serial, want):
+    assert site_data.time_multiple(timed(QL, 12, wall, serial)) == want
+    older = task_result(QL, pooled(12), wall_seconds=wall)  # an older result keeps the calibration on the task
+    older["stage_a"] = {"cap_calibration": {"predicted_serial_seconds": serial}}
+    assert site_data.time_multiple(older) == want
+
+
+def test_the_multiple_of_a_sharded_task_covers_every_shard(tmp_path):
+    jobs = [{"wall_seconds": w, "cap_calibration": {"predicted_serial_seconds": s}} for w, s in ((100.0, 100.0), (500.0, 200.0))]
+    sharded = timed(QL, 12, 500.0, 200.0, shards=jobs)  # the top level is the shard closest to its cap
+    assert site_data.time_multiple(sharded) == 2.0
+    root = tree(tmp_path)
+    add_entry(root, "sharded", {QL: sharded})
+    build.build(tmp_path / "out", root=root)
+    assert "2.00&times;<br><span class=note>500 s (one shard)</span>" in read(tmp_path, f"tasks/{QL}.html")
+    jobs[0]["wall_seconds"] = None
+    assert site_data.time_multiple(sharded) is None
+
+
+def test_time_multiple_without_a_calibration_or_a_result():
+    assert site_data.time_multiple(None) is None and site_data.time_multiple({}) is None
+    assert site_data.time_multiple(task_result(QL, pooled(12))) is None
+
+
+def test_the_multiple_is_in_the_table_the_entry_page_and_the_exports(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "timed", {QL: timed(QL, 12, 1500.0, 750.0)})
+    add_entry(root, "untimed", {QL: task_result(QL, pooled(13))})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, f"tasks/{QL}.html")
+    assert "2.00&times;<br><span class=note>1,500 s</span></td>" in page
+    assert "<td data-label='Time' class=num>30 s</td>" in page
+    assert "1,500 s, measured by the evaluator; 2.00&times; serial BP+LSD-0 in the same job</dd>" \
+        in read(tmp_path, "entries/timed.html")
+    rows = {r["submission_id"]: r for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"]}
+    assert rows["timed"]["time_vs_serial_bplsd0"] == 2.0 and rows["untimed"]["time_vs_serial_bplsd0"] is None
+
+
+def test_a_dnf_exports_no_time_multiple(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "crashed", {QL: timed(QL, 12, 4.0, 750.0, dnf=True)})
+    build.build(tmp_path / "out", root=root)
+    row = next(r for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"] if r["submission_id"] == "crashed")
+    assert row["dnf"] and row["wall_seconds"] == 4.0 and row["time_vs_serial_bplsd0"] is None
+
+
+def test_task_pages_chart_lfr_against_time_for_the_valid_timed_entries(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "gen", {QL: timed(QL, 12, 200.0, 100.0)})
+    add_entry(root, "inst", {QL: timed(QL, 10, 400.0, 100.0)}, regime="instance_specific")
+    add_entry(root, "untimed", {QL: task_result(QL, pooled(13))})
+    add_entry(root, "bad", {QL: timed(QL, 5, 100.0, 100.0)}, extra_env={"valid_tasks": {QL: False}})
+    add_entry(root, "baseline-bplsd0", {QL: timed(QL, 40, 100.0, 100.0)})
+    path = root / "board" / "results" / "baseline-bplsd0.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "baseline": True}))
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, f"tasks/{QL}.html")
+    section = page[page.index("<h2>Accuracy against decoding time</h2>"):]
+    assert "Reported, not ranked." in section
+    svg, = charts(section)
+    assert svg.count("<circle") == 3 and "untimed" not in svg and "bad:" not in svg
+    for kind, title in (("general", "gen: LFR 0.006, 2&times;"), ("instance_specific", "inst: LFR 0.005, 4&times;"),
+                        ("baseline", "BP+LSD-0: LFR 0.02, 1&times;")):
+        assert re.search(rf'<circle class="pt {kind}"[^>]*><title>{re.escape(title)} serial BP', svg), title
+        assert f".pt.{kind}" in read(tmp_path, "style.css") or kind == "general"
+    assert "Accuracy against decoding time" not in read(tmp_path, f"tasks/{SURF}.html")
+
+
+def test_the_time_chart_places_dots_by_time_and_rate_and_escapes_names():
+    svg = site_charts.time_svg([("<b>", "general", 0.001, 0.02), ("slow", "general", 9.5, 0.0)], "x")
+    dots = [tuple(map(float, d)) for d in re.findall(r"<circle[^>]*cx=([\d.]+) cy=([\d.]+)", svg)]
+    assert dots[0][0] < dots[1][0] and dots[0][1] < dots[1][1]  # slower is right, a lower LFR is lower down
+    assert all(site_charts.PAD_L <= x <= site_charts.WIDTH for x, _ in dots)
+    assert "<b>" not in svg and "&lt;b&gt;" in svg and "text-anchor=end>0</text>" in svg
+    assert site_charts.time_svg([], "x") == "" and site_charts.time_svg([("a", "general", 0, 0.1)], "x") == ""
+
+
+def test_names_on_the_time_chart_never_overlap():
+    points = [("BP+LSD-0", "baseline", 1.0, 0.0047), ("BP+OSD-0", "baseline", 1.01, 0.0046),
+              ("BeliefMatching", "baseline", 0.2, 0.0042), ("near-the-cap-with-a-long-name", "general", 9.8, 0.0046)]
+    svg = site_charts.time_svg(points, "x")
+    boxes = []
+    for name, *_ in points:
+        x, y, end = re.search(rf"<text x=([\d.]+) y=([\d.]+)( text-anchor=end)?>{re.escape(name[:28])}</text>", svg).groups()
+        width = site_charts.CHAR_W * len(name[:28])
+        boxes.append((float(x) - (width if end else 0), float(x) + (0 if end else width), float(y)))
+    assert all(a >= 0 and b <= site_charts.WIDTH for a, b, _ in boxes)
+    for i, (a, b, y) in enumerate(boxes):
+        assert all(b <= c or d <= a or abs(y - z) >= site_charts.LABEL_GAP - 0.2 for c, d, z in boxes[:i])
+
+
+def test_a_crowded_time_chart_names_only_the_dots_no_other_beats():
+    points = [(f"e{i}", "general", 1 + i / 10, 0.02) for i in range(12)] + [("best", "general", 5, 0.01)]
+    svg = site_charts.time_svg(points, "x")
+    assert svg.count("<circle") == 13
+    assert ">e0</text>" in svg and ">best</text>" in svg and ">e5</text>" not in svg
+
+
+PAGES = ("index.html", "rules.html", "faq.html", "references.html", "attempts.html", "significant-records.html",
+         "404.html", f"tasks/{SURF}.html", "entries/e1.html")
+
+
+def test_every_page_has_a_skip_link_the_preview_card_and_the_three_challenges(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))})
+    build.build(tmp_path / "out", root=root)
+    for page in PAGES:
+        text = read(tmp_path, page)
+        first = re.search(r"<a [^>]*>[^<]*", text[text.index("<body>"):]).group(0)
+        assert first == '<a class=skip href="#main">Skip to content', page
+        assert text.count("id=main") == 1 and "<main class=wrap id=main tabindex=-1>" in text, page
+        assert f'<meta property=og:image content="{site_render.SITE_URL}/og-image.png">' in text, page
+        assert "twitter:card content=summary_large_image" in text, page
+        block = text[text.index("<nav class=challenges"):].split("</nav>")[0]
+        assert re.findall(r'href="([^"]+)"', block) == [
+            "https://qecchallenge.com/", "https://unitaryfoundation.github.io/decoder-challenge/",
+            "https://unitaryfoundation.github.io/synthesis-challenge/"], page
+
+
+def test_the_preview_card_is_a_1200_by_630_png(tmp_path):
+    build.build(tmp_path / "out", root=tree(tmp_path))
+    png = (tmp_path / "out" / "og-image.png").read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", png[16:24]) == (1200, 630)
+    assert len(png) < 1_000_000
+    with pytest.raises(ValueError, match="no glyph"):
+        site_og_image._text(site_og_image._background(), "é", 0, 0, 9, 9, 1, (0, 0, 0))
+
+
+def test_no_page_asks_another_server_for_fonts_and_a_plain_build_needs_no_network(tmp_path, monkeypatch):
+    monkeypatch.setattr(site_fonts.urllib.request, "urlopen", lambda *a, **k: pytest.fail("network"))
+    build.build(tmp_path / "out", root=tree(tmp_path))
+    assert "@font-face" not in read(tmp_path, "style.css") and not (tmp_path / "out" / "fonts").exists()
+    for path in (tmp_path / "out").rglob("*.html"):
+        text = path.read_text()
+        assert "googleapis" not in text and "gstatic" not in text and "preconnect" not in text, path
+        assert all(href.endswith("style.css") for href in re.findall(r'rel=stylesheet href="([^"]+)"', text)), path
+
+
+def test_the_deploy_serves_the_pinned_fonts(tmp_path, monkeypatch):
+    assert "--fonts" in (ROOT / ".github" / "workflows" / "site.yml").read_text()
+    files = {path: f"font {name}".encode() for name, _, _, _, path, _ in site_fonts.FONTS}
+    monkeypatch.setattr(site_fonts, "FONTS", tuple(
+        (*f[:5], hashlib.sha256(files[f[4]]).hexdigest()) for f in site_fonts.FONTS))
+    site_fonts.write_fonts(tmp_path, lambda url: files[url.removeprefix("https://fonts.gstatic.com/s/")])
+    css = site_fonts.font_css()
+    urls = re.findall(r"url\(([^)]+)\)", css)
+    assert len(urls) == len(files) and all((tmp_path / u).is_file() for u in urls)
+    for family in ("Manrope", "Space Grotesk", "Space Mono"):
+        assert f"font-family:'{family}'" in css
+    licence = (tmp_path / "fonts" / "OFL.txt").read_text()
+    assert "SIL OPEN FONT LICENSE Version 1.1" in licence
+    for family in ("Manrope", "Space Grotesk", "Space Mono"):
+        assert re.search(rf"^Copyright \d{{4}} The {family} Project Authors", licence, re.M), family
+    with pytest.raises(SystemExit, match="does not match"):
+        site_fonts.write_fonts(tmp_path, lambda url: b"something else")
+
+
+@pytest.mark.parametrize("error", [OSError("reset"), http.client.IncompleteRead(b"half")])
+def test_a_font_download_is_retried_when_it_fails_or_is_cut_short(monkeypatch, error):
+    tries = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            tries.append(1)
+            if len(tries) < 3:
+                raise error
+            return b"font"
+
+    monkeypatch.setattr(site_fonts.urllib.request, "urlopen", lambda *a, **k: Response())
+    monkeypatch.setattr(site_fonts.time, "sleep", lambda s: None)
+    assert site_fonts._download("https://example.org/font") == b"font" and len(tries) == 3
