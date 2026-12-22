@@ -39,6 +39,7 @@ Each circuit and model is linted under settings chosen for its track ([#116](htt
 - The qLDPC records started at BP+LSD-0 and moved to BP+OSD-0, the best baseline of the main freeze run ([#53](https://github.com/unitaryfoundation/decoder-challenge/pull/53)).
 - Relay-BP and a PanDEMonium port can run in the worker image ([#37](https://github.com/unitaryfoundation/decoder-challenge/pull/37)) but are not pinned. Draft measurements put Relay-BP well ahead of the pinned qLDPC baselines, so expect those to change at the freeze ([#21](https://github.com/unitaryfoundation/decoder-challenge/issues/21)).
 - PyMatching's two-pass correlated matching joins the baseline-strength check on the surface task ([#21](https://github.com/unitaryfoundation/decoder-challenge/issues/21)). It is not pinned: the confirm stage decides.
+- The confirm stage judges a method by the three conditions of a significant record, on two halves of the held-out shots. Before, it asked for the lower end of a 95% interval to be above 5%, so a method could fail the check and still take a record. On the surface task the stage now uses every held-out shot, 1,320,000 instead of 400,000 ([#21](https://github.com/unitaryfoundation/decoder-challenge/issues/21)).
 
 ### Running a decoder
 

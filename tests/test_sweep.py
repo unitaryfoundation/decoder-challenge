@@ -172,11 +172,12 @@ def test_the_screen_plan_fits_one_matrix_and_covers_both_bases():
                 assert covered == list(range(plan.PARAMS["sweep"]["chunks"][task])), (task, v, basis)
 
 
-def test_the_confirm_chunks_are_held_out_from_the_screen_and_inside_the_main_run():
+def test_the_confirm_chunks_are_every_main_run_chunk_the_screen_did_not_use():
+    assert set(plan.PARAMS["confirm"]["chunks"]) == set(plan.PARAMS["main"]["chunks"])
     for task, span in plan.PARAMS["confirm"]["chunks"].items():
         start, count = (int(x) for x in span.split(":"))
-        assert start >= plan.PARAMS["sweep"]["chunks"][task]
-        assert start + count <= plan.PARAMS["main"]["chunks"][task]
+        assert start == plan.PARAMS["sweep"]["chunks"][task]
+        assert start + count == plan.PARAMS["main"]["chunks"][task]
 
 
 def test_the_main_run_parameters_are_on_this_branch():
@@ -205,8 +206,8 @@ def test_the_tune_jobs_get_the_chunk_size_and_confirm_needs_the_screen_run(monke
         plan.plan("confirm")
     params["confirm"]["screen_run"] = 1
     jobs = plan.plan("confirm")
-    # The surface task's 100 held-out chunks per basis run 20 to a job, whatever the variant.
-    assert [j["chunks"] for j in jobs if j["basis"] == "X"] == ["20:20", "40:20", "60:20", "80:20", "100:20"]
+    # The surface task's 330 held-out chunks per basis run 66 to a job, whatever the variant.
+    assert [j["chunks"] for j in jobs if j["basis"] == "X"] == ["20:66", "86:66", "152:66", "218:66", "284:66"]
 
 
 def test_variants_the_timing_puts_over_the_cap_are_not_screened():
@@ -275,19 +276,44 @@ def test_identical_decoders_have_zero_reduction():
     (0.20, [0.10, 0.30], 12.0, "screen", "over cap"),
     (0.20, [0.10, 0.30], None, "screen", "clears (untimed)"),
     (0.00, [-0.03, 0.03], None, "screen", "ruled out (untimed)"),
-    (0.20, [0.10, 0.30], 0.6, "confirm", "pin"),
-    (0.06, [0.02, 0.10], 0.6, "confirm", "not confirmed"),
-    (0.20, [0.10, 0.30], None, "confirm", "pin if timed"),
 ])
 def test_verdicts_separate_ruled_out_from_cannot_tell(red, ci, ratio, stage, want):
     assert sweep.verdict({"reduction": red, "reduction_ci95": ci}, ratio, stage) == want
 
 
+@pytest.mark.parametrize("met, ratio, want", [
+    (True, 0.6, "pin"), (True, None, "pin if timed"), (True, 12.0, "over cap"), (False, 0.6, "not confirmed"),
+])
+def test_the_confirm_verdict_follows_the_record_rule_and_not_the_interval(met, ratio, want):
+    r = {"reduction": 0.06, "reduction_ci95": [0.02, 0.10], "record_rule": {"met": met}}
+    assert sweep.verdict(r, ratio, "confirm") == want
+
+
+def counts(wins, losses, both=1000):
+    """The paired_reduction of a variant with these paired counts."""
+    v = np.repeat([False, True, True], [wins, losses, both])
+    b = np.repeat([True, False, True], [wins, losses, both])
+    return sweep.paired_reduction(v, b)
+
+
+@pytest.mark.parametrize("a, b, met", [
+    ((400, 300), (400, 300), True),
+    ((400, 330), (400, 300), False),  # seed A: a 5% cut, but p = 0.0053 is above 0.0025
+    ((370, 308), (400, 340), False),  # seed A: 4.5%, whatever seed B shows
+    ((400, 300), (400, 370), False),  # seed B: p = 0.15 is above 0.05
+    ((2400, 2170, 2150), (2400, 2230, 4000), False),  # both tests reject, but the pooled cut is below 5%
+])
+def test_the_record_rule_needs_all_three_conditions(a, b, met):
+    r = sweep.record_rule(counts(*a), counts(*b))
+    assert r["met"] is met, (r["seed_a"]["p"], r["seed_a"]["reduction"], r["seed_b"]["p"], r["reduction_pooled"])
+
+
 def test_a_confirm_with_missing_chunks_is_never_pinned():
-    r = {"reduction": 0.20, "reduction_ci95": [0.10, 0.30]}
+    r = {"reduction": 0.20, "reduction_ci95": [0.10, 0.30], "record_rule": {"met": True}}
     assert sweep.verdict(r, 0.6, "confirm", complete=False) == "incomplete"
     assert sweep.verdict(r, None, "confirm", complete=False) == "incomplete"
-    assert sweep.verdict({"reduction": 0.0, "reduction_ci95": [-0.1, 0.04]}, 0.6, "confirm", complete=False) \
+    assert sweep.verdict({"reduction": 0.0, "reduction_ci95": [-0.1, 0.04], "record_rule": {"met": False}}, 0.6,
+                         "confirm", complete=False) \
         == "not confirmed"
 
 
@@ -383,7 +409,10 @@ def test_screen_then_confirm_on_held_out_chunks(pinned, tmp_path):
     sweep.main(["derive", "--stage", "confirm", "--out", str(out), "--source", str(pinned),
                 "--screen", str(out / "screen-summary.json")])
     c = json.loads((out / "confirm-summary.json").read_text())["tasks"][TASK]
-    assert c["best_pinned"] == entry["best_pinned"] and c["variants"]["relay_surface_nconv1"]["shots"] == 80
+    v = c["variants"]["relay_surface_nconv1"]
+    assert c["best_pinned"] == entry["best_pinned"] and v["shots"] == 80
+    for key in ("failures", "baseline_failures", "wins", "losses"):  # the two halves are the held-out shots
+        assert v["record_rule"]["seed_a"][key] + v["record_rule"]["seed_b"][key] == v[key]
 
 
 @needs_suite
