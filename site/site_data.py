@@ -186,8 +186,25 @@ def effective_envelope(record):
     return env
 
 
-def load_board(root=ROOT):
+def last_rescore(rescore, record):
+    """The weekly re-score's outcome for a board record: {date, run_url, passed}, or None.
+
+    None too when it was computed for other envelopes than the record holds now, such as before a rerun
+    replaced the result or a fresh seed pair was added to it."""
+    results = rescore.get("results") if isinstance(rescore, dict) else None
+    r = results.get(record["submission_id"]) if isinstance(results, dict) else None
+    if not isinstance(r, dict) or not isinstance(r.get("passed"), bool):
+        return None
+    runs = [record, *(record.get("fresh_seed_pair_runs") or [])]
+    now = [(x.get("envelope") or {}).get("envelope_sha256") for x in runs]
+    if None in now or r.get("envelopes") != now:
+        return None
+    return {"date": rescore.get("date"), "run_url": rescore.get("run_url"), "passed": r["passed"]}
+
+
+def load_board(root=ROOT, rescore=None):
     root = pathlib.Path(root)
+    rescore = _json(pathlib.Path(rescore), {}) if rescore else {}
     suite = json.loads((root / "suite" / "suite.json").read_text())
     manifest = _json(root / "suite" / "tasks" / "MANIFEST.json", {}).get("tasks", {})
     leaders = json.loads((root / "board" / "leaders.json").read_text())["leaders"]
@@ -207,6 +224,7 @@ def load_board(root=ROOT):
         sub = _json(root / "submissions" / r["submission_id"] / "submission.json", {})
         r["declared"] = sub if isinstance(sub, dict) else {}
         r["note_md"] = read_note(root, r["submission_id"])
+        r["rescore"] = last_rescore(rescore, r)
         # Pages, exports and evidence levels all read the attempt as it stands, fresh seed pair included.
         r["recorded_envelope"], r["envelope"] = r.get("envelope") or {}, effective_envelope(r)
         ver = r.get("task_version") or (r.get("envelope") or {}).get("task_version") or ledger_ver.get(r["submission_id"])

@@ -30,6 +30,7 @@ Each circuit and model is linted under settings chosen for its track ([#116](htt
 - A reigning record that does not finish is rerun once. If it still does not finish, the claim gets a fresh pair of seeds under the same attempt ([#74](https://github.com/unitaryfoundation/decoder-challenge/pull/74)).
 - Every job that scores a run uses one commit of `main`, picked when the run starts. A verdict against a reigning record that has moved since is not published ([#120](https://github.com/unitaryfoundation/decoder-challenge/pull/120)).
 - A decoder already entered for the same task is refused ([#87](https://github.com/unitaryfoundation/decoder-challenge/pull/87)).
+- The minimum detectable effect is published at two fixed discordance ratios, r = 0.3 and r = 1, not at the ratio measured between a task's two strongest baselines ([#11](https://github.com/unitaryfoundation/decoder-challenge/issues/11)).
 - At the freeze, every merged draft entry is rerun on the frozen values, at no cost to its authors' attempts ([#109](https://github.com/unitaryfoundation/decoder-challenge/pull/109)).
 
 ### Baselines

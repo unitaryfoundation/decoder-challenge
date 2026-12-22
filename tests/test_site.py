@@ -394,6 +394,30 @@ def test_entry_page_links_the_archived_arrays(tmp_path):
     assert "href='https://example.org/releases/download/t/a.tar.gz'" in entry and "ab" * 32 in entry
 
 
+def test_entry_page_shows_the_last_rescore_of_the_result_it_holds(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))})
+    path = root / "board" / "results" / "e1.json"
+    rec = json.loads(path.read_text())
+    rec["envelope"]["envelope_sha256"] = "ab" * 32
+    path.write_text(json.dumps(rec))
+
+    def page(name="rescore.json", **result):
+        (tmp_path / "rescore.json").write_text(json.dumps({
+            "date": "2026-12-28", "run_url": "https://example.org/runs/1",
+            "results": {"e1": {"passed": True, "problems": [], "envelopes": ["ab" * 32], **result}}}))
+        build.build(tmp_path / "out", root=root, rescore=tmp_path / name)
+        return read(tmp_path, "entries/e1.html")
+
+    good = page()
+    assert "<a href='https://example.org/runs/1'>Last re-scored</a> on 2026-12-28" in good and "it matches" in good
+    failed = page(passed=False, problems=["x"])
+    assert "re-score failed" in failed and "it matches" not in failed
+    # An outcome for an envelope the board no longer holds says nothing about this one; nor does a broken report.
+    assert "re-scored</a>" not in page(envelopes=["cd" * 32]) and "re-scored</a>" not in page(passed="yes")
+    assert "re-scored</a>" not in page(name="missing.json")
+
+
 def test_entry_page_names_the_run_a_deliberate_rerun_replaced(tmp_path):
     root = tree(tmp_path)
     add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))})
