@@ -58,6 +58,26 @@ The pinned baselines are in `baselines/baselines.py`, with their settings record
 
 The freeze measurements in `freeze/` (timing, the pilot, the main run and the baseline-strength sweep) are run by the `measure` workflow on `measure/` branches. Their receipts stay in the workflow's artifacts and are never committed. `freeze/main_run.json` records the main run's draft baseline figures that the board shows.
 
+## Handling a submission
+
+`.github/workflows/awaiting.yml` keeps an issue, "Submissions waiting for a maintainer", with the entries that need one of these steps, and mentions the maintainers when a new one does.
+
+1. **Read the diff.** A submission pull request adds one `submissions/<id>/` and touches nothing else.
+2. **Approve its workflows.** On a first-time contributor's pull request, `tests`, `gonogo`, `build` and `preflight` wait for a maintainer's approval. `checks` runs without it.
+3. **Start the official run** once `preflight` and the required checks pass, on the pull request's current head commit:
+
+   ```sh
+   n=<pull request number>
+   gh workflow run official.yml --ref main -f pr_number=$n -f submission_id=<id> \
+     -f commit_sha=$(gh pr view $n --json headRefOid --jq .headRefOid)
+   ```
+
+   Runs go one at a time and the others wait in line. A run checks the head commit when its turn comes, so do not update the pull request's branch while its run is still waiting: the run would stop and need starting again. A run that claims a record also stops while any results pull request is open, so merge those first.
+4. **Merge the submission** once the run's `prepare` job has passed. Updating its branch from `main` is fine from then on, since the result is bound to the contents of `submissions/<id>/` and not to the branch. An entry merged before its run can still be run, with the same command.
+5. **Merge the results pull request** the run opens. Close and reopen it first, as described below, so that its checks run.
+
+If a run fails, read the failed job before starting it again. A failure in `prepare` names what it refused; a runner or network error can be rerun with `gh run rerun <run id> --failed`.
+
 ## Results and reigning records
 
 An official result arrives as its own pull request that adds `board/results/<id>.json`. The official run's `publish` job opens it as `github-actions[bot]` with the workflow token. GitHub starts no workflow on `pull_request_target` for a pull request opened with the workflow token, so a results pull request gets no `checks` run at all (seen on #108), and its `tests`, `gonogo` and `build` runs, on `pull_request`, wait for approval. A maintainer therefore closes and reopens the results pull request: that fires both events as the maintainer, so all four required checks run without an approval step, against the current `main`. Approving the waiting runs never produces `checks`, so it cannot make the pull request mergeable. GitHub rebuilds the pull request's merge commit in the background, and runs started before it has use the old one: if they fail the same way, check that the pull request's merge commit is now on the current `main` (`gh api repos/<owner>/<repo>/pulls/<n> --jq .base.sha`), then close and reopen it once more. Running those workflows by hand with `workflow_dispatch` does not help: such runs do not count toward required status checks. A results pull request that moves a reigning record also changes `board/leaders.json`, and so re-pins the manifest. When a run moves a reigning record, merge the submission's pull request first, unchanged since the evaluated commit, then the results pull request ([`RULES.md`](RULES.md), "What a result is bound to"). Then close and reopen the results pull request rather than approving its waiting runs, which would check it without the submission on `main`. A deliberate rerun (the `rerun` input of `official.yml`) replaces a result whose submission is already merged, so there is nothing to merge first; the new record names the run it replaces in `previous_run_url` and `previous_envelope_sha256`, and the entry page links it.
