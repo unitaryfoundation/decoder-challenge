@@ -146,3 +146,10 @@ def test_a_renamed_circuit_check_is_drift_only_under_the_pinned_emlint():
     assert [line.split(":")[1] for line in build.drift(built, pinned)] == [" emlint"]
     built["tasks"][tid]["emlint"]["dem"]["DEM001"] = "skipped"  # a model check still counts
     assert len(build.drift(built, pinned)) == 2
+
+
+def test_a_top_level_field_only_one_manifest_has_is_drift():
+    pinned = {"source": {}, "stim_version": "1", "emlint": "emlint 1", "tasks": {}}
+    assert build.drift(pinned, pinned) == []
+    assert build.drift({**pinned, "extra": 1}, pinned) == ["drift: extra: built 1, pinned None"]
+    assert build.drift({k: v for k, v in pinned.items() if k != "source"}, pinned) == ["drift: source: built None, pinned {}"]

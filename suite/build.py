@@ -254,15 +254,15 @@ def drift(built, pinned):
     """Every difference between the built and the pinned manifest, one line each."""
     out = []
     # Under another emlint version, only the version and the model checks count: see the module docstring.
-    skip = {"emlint_provisional"} if built["emlint"] != pinned["emlint"] else set()
+    skip = {"emlint_provisional"} if built.get("emlint") != pinned.get("emlint") else set()
     for tid in sorted(set(built["tasks"]) | set(pinned["tasks"])):
         b, q = built["tasks"].get(tid) or {}, pinned["tasks"].get(tid) or {}
         for k in sorted((set(b) | set(q)) - skip):
             if b.get(k) != q.get(k):
                 out.append(f"drift: {tid} {k}: built {b.get(k)!r}, pinned {q.get(k)!r}")
-    for key in ("source", "stim_version", "emlint"):
-        if built[key] != pinned[key]:
-            out.append(f"drift: {key}: built {built[key]!r}, pinned {pinned[key]!r}")
+    for key in sorted((set(built) | set(pinned)) - {"tasks"}):
+        if built.get(key) != pinned.get(key):
+            out.append(f"drift: {key}: built {built.get(key)!r}, pinned {pinned.get(key)!r}")
     return out
 
 
