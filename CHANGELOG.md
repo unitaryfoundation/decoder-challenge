@@ -19,6 +19,8 @@ Four ranked tasks, each in both memory bases ([#2](https://github.com/unitaryfou
 | `qldpc-memory.48-4-7` | 0.0035 | 1,070 | 9,000 s |
 | `surface-memory.49-1-7` | 0.002 | 9,400 | 9,000 s |
 
+Each circuit and model is linted under settings chosen for its track ([#116](https://github.com/unitaryfoundation/decoder-challenge/pull/116)). That changed the lint record in `suite/tasks/MANIFEST.json`, so results from before and after it name different manifest hashes. No circuit or model changed.
+
 ### Judging
 
 - A significant record needs a relative reduction in logical failure rate of at least 5%, besides passing the tests in RULES.md. The 5% bar is provisional.

@@ -7,7 +7,9 @@ Run by suite.yml on its weekly schedule, after the suite has been rebuilt from
 the pinned qLDPC Code Challenge commit. It lists:
 
 - every field of the built manifest that differs from suite/tasks/MANIFEST.json,
-  or a build that failed or left no manifest to compare;
+  or a build that failed or left no manifest to compare (each task's
+  emlint_provisional is compared only when both manifests name the same emlint
+  version, as in suite/build.py);
 - every vendored schema whose SHA-256 differs from schemas/PINS.json, every
   pinned schema that is missing, and every schema without a pin.
 
@@ -38,6 +40,7 @@ def suite_drift(built, pinned):
     for key in sorted((set(built) | set(pinned)) - {"tasks"}):
         if built.get(key) != pinned.get(key):
             out.append(f"- `{key}`: built `{_short(built.get(key))}`, pinned `{_short(pinned.get(key))}`")
+    skip = {"emlint_provisional"} if built.get("emlint") != pinned.get("emlint") else set()
     bt, pt = built.get("tasks") or {}, pinned.get("tasks") or {}
     if not isinstance(pt, dict) or not all(isinstance(v, dict) for v in pt.values()):
         raise ValueError("`tasks` in suite/tasks/MANIFEST.json is not an object of objects")
@@ -53,7 +56,7 @@ def suite_drift(built, pinned):
         if not isinstance(bt[tid], dict):
             out.append(f"- `{tid}`: built `{_short(bt[tid])}` is not a JSON object")
             continue
-        for k in sorted(set(bt[tid]) | set(pt[tid])):
+        for k in sorted((set(bt[tid]) | set(pt[tid])) - skip):
             if bt[tid].get(k) != pt[tid].get(k):
                 out.append(f"- `{tid}` `{k}`: built `{_short(bt[tid].get(k))}`, "
                            f"pinned `{_short(pt[tid].get(k))}`")
