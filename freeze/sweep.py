@@ -55,10 +55,13 @@ one CPU. Each variant on each task gets one verdict:
 
 A variant with no timing receipt gets its statistical verdict followed by
 "(untimed)". At the screen, "clears" and "can't tell" go on to the confirm
-stage, timed or not. At the confirm stage a variant is pinned ("pin") when a
-timing receipt puts it within the cap and the interval's lower end is above
-5% ("pin if timed" when only the timing is missing), and its held-out count
-is the one published.
+stage, timed or not. The confirm stage judges a variant as an entry would be
+judged against the reigning record (RULES.md, "Significant records"), so a
+method that could take a record is a baseline first. The first half of the
+planned held-out chunks of each basis stands for seed A and the second half for
+seed B (see record_rule). A variant that meets the three conditions is pinned
+("pin") when a timing receipt puts it within the cap ("pin if timed" when only
+the timing is missing), and its held-out count is the one published.
 A variant run on fewer chunks than planned (a lost job) is reported on the
 chunks it has, with the missing ones listed; one with none is reported as "no
 results". At the confirm stage a variant with missing chunks is "incomplete",
@@ -76,6 +79,7 @@ import numbers
 import os
 import pathlib
 import statistics
+import sys
 import time
 
 import numpy as np
@@ -83,7 +87,12 @@ import stim
 
 import common
 
+sys.path.insert(0, str(common.ROOT / "evaluator"))
+import stats  # noqa: E402
+
 BAR = 0.05
+ALPHA_A = 0.01 / 4  # one claimed task in the Holm family of 4 (RULES.md, "Significant records")
+ALPHA_B = 0.05
 CAP_MULTIPLIER = 10
 TUNE_RATIO_LIMIT = 8  # in-process screening only, with margin; the container timing decides the cap
 REFERENCE = "bplsd"  # serial BP+LSD-0, the cap's reference, in baselines/baselines.py
@@ -394,6 +403,16 @@ def time_ratios(timing):
     return {t: {n: statistics.median(v) for n, v in d.items()} for t, d in ratios.items()}
 
 
+def record_rule(a, b):
+    """The three conditions of a significant record (RULES.md), on two disjoint sets of held-out shots.
+    `a` and `b` are paired_reduction results: `a` stands for seed A and `b` for seed B."""
+    p_a, p_b = (stats.mcnemar_one_sided(x["wins"], x["losses"]) for x in (a, b))
+    pooled = stats.relative_reduction(a["failures"] + b["failures"], a["baseline_failures"] + b["baseline_failures"])
+    met = (p_a <= ALPHA_A and p_b <= ALPHA_B and a["reduction"] is not None and a["reduction"] >= BAR
+           and pooled is not None and pooled >= BAR)
+    return {"seed_a": {**a, "p": p_a}, "seed_b": {**b, "p": p_b}, "reduction_pooled": pooled, "met": bool(met)}
+
+
 def verdict(r, ratio, stage, complete=True):
     """One word for a variant on a task (see the module docstring). The statistics and the cap are
     judged apart: an untimed variant gets its statistical verdict with "(untimed)" after it, and can
@@ -404,8 +423,8 @@ def verdict(r, ratio, stage, complete=True):
     if r["reduction"] is None:
         word = "can't tell"
     elif stage == "confirm":
-        word = "not confirmed" if lo <= BAR else "incomplete" if not complete else "pin" if ratio is not None \
-            else "pin if timed"
+        word = "not confirmed" if not r["record_rule"]["met"] else "incomplete" if not complete \
+            else "pin" if ratio is not None else "pin if timed"
     elif hi < BAR:
         word = "ruled out"
     else:
@@ -477,6 +496,11 @@ def cmd_derive(args):
                                    for t in tids for c in got[t]])
             base = np.concatenate([base_mask(best, t, [c["chunk"] for c in got[t]]) for t in tids if got[t]])
             r = paired_reduction(fail, base)
+            if args.stage == "confirm":
+                first = np.concatenate([np.full(c["shots"], c["chunk"] in plan[:len(plan) // 2])
+                                        for t in tids for c in got[t]])
+                r["record_rule"] = record_rule(paired_reduction(fail[first], base[first]),
+                                               paired_reduction(fail[~first], base[~first]))
             ratio = ratios.get(task, {}).get(v)
             r.update(shots=int(len(fail)), time_ratio=ratio, within_cap=None if ratio is None else ratio <= CAP_MULTIPLIER,
                      verdict=verdict(r, ratio, args.stage, complete=not any(missing.values())), missing_chunks={t: ids for t, ids in missing.items() if ids})
@@ -497,7 +521,8 @@ def cmd_derive(args):
                              f"| {'-' if ratio is None else f'{ratio:.2f}×'} | over cap | - |")
         summary["tasks"][task] = entry
     lines += ["", "Verdicts: *ruled out*, the interval's upper end is below 5%; *clears*, the point estimate is 5% or "
-              "more; *can't tell*, neither; *pin*, at the confirm stage the lower end is above 5%; *over cap*, the time "
+              "more; *can't tell*, neither; *pin*, at the confirm stage it meets the three conditions of a "
+              "significant record; *over cap*, the time "
               "ratio is above 10; *(untimed)*, no timing receipt yet, so the cap is unchecked. The intervals are "
               "approximate (freeze/sweep.py). "
               "PanDEMonium's ensembles use its own per-case settings; on these models an ensemble can be worse than "
