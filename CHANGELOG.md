@@ -23,6 +23,7 @@ Each circuit and model is linted under settings chosen for its track ([#116](htt
 
 ### Judging
 
+- A claimed task is decoded as 16 independent shards, each with its own seed and time cap, and tested once on the pooled counts. A task is never scored without all its shards. An unclaimed task gets one shard, and a baseline gets 16 on every task ([#125](https://github.com/unitaryfoundation/decoder-challenge/issues/125)).
 - A significant record needs a relative reduction in logical failure rate of at least 5%, besides passing the tests in RULES.md. The 5% bar is provisional.
 - Each author has three attempts per task and task version, shared by both training regimes ([#30](https://github.com/unitaryfoundation/decoder-challenge/pull/30)). Draft attempts do not count once the suite is frozen.
 - The time cap is ten times serial BP+LSD-0, measured in the same job on the same CPU ([#35](https://github.com/unitaryfoundation/decoder-challenge/pull/35)), from at least 300 shots per basis ([#54](https://github.com/unitaryfoundation/decoder-challenge/pull/54)).

@@ -705,6 +705,7 @@ def targets_data():
     rows = []
     for name, entry in board["tasks"].items():
         shots, cap = site_data.task_budget(board, name)
+        shards = board["suite"].get("shards", 1)
         base = site_data.draft_baseline(board, name)
         leaders = {}
         for regime in site_data.REGIMES:
@@ -717,7 +718,7 @@ def targets_data():
                     lfr, source = res["claimant"]["pooled"]["lfr"], f"board/results/{lead['id']}.json"
                 elif initial and base:
                     lfr, source = base[1], "freeze/main_run.json"  # the freeze run's draft figure
-            failures = 2 * shots * lfr if shots and lfr else None
+            failures = 2 * shots * shards * lfr if shots and lfr else None  # a claim pools every shard
             leaders[regime] = {
                 "id": (lead or {}).get("id"), "name": site_data.leader_name(lead), "initial": initial,
                 "lfr": lfr, "lfr_source": source, "expected_failures": round(failures, 1) if failures else None,
@@ -725,7 +726,7 @@ def targets_data():
                         for r in DISCORDANCE},
             }
         rows.append({"task": name, "track": entry["track"], "code": entry["code"], "p": entry["p"],
-                     "role": entry["role"], "shots_per_basis": shots, "cap_seconds": cap, "leaders": leaders})
+                     "role": entry["role"], "shots_per_basis": shots, "shards": shards, "cap_seconds": cap, "leaders": leaders})
     return {"status": board["status"], "main_run": (board.get("main_run") or {}).get("run"), "tasks": rows}
 
 
@@ -735,7 +736,7 @@ def cmd_targets(args, out):
             f"reduction that is a significant record with {POWER:.0%} probability at this budget; '-' where "
             "no reduction up to r, the most that can occur, gets there)")
     for t in data["tasks"]:
-        out.say(f"{t['task']}  ({t['role']}, p={t['p']}, {t['shots_per_basis']} shots/basis, "
+        out.say(f"{t['task']}  ({t['role']}, p={t['p']}, {t['shards']} shards of {t['shots_per_basis']} shots/basis, "
                 f"draft cap {t['cap_seconds']:,} s)")
         for regime, lead in t["leaders"].items():
             lfr = "-" if lead["lfr"] is None else f"{lead['lfr']:.4f}"

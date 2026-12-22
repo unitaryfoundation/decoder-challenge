@@ -18,7 +18,8 @@ run-name: official ${{ inputs.submission_id }}
 #              rerun input is set), fix the claim, check the attempt cap, and hold a claiming run while a
 #              results pull request is open
 #   checks     the validity checks that need no fresh shots
-#   stage-a    one task per fresh runner: fresh seeds, the claimant under that runner's calibrated cap
+#   stage-a    one task and shard per fresh runner: a claimed task is split into suite.json's shards,
+#              at most 40 jobs at once, and the shards are pooled before the test. Fresh seeds, the claimant under that runner's calibrated cap
 #   leader-a   the reigning record on the same shots, in its own job under its own runner's cap, so no
 #              job holds two decoders near the cap (a hosted job lasts at most 6 hours)
 #   rerun-a    a DNF claimant, or the DNF reigning record of a claimed task, once more on the same
@@ -232,6 +233,7 @@ jobs:
         env:
           JOB: ${{ github.job }}
           TASK: ${{ matrix.task }}
+          SHARD: ${{ matrix.shard }}
           ROLE: ${{ matrix.role }}
           SID: ${{ inputs.submission_id }}
         run: |
@@ -241,6 +243,8 @@ jobs:
           tracks=$(python -c "import json,sys; print(' '.join(json.load(open(sys.argv[1]))['tracks']))" "$plan")
           sub="candidate/submissions/$SID"
           mkdir -p out
+          # The result directory of this task's shard at a stage, as evaluator/shards.py names it.
+          unit() { if [ "$SHARD" = 0 ]; then echo "$TASK.$1"; else printf '%s.%s.s%02d' "$TASK" "$1" "$SHARD"; fi; }
           case "$JOB" in
             checks)
               # checks.json is written for every decoder failure, so a missing file is an evaluator or
@@ -251,11 +255,11 @@ jobs:
             stage-a|stage-b)
               stage=${JOB#stage-}; stage=$(echo "$stage" | tr a-z A-Z)
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
-                --regime "$reg" --task "$TASK" --stage "$stage" --claimant-only --out out ;;
+                --regime "$reg" --task "$TASK" --stage "$stage" --shard "$SHARD" --claimant-only --out out ;;
             leader-a|leader-b)
               stage=${JOB#leader-}; stage=$(echo "$stage" | tr a-z A-Z)
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
-                --regime "$reg" --task "$TASK" --stage "$stage" --inputs-from "results/$TASK.$stage" \
+                --regime "$reg" --task "$TASK" --stage "$stage" --shard "$SHARD" --inputs-from "results/$(unit "$stage")" \
                 --leader-only --out out ;;
             rerun-a|rerun-b)
               # official.py dnf names the decode that was DNF: the claimant, or the reigning record.
@@ -266,16 +270,16 @@ jobs:
                 *) echo "unknown rerun role: $ROLE"; exit 1 ;;
               esac
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
-                --regime "$reg" --task "$TASK" --stage "$stage" --inputs-from "results/$TASK.$stage" \
+                --regime "$reg" --task "$TASK" --stage "$stage" --shard "$SHARD" --inputs-from "results/$(unit "$stage")" \
                 "$mode" --out out ;;
             is-a|is-b)
               stage=${JOB#is-}; stage=$(echo "$stage" | tr a-z A-Z)
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
-                --regime "$reg" --task "$TASK" --stage "$stage" --inputs-from "results/$TASK.$stage" \
+                --regime "$reg" --task "$TASK" --stage "$stage" --shard "$SHARD" --inputs-from "results/$(unit "$stage")" \
                 --leader-is-only --out out ;;
             decide-a)
               python evaluator/evaluate.py adjudicate --claim "$plan" --results results --stage A --out out
-              python -c "import json; t=json.load(open('out/stage-a.json'))['seed_b_tasks']; print('matrix=' + json.dumps({'include': [{'task': x} for x in t]}))" >> "$GITHUB_OUTPUT"
+              echo "matrix=$(python evaluator/official.py stage-b --plan "$plan" --stage-a out/stage-a.json)" >> "$GITHUB_OUTPUT"
               python evaluator/official.py dnf --results results --stage A > /dev/null ;;
             final)
               python evaluator/evaluate.py adjudicate --claim "$plan" --results results --stage final \
@@ -296,6 +300,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 40
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps: *evaluator
 
@@ -305,6 +310,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 40
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps: *evaluator
 
@@ -341,6 +347,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 40
       matrix: ${{ fromJSON(needs.dnf-a.outputs.matrix) }}
     steps: *evaluator
 
@@ -378,6 +385,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 40
       matrix: ${{ fromJSON(needs.plan-is-a.outputs.matrix) }}
     steps: *evaluator
 
@@ -405,6 +413,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 40
       matrix: ${{ fromJSON(needs.decide-a.outputs.matrix) }}
     steps: *evaluator
 
@@ -415,6 +424,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 40
       matrix: ${{ fromJSON(needs.decide-a.outputs.matrix) }}
     steps: *evaluator
 
@@ -451,6 +461,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 40
       matrix: ${{ fromJSON(needs.dnf-b.outputs.matrix) }}
     steps: *evaluator
 
@@ -488,6 +499,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 40
       matrix: ${{ fromJSON(needs.plan-is-b.outputs.matrix) }}
     steps: *evaluator
 

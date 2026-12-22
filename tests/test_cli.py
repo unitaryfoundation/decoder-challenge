@@ -256,7 +256,7 @@ def test_targets_reads_the_board(capsys):
             want = leaders.get(f"{t['task']}|{regime}") or leaders[f"{t['task']}|initial"]
             assert lead["id"] == want["id"]
             assert 0 < lead["lfr"] < 1 and lead["lfr_source"]
-            assert lead["expected_failures"] == pytest.approx(2 * t["shots_per_basis"] * lead["lfr"], abs=0.1)
+            assert lead["expected_failures"] == pytest.approx(2 * t["shots_per_basis"] * t["shards"] * lead["lfr"], abs=0.1)
             assert set(lead["mde"]) == {"r=0.3", "r=1"}
             m03, m1 = lead["mde"]["r=0.3"], lead["mde"]["r=1"]
             assert m03 is None or m1 is None or m03 < m1

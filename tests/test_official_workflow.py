@@ -67,7 +67,7 @@ def test_no_job_holds_two_decoders_near_the_cap():
     # The claimant's job runs it alone; the reigning record decodes the same shots in leader-a/leader-b.
     assert "--claimant-only --out out ;;" in WF.split("stage-a|stage-b)")[1].split(";;")[0] + ";;"
     leader = WF.split("leader-a|leader-b)")[1].split(";;")[0]
-    assert "--leader-only" in leader and '--inputs-from "results/$TASK.$stage"' in leader
+    assert "--leader-only" in leader and '--inputs-from "results/$(unit "$stage")"' in leader
     assert "needs.leader-a.result != 'failure'" in job("decide-a")
     assert "needs.leader-b.result != 'failure'" in job("final")
     assert "stage-a" in job("leader-a") and "stage-b" in job("leader-b")
@@ -471,7 +471,7 @@ def test_the_dnf_step_lists_a_leader_dnf_for_its_rerun(tmp_path):
     script = run_block(WF.split("\n  dnf-a:\n", 1)[1], "- id: m")
     subprocess.run(["bash", "-e", "-c", script], env=dict(os.environ, GITHUB_OUTPUT=str(out)), cwd=tmp_path, check=True)
     matrix = json.loads(out.read_text().split("matrix=", 1)[1])
-    assert matrix == {"include": [{"task": "qldpc-memory.72-12-6", "role": "leader"}]}
+    assert matrix == {"include": [{"task": "qldpc-memory.72-12-6", "shard": 0, "role": "leader"}]}
 
 
 @pytest.mark.parametrize("role, mode", [("claimant", "--claimant-only"), ("leader", "--leader-rerun"), ("", None)])
@@ -593,3 +593,14 @@ def test_publish_checks_that_every_job_used_the_recorded_commit():
     publish = job("publish")
     assert "MAIN_SHA: ${{ needs.prepare.outputs.main_sha }}" in publish
     assert re.search(r'official\.py archive --results results .*--commit "\$MAIN_SHA"', publish)
+
+
+@pytest.mark.parametrize("shard, unit", [("0", "T.A"), ("3", "T.A.s03"), ("15", "T.A.s15")])
+def test_the_workflow_names_a_shards_results_as_the_evaluator_does(shard, unit):
+    sys.path.insert(0, str(ROOT / "evaluator"))
+    from shards import unit_name
+
+    line = next(l.strip() for l in WF.splitlines() if l.strip().startswith("unit() {"))
+    p = subprocess.run(["bash", "-e", "-c", f'{line}\nunit A'], env=dict(os.environ, TASK="T", SHARD=shard),
+                       capture_output=True, text=True, check=True)
+    assert p.stdout.strip() == unit == unit_name("T", "A", int(shard))

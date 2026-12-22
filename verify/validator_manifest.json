@@ -2,7 +2,7 @@
   "_comment": "Pinned SHA-256 of every trusted file: the evaluator, the runner, the worker image, the hostile suite, the repository checks, the workflows, the suite pins and build requirements, the test requirements, the freeze tooling, the baselines, the board, the main freeze run's figures, the site build and refs.bib. CI (check_validator_integrity.py) fails if any of these files drifts from this pin. Re-pin deliberately with `python verify/check_validator_integrity.py --update`; the maintainer who merges reads the manifest diff.",
   "files": {
     ".github/CODEOWNERS": "b151c30dcfafe3f5b46f5c68e5c592c2f69b66b14e0c99c7c2fb4637a90e43bc",
-    "suite/suite.json": "149bc43b82aeec6bd526a1e964028183054d4eaa5d14d21cbfd0d7665d82fe08",
+    "suite/suite.json": "c8d30083a7b852b4373fab5b8e3df2ba9a3a997154520a6639b5db3d65808092",
     "suite/tasks/MANIFEST.json": "ec09cc1bfdb80a86dc0a9b6ae4a1c80ec4669ec8a3383a6d354893c6877238b2",
     "suite/build.py": "c6557091921c2c17482989f9c2e6210d69b1c9ce2d9ccb6f2293c3946e75d36b",
     "suite/requirements-build.in": "ff76289ede3bc402f3eb74950784d94a92cf204425fa6c96142a5aa22d3d1cbc",
@@ -25,7 +25,7 @@
     ".github/workflows/drift.yml": "eac6e8a33f8525d12d1aa5cb9faa318191ef36b52756ef301b07250157ab614e",
     ".github/workflows/gonogo.yml": "811e7e639db76d84a5817338124f8763d75ffbb0e86368939f0a4ca6669d1c65",
     ".github/workflows/measure.yml": "f33d5a3e4c6fc152fa54d4b398a1cec1188f46b497137941c406cf749d5959c8",
-    ".github/workflows/official.yml": "59f9424899c9f45f46c792424b62b47c93936dd1092e419e864eada860faeb96",
+    ".github/workflows/official.yml": "8ffdf065a1f52bcc8e261f1318f4e5ebd505615ef197406d759eea23ffa971dd",
     ".github/workflows/pinned-image.yml": "67b4cfa4a25c1369d9826ed75ffa5ffa50dcc2b65ee997368d99a0091fee94e7",
     ".github/workflows/pr-checks.yml": "45027170cbf20d893e86f85a321cdf663e1ea77682e6bfe2da80a82c9fe3337a",
     ".github/workflows/pr-diagnosis.yml": "7ec8cb1539267bbf7c99deb6bc69734d8f5a761c7b7e2ab3e5280e149d9eb776",
@@ -56,9 +56,10 @@
     "verify/run_pr_checks.py": "b0e93be0022d8016ecc001148798df14575386422b21a1dc9a8028a29c1e3624",
     "verify/suite_drift_report.py": "9c1281b17410252f3f6ad971349b38eb2165c5d23fda4913587c07e78ce0c1f1",
     "verify/weights_format.py": "c48c7b9f7bf801a55b11f7733f76e7e7c5942f2f06150a2174eff486cec8c590",
-    "evaluator/evaluate.py": "fd3b3073008cdd289ee00683cdea3e9a1f42163836ae9b24afad4ce8234ac2f5",
-    "evaluator/official.py": "432ad204663a885b5fc97a91826706751f2c6e5f359b75fcf7d4be4d1ac0984a",
+    "evaluator/evaluate.py": "5de0f3db11732d4d03ea98386e5e16a8b295d0ec5ae40fb0be5e426b31cf71c2",
+    "evaluator/official.py": "90b5b85827ad323a8d66f23b04735681963c494086e08106932e902031f75895",
     "evaluator/rescore_board.py": "f007e90fd32bd86ddd9e9392ae2fe9a0cdf4accad6a9746ba72bf3e9390effb4",
+    "evaluator/shards.py": "07819741830b4f7ec0b56abddfd66f68006175c775fb718208df6e2f85c59a5a",
     "evaluator/stats.py": "74ce3a668c3400ff4683fd957b5471a0566fe35fd9b426206e1b50c8b95e0424",
     "runner/contract.py": "0579b5e18318076eb517b5fb31b7d630a6d866689f2df5a96e7e3ef659a1f74e",
     "runner/gonogo.py": "3fea60ce12da533bf66432c64e7c9aa82ef0cf592869220f6764afc1eed0fda0",
@@ -76,7 +77,7 @@
     "site/site_charts.py": "22ca24607b39aac55e4bea878d6f36fa4a2c31e61031252ef73615f0900bcdeb",
     "site/site_data.py": "4a811dc41cbd75fa328f77e191052d22c3a7ac69dc2c7139fbf55ca55437828d",
     "site/site_exports.py": "ba98e08d70ec68e6ae64621ecfb144b438026967d6a5b93caeddc9ed36303509",
-    "site/site_pages.py": "f03b27012d65fd4b83f43eb83d12ae71979bb0dc305d56e1cc14cefac03ddb02",
+    "site/site_pages.py": "bed230376f5e58d78579c1e6b4217ade78ce7c8e3ed8426aa5179151fa1b1566",
     "site/site_refs.py": "704750424a4602fa3873a911b70d5d1093d061cd6f39043391c8fac76146d8d2",
     "site/site_render.py": "00fa8391e132b414c8fe925ecb095c8939a993998352081d67bbe73c1f434672",
     "freeze/common.py": "d1d67749783ad40c341706c1660beda029d27955225ab4d1693aa601e08fd79f",
@@ -86,6 +87,6 @@
     "freeze/sweep.py": "dffab2acec9f462561503e3f4b54f45b2fb0ff1ec599a9071f864e7ed192bca6",
     "freeze/timing.py": "84b49c996dacaa8791e10b1a11380c1bf836596705251feef547aaf06a23ae34",
     "freeze/timing_summary.py": "513f4219105c6fecfb5d0fbef6ac8bac8af2907497a028a197570139be914ea0",
-    "cli/decoder.py": "ee66f67c807ba81ea6fb263aaf8ab0ecfcc845be0a5f75c21d0dea84dadb935b"
+    "cli/decoder.py": "17d8fd839a8ba7bbb14f9ac99c6f5dc69b7ed6e77e674a85333416e8f3fec5c1"
   }
 }

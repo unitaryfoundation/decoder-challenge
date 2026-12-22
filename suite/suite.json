@@ -52,6 +52,7 @@
   }
  },
  "max_iter": 30,
+ "shards": 16,
  "shots_per_basis": {
   "qldpc-memory.72-12-6": 530,
   "qldpc-memory.56-6-7": 670,

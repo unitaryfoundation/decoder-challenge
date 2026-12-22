@@ -259,7 +259,10 @@ def draft_figures(board, name, card=True):
             f"<a href='{REPO_ROOT}/actions/runs/{run}'>main freeze run</a>")
         rows.append(f"<dt>Best baseline</dt><dd>{esc(method)}, LFR {pct(lfr)} ({where}) {DRAFT_CHIP}</dd>")
     shots, cap = task_budget(board, name)
+    shards = board["suite"].get("shards", 1)
     rows.append(f"<dt>Shots per basis</dt><dd>{'pinned at freeze' if not shots else f'{shots:,}{chip}'}</dd>")
+    if shards > 1:
+        rows.append(f"<dt>Shards</dt><dd>{shards} of those shots on a claimed task, one otherwise</dd>")
     rows.append(f"<dt>Time cap</dt><dd>{'pinned at freeze' if not cap else f'{cap_text(cap)}{chip}'}"
                 + ("" if card else " (nominal; each official job calibrates 10&times; serial BP+LSD-0 on its own "
                    "runner)") + "</dd>")
@@ -563,7 +566,9 @@ def runner_facts(r):
     cl = r["claimant"]
     sa = r.get("stage_a") or {}
     cpu = cl.get("cpu_model") or (sa.get("environment") or {}).get("cpu_model") or "-"
-    return [f"<dt>Time cap</dt><dd>{_cap(cl, sa.get('cap_calibration'))}</dd>",
+    shards = len(sa.get("shards") or [])
+    note = f"<dt>Shards</dt><dd>{shards}, pooled; the time cap and CPU are those of the one closest to its cap</dd>"
+    return ([note] if shards else []) + [f"<dt>Time cap</dt><dd>{_cap(cl, sa.get('cap_calibration'))}</dd>",
             f"<dt>Runner CPU</dt><dd>{esc(str(cpu))}</dd>"]
 
 
