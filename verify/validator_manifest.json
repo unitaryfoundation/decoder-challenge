@@ -20,6 +20,7 @@
     ".github/ISSUE_TEMPLATE/3-proposal.yml": "e68358db439b92a3667dc2b1b0845ee09d2027d7e2b01d766069dea0f3405d2a",
     ".github/ISSUE_TEMPLATE/4-literature.yml": "0cea56ca51a7586672eb26fc9af1ef1f8ea86f15714083ce6aa02e49f4f8fe8e",
     ".github/ISSUE_TEMPLATE/config.yml": "b9b7be44290c0f6c3d88301c6e022935ff66635be24a10f0e6bed83be3125b1c",
+    ".github/dependabot.yml": "6ce0dad1ded06bbc88a4ef669ad3ebb0437b9747a167075687783d906d9d83ec",
     ".github/pull_request_template.md": "d58e55c19630d6444d02f3fe066d93d99e4e0ff4784547e5509f537dc54d4e1b",
     ".github/workflows/awaiting.yml": "7b1eb6b1cba27bd27665e0e9c3e1aeae3cb1737c7a0fd821ff15fde525dad5eb",
     ".github/workflows/drift.yml": "eac6e8a33f8525d12d1aa5cb9faa318191ef36b52756ef301b07250157ab614e",

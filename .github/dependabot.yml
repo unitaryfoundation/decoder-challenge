@@ -1,0 +1,14 @@
+# Once a month, one pull request with every update to the actions the workflows pin by commit.
+# Its checks cannot pass as opened: CONTRIBUTING.md, "Updates to the pinned actions", says how to land it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    labels:
+      - checks
+    groups:
+      actions:
+        patterns:
+          - "*"
