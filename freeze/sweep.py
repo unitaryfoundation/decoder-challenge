@@ -25,9 +25,10 @@ three stages, so that what picks a variant never also measures it:
 - confirm: the variants the screen could not rule out, and the tuned Relay-BP,
   decode held-out main-run chunks the screen never saw (``confirm.chunks``),
   against the best pinned baseline the screen chose. Only this stage decides.
-- tune: Relay-BP's grid (baselines.RELAY_GRID) decodes fresh shots of a seed
-  range of its own (common.SEED_RANGES["tune"]), with serial BP+LSD-0 as the
-  reference in every job. Each task picks the setting with the fewest failures
+- tune: Relay-BP's grid decodes fresh shots of a seed range of its own
+  (common.SEED_RANGES[tune.seed_range], "tune" by default), with serial
+  BP+LSD-0 as the reference in every job. The grid is baselines.RELAY_GRID, or
+  the settings params.json lists under tune.grid (see tune_settings). Each task picks the setting with the fewest failures
   among those no slower than TUNE_RATIO_LIMIT times the reference in this
   process, and only among settings with every planned chunk of both bases, on
   shots every group sampled alike. The pick then goes through the container
@@ -190,18 +191,56 @@ def cmd_run(args):
 
 # ---------------------------------------------------------------- tune: Relay-BP on fresh shots
 
+TUNE_KEYS = ("stop_nconv", "gamma0", "interval", "num_sets", "set_max_iter")
+
+
+def tune_name(s):
+    """relay_n<stop_nconv>_g<gamma0 x 100>_<interval>, as in baselines.RELAY_GRID, then _l<num_sets> and
+    _i<set_max_iter> where they differ from baselines.RELAY's (300 legs of 60 iterations)."""
+    import baselines as B
+    name = f"relay_n{s['stop_nconv']}_g{round(s['gamma0'] * 100):03d}_{s['interval']}"
+    if s.get("num_sets", B.RELAY["num_sets"]) != B.RELAY["num_sets"]:
+        name += f"_l{s['num_sets']}"
+    if s.get("set_max_iter", B.RELAY["set_max_iter"]) != B.RELAY["set_max_iter"]:
+        name += f"_i{s['set_max_iter']}"
+    return name
+
+
+def tune_settings():
+    """{name: Relay-BP keyword arguments} of the tuning grid. params.json tune.grid, when present, lists
+    each setting as overrides of baselines.RELAY (stop_nconv, gamma0, interval "bb" or "sf", num_sets,
+    set_max_iter) under the name tune_name gives it, so a name always says what it runs; otherwise the
+    grid is baselines.RELAY_GRID, whose settings are also attributes of baselines."""
+    import baselines as B
+    grid = PARAMS["tune"].get("grid")
+    if grid is None:
+        return dict(B.RELAY_GRID)
+    out = {}
+    for name, s in grid.items():
+        if set(s) - set(TUNE_KEYS) or not {"stop_nconv", "gamma0", "interval"} <= set(s):
+            raise SystemExit(f"tune.grid {name}: give stop_nconv, gamma0 and interval, and only {TUNE_KEYS}")
+        if tune_name(s) != name:
+            raise SystemExit(f"tune.grid {name}: these settings are named {tune_name(s)}")
+        kw = {k: v for k, v in s.items() if k != "interval"}
+        out[name] = dict(B.RELAY, **kw, gamma_dist_interval=B.RELAY_INTERVALS[s["interval"]])
+    return out
+
+
+def tune_decoder(name):
+    import baselines as B
+    return B.bplsd if name == REFERENCE else B.relay(**tune_settings()[name])
+
 
 def _tune_one(job):
     """One grid setting (or the reference) on one chunk of the tune seed range; the chunk is sampled
     from its own seed, so every setting of every job decodes the same shots."""
     tid, idx, shots, name, group, outdir = job
-    import baselines as B
     circuit = stim.Circuit.from_file(str(common.TASKS / f"{tid}.stim"))
     dem = stim.DetectorErrorModel.from_file(str(common.TASKS / f"{tid}.dem"))
-    seed = common.seed_for("tune", tid, idx)
+    seed = common.seed_for(PARAMS["tune"].get("seed_range", "tune"), tid, idx)
     dets, obs = circuit.compile_detector_sampler(seed=seed).sample(shots, separate_observables=True, bit_packed=True)
     t0 = time.perf_counter()
-    pred = getattr(B, name).compile_decoder_for_dem(dem=dem).decode_shots_bit_packed(
+    pred = tune_decoder(name).compile_decoder_for_dem(dem=dem).decode_shots_bit_packed(
         bit_packed_detection_event_data=dets)
     seconds = time.perf_counter() - t0
     fail = np.any(pred != obs, axis=1)
@@ -216,12 +255,12 @@ def _tune_one(job):
 
 
 def cmd_tune(args):
-    import baselines as B
     t = next(t for t in common.task_pair(args.task) if t["basis"] == args.basis.upper())
     group = [n for n in args.names.split(",") if n]
-    unknown = [n for n in group if n not in B.RELAY_GRID]
+    settings = tune_settings()
+    unknown = [n for n in group if n not in settings]
     if unknown:
-        raise SystemExit(f"not in baselines.RELAY_GRID: {unknown}")
+        raise SystemExit(f"not in the tuning grid: {unknown}")
     # The reference decodes in every job, so each setting's time ratio comes from the CPU it ran on.
     names = [REFERENCE] + group
     start, count = (int(x) for x in args.chunks.split(":"))
@@ -233,7 +272,9 @@ def cmd_tune(args):
         c = chunks.setdefault(idx, {"chunk": idx, "seed": seed, "shots": shots, "dets_sha256": dets_sha, "decoders": {}})
         c["decoders"][name] = d
     rec = {"phase": "tune", "task": args.task, "task_id": t["id"], "basis": t["basis"], "group": args.group,
-           "environment": common.environment(), "chunks": [chunks[i] for i in sorted(chunks)]}
+           "seed_range": PARAMS["tune"].get("seed_range", "tune"),
+           "settings": {n: settings[n] for n in group}, "environment": common.environment(),
+           "chunks": [chunks[i] for i in sorted(chunks)]}
     out = pathlib.Path(args.out) / "shards"
     out.mkdir(parents=True, exist_ok=True)
     name = f"tune-{t['id']}-{args.group}-c{start:05d}-{start + count - 1:05d}.json"
@@ -431,11 +472,13 @@ def derive_tune(args):
     """Per task: each grid setting's pooled failures and in-process time ratio, and the pick.
 
     Only settings with every planned chunk of both bases can be picked, all on the same shots: a chunk
-    whose groups sampled different detection events (jobs on different CPUs) is left out for every
-    setting and listed. Missing settings and chunks are reported, never silently pooled."""
-    import baselines as B
+    whose groups sampled different detection events (jobs on different CPUs), or that no job ran (a lost
+    job when the grid is one group), is left out for every setting and listed. Missing settings and
+    chunks are reported, never silently pooled."""
     p = PARAMS["tune"]
-    summary = {"label": "draft", "stage": "tune", "ratio_limit": TUNE_RATIO_LIMIT, "tasks": {}}
+    grid = tune_settings()
+    summary = {"label": "draft", "stage": "tune", "ratio_limit": TUNE_RATIO_LIMIT,
+               "seed_range": p.get("seed_range", "tune"), "tasks": {}}
     lines = ["## Relay-BP tuning (draft, fresh shots of the tune seed range)", "",
              "| Task | Pick | Failures | Reference failures | Ratio (in process) | Complete settings | Left out |",
              "| --- | --- | ---: | ---: | ---: | ---: | --- |"]
@@ -446,7 +489,7 @@ def derive_tune(args):
     for task in sorted(p["chunks"]):
         tids = [t["id"] for t in common.task_pair(task)]
         planned = {(t, i) for t in tids for i in range(p["chunks"][task])}
-        settings = sorted(n for n in B.RELAY_GRID if any(n.startswith(x) for x in p["groups"].values()))
+        settings = sorted(n for n in grid if any(n.startswith(x) for x in p["groups"].values()))
         got, ref, dets = {}, {}, {}  # setting -> {(tid, chunk): receipt}; the reference; dets SHA-256 per group
         for r in by_task.get(task, []):
             for c in r["chunks"]:
@@ -460,7 +503,8 @@ def derive_tune(args):
                     if name != REFERENCE:
                         got.setdefault(name, {})[key] = dict(d, ratio=d["seconds"] / ref_s)
         mixed = sorted(k for k, g in dets.items() if len(set(g.values())) > 1)
-        usable = planned - set(mixed)
+        not_run = sorted(planned - set(dets))
+        usable = planned - set(mixed) - set(not_run)
         complete = [n for n in settings if usable <= set(got.get(n, {}))]
         fails = {n: sum(got[n][k]["failures"] for k in usable) for n in complete}
         ratio = {n: statistics.median(got[n][k]["ratio"] for k in usable) for n in complete} if usable else {}
@@ -471,9 +515,11 @@ def derive_tune(args):
             "shots": sum(c for t, i in usable for c in [chunk_shots(by_task.get(task, []), t, i)]),
             "pick": pick, "failures": {REFERENCE: sum(ref.get(k, 0) for k in usable), **fails},
             "ratio_in_process": ratio, "incomplete_settings": missing,
-            "chunks_with_different_shots_across_groups": [f"{t}:{i}" for t, i in mixed]}
+            "chunks_with_different_shots_across_groups": [f"{t}:{i}" for t, i in mixed],
+            "chunks_not_run": [f"{t}:{i}" for t, i in not_run]}
         left = ([f"{len(missing)} incomplete setting(s)"] if missing else []) + \
-               ([f"{len(mixed)} chunk(s) sampled differently across groups"] if mixed else [])
+               ([f"{len(mixed)} chunk(s) sampled differently across groups"] if mixed else []) + \
+               ([f"{len(not_run)} chunk(s) no job ran"] if not_run else [])
         lines.append(f"| {task} | {pick or '-'} | {f'{fails[pick]:,}' if pick else '-'} "
                      f"| {summary['tasks'][task]['failures'][REFERENCE]:,} "
                      f"| {f'{ratio[pick]:.2f}×' if pick else '-'} | {len(complete)} of {len(settings)} "
@@ -512,7 +558,7 @@ def main(argv=None):
     p.add_argument("--task", required=True)
     p.add_argument("--basis", required=True, choices=["X", "Z", "x", "z"])
     p.add_argument("--chunks", required=True, help="START:COUNT of the tune seed range's chunk indices")
-    p.add_argument("--names", required=True, help="comma-separated settings of baselines.RELAY_GRID")
+    p.add_argument("--names", required=True, help="comma-separated settings of the tuning grid (tune_settings)")
     p.add_argument("--group", default="all", help="a label for this subset of the grid")
     p.add_argument("--chunk", type=int, default=500, help="shots per chunk")
     p.add_argument("--out", required=True)

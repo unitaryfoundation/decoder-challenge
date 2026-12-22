@@ -24,7 +24,9 @@ TASKS = ROOT / "suite" / "tasks"
 sys.path.insert(0, str(ROOT / "baselines"))
 sys.path.insert(0, str(ROOT / "suite"))
 
-SEED_RANGES = {"timing": 8_100_000_000, "pilot": 7_100_000_000, "main": 7_200_000_000, "tune": 7_300_000_000}
+# "tune2" is the extended Relay-BP tuning (measure/tune-2): fresh shots, apart from tune-1's "tune" range.
+SEED_RANGES = {"timing": 8_100_000_000, "pilot": 7_100_000_000, "main": 7_200_000_000, "tune": 7_300_000_000,
+               "tune2": 7_400_000_000}
 PACKAGES = ("stim", "sinter", "ldpc", "pymatching", "beliefmatching", "numpy", "scipy", "relay-bp")
 
 
