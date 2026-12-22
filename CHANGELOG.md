@@ -1,0 +1,44 @@
+# Changelog
+
+One section per suite version, newest first. It lists what changes how a result is judged: tasks, budgets and caps, the significance rules, the pinned baselines, and the evaluator. Changes to the board's pages, the contributor tooling and the repository's own checks are left out.
+
+A frozen version is tagged `v<version>` on the commit that froze it, and its release notes are its section here. The `official/<id>/<run>` tags are something else: each holds the archived arrays of one official run.
+
+## 0.1.0-draft
+
+Not frozen, and not tagged. Every value here can still change, and every result under it is labelled draft. [RULES.md](RULES.md) is binding where this file differs.
+
+### Tasks
+
+Four ranked tasks, each in both memory bases ([#2](https://github.com/unitaryfoundation/decoder-challenge/pull/2)). Budgets are provisional ([#30](https://github.com/unitaryfoundation/decoder-challenge/pull/30)).
+
+| Task | Physical error rate | Shots per basis | Nominal time cap |
+| --- | ---: | ---: | ---: |
+| `qldpc-memory.72-12-6` | 0.004 | 530 | 9,000 s |
+| `qldpc-memory.56-6-7` | 0.004 | 670 | 9,000 s |
+| `qldpc-memory.48-4-7` | 0.0035 | 1,070 | 9,000 s |
+| `surface-memory.49-1-7` | 0.002 | 9,400 | 9,000 s |
+
+Each circuit and model is linted under settings chosen for its track ([#116](https://github.com/unitaryfoundation/decoder-challenge/pull/116)). That changed the lint record in `suite/tasks/MANIFEST.json`, so results from before and after it name different manifest hashes. No circuit or model changed.
+
+### Judging
+
+- A significant record needs a relative reduction in logical failure rate of at least 5%, besides passing the tests in RULES.md. The 5% bar is provisional.
+- Each author has three attempts per task and task version, shared by both training regimes ([#30](https://github.com/unitaryfoundation/decoder-challenge/pull/30)). Draft attempts do not count once the suite is frozen.
+- The time cap is ten times serial BP+LSD-0, measured in the same job on the same CPU ([#35](https://github.com/unitaryfoundation/decoder-challenge/pull/35)), from at least 300 shots per basis ([#54](https://github.com/unitaryfoundation/decoder-challenge/pull/54)).
+- Only a valid entry can set a record, and only on the tasks it claims ([#28](https://github.com/unitaryfoundation/decoder-challenge/pull/28)). A general record also replaces the `instance_specific` leader it beats ([#10](https://github.com/unitaryfoundation/decoder-challenge/pull/10)).
+- A reigning record that does not finish is rerun once. If it still does not finish, the claim gets a fresh pair of seeds under the same attempt ([#74](https://github.com/unitaryfoundation/decoder-challenge/pull/74)).
+- A decoder already entered for the same task is refused ([#87](https://github.com/unitaryfoundation/decoder-challenge/pull/87)).
+- At the freeze, every merged draft entry is rerun on the frozen values, at no cost to its authors' attempts ([#109](https://github.com/unitaryfoundation/decoder-challenge/pull/109)).
+
+### Baselines
+
+- Pinned: serial BP+LSD-0 and serial BP+OSD-0 on every task, and PyMatching and BeliefMatching on the surface task. BP+LSD-0 and BP+OSD-0 run 30 iterations, and BeliefMatching's BP runs 20.
+- The qLDPC records started at BP+LSD-0 and moved to BP+OSD-0, the best baseline of the main freeze run ([#53](https://github.com/unitaryfoundation/decoder-challenge/pull/53)).
+- Relay-BP and a PanDEMonium port can run in the worker image ([#37](https://github.com/unitaryfoundation/decoder-challenge/pull/37)) but are not pinned. Draft measurements put Relay-BP well ahead of the pinned qLDPC baselines, so expect those to change at the freeze ([#21](https://github.com/unitaryfoundation/decoder-challenge/issues/21)).
+
+### Running a decoder
+
+- Weights may be `.npz` or `.safetensors`, and their structure is checked ([#32](https://github.com/unitaryfoundation/decoder-challenge/pull/32)).
+- Every official run archives its arrays in a release, and a result can be recomputed from them ([#34](https://github.com/unitaryfoundation/decoder-challenge/pull/34)).
+- A decoder's output must be regular files ([#72](https://github.com/unitaryfoundation/decoder-challenge/pull/72)) within fixed limits on size and number ([#88](https://github.com/unitaryfoundation/decoder-challenge/pull/88)). An output that cannot be copied out in full is refused ([#97](https://github.com/unitaryfoundation/decoder-challenge/pull/97)).

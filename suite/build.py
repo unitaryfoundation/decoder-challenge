@@ -11,14 +11,18 @@ suite/tasks/. The model is written by dem_text, not stim, so its text and
 hash are the same on every platform. Surface-memory models have their errors decomposed into edges
 so matching decoders can read them; qLDPC models are not decomposed. Every
 built circuit, and the model written next to it, must pass emlint with no
-errors or warnings. emlint's full JSON reports go next to them as
-<task>.circuit.emlint.json and <task>.dem.emlint.json.
+errors or warnings, under its track's settings in LINT. emlint's full JSON
+reports go next to them, two for each file: <task>.<layer>.emlint.json for the
+profile's checks and <task>.<layer>-extra.emlint.json for the extra ones, where
+<layer> is circuit or dem.
 
 Only MANIFEST.json is committed. It pins the SHA-256 of every upstream file,
-built circuit and model, the emlint version, and each emlint check's outcome
-per task. Without --update, any difference from it is an error, so the
-official evaluator and the drift check rebuild the same bytes and the same
-lint verdicts.
+built circuit and model, the emlint version, and each task's emlint settings
+and check outcomes. Without --update, any difference from it is an error, so
+the official evaluator and the drift check rebuild the same bytes and the same
+lint verdicts. emlint does not promise its circuit checks (the CIRC* rules)
+stable between releases, so their outcomes are recorded apart, under
+emlint_provisional, and compared only when the emlint version is the pinned one.
 """
 
 import argparse
@@ -37,6 +41,18 @@ NOISE = {"X_ERROR", "Z_ERROR", "DEPOLARIZE1", "DEPOLARIZE2"}
 MEASURES = {"M", "MX", "MY", "MR", "MRX", "MRY", "MPP"}
 
 
+# How emlint is run on each track. A profile also leaves out some of emlint's default checks, so
+# extra_checks names the ones to run beside it. One default check is left out on both tracks:
+# mechanism_time_span needs detector coordinates, which these circuits do not carry.
+LINT = {
+    # No profile is made for hypergraph decoders. strict-dem is the one that asks nothing of them:
+    # graphlike warns on every mechanism with more than two detectors, which these models have by design.
+    "qldpc-memory": {"profile": "strict-dem", "extra_checks": ["observable_independence", "detector_redundancy"]},
+    # graphlike adds mechanism_arity: at most two detectors per component, which matching decoders need.
+    "surface-memory": {"profile": "graphlike", "extra_checks": ["null_mechanism"]},
+}
+
+
 def rescale(circuit, p):
     """The board's recipe uses one rate for every channel, so rescaling is a
     substitution. Anything else that carries a probability is refused."""
@@ -52,6 +68,11 @@ def rescale(circuit, p):
         else:
             out.append(inst)
     return out
+
+
+def decomposed(task):
+    """Whether the task's model has its errors decomposed into edges, for matching decoders."""
+    return task["track"] == "surface-memory"
 
 
 DIGITS = 12  # significant digits kept in each mechanism's probability
@@ -105,26 +126,79 @@ def _outcome(result):
     return "pass" if result["passed"] else f"fail ({result['severity']})"
 
 
-def lint(path, layer):
+def lint_settings(task):
+    """The emlint settings of a task, as MANIFEST.json records them.
+
+    The two counts come from the code's [[n,k,d]], never from the built
+    circuit, so emlint checks the circuit against them. expected_observables
+    is a minimum: emlint refuses fewer, not more. expected_redundancy
+    is how many detectors are combinations of the others: the redundant
+    checks of the memory basis, (checks) - (n - k)/2. A two-block code (every
+    qldpc-memory code) has n/2 checks per basis, so k/2 of them; the rotated
+    surface code has none. A qLDPC code of another family needs its own count.
+    """
+    _, k, _ = (int(x) for x in task["code"].split("-"))
+    if task["track"] == "qldpc-memory" and k % 2:
+        raise SystemExit(f"{task['code']}: a two-block code has an even k; give this family its own expected_redundancy")
+    return {
+        **LINT[task["track"]],
+        "context": {
+            "circuit_role": "memory",
+            "complete_syndrome": True,
+            "expected_observables": k,
+            "expected_redundancy": k // 2 if task["track"] == "qldpc-memory" else 0,
+        },
+        # Applied to the circuit only: the options its shipped model was derived with.
+        "dem_options": {"decompose_errors": decomposed(task)},
+    }
+
+
+def _emlint_report(path, args):
+    """emlint's JSON report on the file; refuses the file on any error, warning or inconclusive check."""
+    cmd = [emlint_command(), "check", *args, "--severity", "info", str(path)]
+    r = subprocess.run([*cmd, "--format", "json"], capture_output=True, text=True)
+    if r.returncode != 0:
+        text = subprocess.run(cmd, capture_output=True, text=True)
+        raise SystemExit(f"emlint refused {path.name} (exit {r.returncode}):\n{text.stdout}{text.stderr}")
+    return json.loads(r.stdout)
+
+
+def lint(path, layer, settings):
     """emlint must report no errors or warnings on the file (RULES.md).
 
     `layer` is "circuit" for a .stim file, which emlint lints with its circuit
     checks and the model it derives, or "dem" for the model file that is
-    shipped. Writes emlint's full JSON report next to the file and returns
-    the outcome of every check, by rule id, for MANIFEST.json. Reports keep
-    info findings, which never change emlint's exit code: on a decomposed
-    model, signature collisions are reported at info.
+    shipped. `settings` is lint_settings(task). emlint refuses a check outside
+    the profile it runs under, so the extra checks are a second run. Writes
+    both of emlint's full JSON reports next to the file and returns the
+    outcome of every check, by rule id: the model checks under "checks" and
+    the circuit checks under "provisional". Reports keep info findings, which
+    never change emlint's exit code: on a decomposed model, signature
+    collisions are reported at info.
     """
-    cmd = [emlint_command(), "check", "--severity", "info", "--format", "json", str(path)]
+    common = []
     if layer == "circuit":
-        cmd.insert(2, "--circuit")
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    if r.returncode != 0:
-        text = subprocess.run([c for c in cmd if c not in ("--format", "json")], capture_output=True, text=True)
-        raise SystemExit(f"emlint refused {path.name} (exit {r.returncode}):\n{text.stdout}{text.stderr}")
-    report = json.loads(r.stdout)
-    path.with_name(f"{path.stem}.{layer}.emlint.json").write_text(json.dumps(report, indent=1) + "\n")
-    return {"exit": r.returncode, "checks": {x["rule_id"]: _outcome(x) for x in report["results"]}}
+        common.append("--circuit")
+        for key, value in settings["dem_options"].items():
+            common += ["--dem-option", f"{key}={json.dumps(value)}"]
+    for key, value in settings["context"].items():
+        common += ["--context", f"{key}={value if isinstance(value, str) else json.dumps(value)}"]
+    out = {"checks": {}, "provisional": {}}
+    for suffix, selection in (("", ["--profile", settings["profile"]]),
+                              ("-extra", ["--only", ",".join(settings["extra_checks"])])):
+        report = _emlint_report(path, common + selection)
+        path.with_name(f"{path.stem}.{layer}{suffix}.emlint.json").write_text(json.dumps(report, indent=1) + "\n")
+        for x in report["results"]:
+            out["checks" if x["rule_id"].startswith("DEM") else "provisional"][x["rule_id"]] = _outcome(x)
+    return {part: dict(sorted(outcomes.items())) for part, outcomes in out.items()}
+
+
+def emlint_version():
+    """The version line of the pinned emlint. Fails if emlint does, or if it prints nothing."""
+    r = subprocess.run([emlint_command(), "--version"], capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.strip():
+        raise SystemExit(f"emlint --version failed (exit {r.returncode}):\n{r.stdout}{r.stderr}")
+    return r.stdout.strip()
 
 
 def sha256(text):
@@ -135,15 +209,14 @@ def build(board, check_lint=True):
     suite = json.loads((HERE / "suite.json").read_text())
     commit = suite["source"]["commit"]
     TASKS.mkdir(exist_ok=True)
-    emlint = subprocess.run([emlint_command(), "--version"], capture_output=True, text=True).stdout.strip() \
-        if check_lint else None
+    emlint = emlint_version() if check_lint else None
     manifest = {"source": suite["source"], "stim_version": stim.__version__, "emlint": emlint, "tasks": {}}
     for task in suite["tasks"]:
         path = f"circuits/{task['code']}/memory_{task['basis'].lower()}.stim"
         text = subprocess.run(["git", "-C", str(board), "show", f"{commit}:{path}"],
                               check=True, capture_output=True, text=True).stdout
         circuit = rescale(stim.Circuit(text), task["p"])
-        dem = circuit.detector_error_model(decompose_errors=task["track"] == "surface-memory")
+        dem = circuit.detector_error_model(decompose_errors=decomposed(task))
         ctext, dtext = str(circuit) + "\n", dem_text(dem)
         if stim.DetectorErrorModel(dtext).approx_equals(dem, atol=1e-11) is False:
             raise SystemExit(f"{task['id']}: the written model does not match stim's")
@@ -159,10 +232,12 @@ def build(board, check_lint=True):
             "mechanisms": dem.num_errors,
         }
         if check_lint:
+            settings = lint_settings(task)
+            circuit_lint = lint(TASKS / f"{task['id']}.stim", "circuit", settings)
+            dem_lint = lint(TASKS / f"{task['id']}.dem", "dem", settings)
             manifest["tasks"][task["id"]]["emlint"] = {
-                "circuit": lint(TASKS / f"{task['id']}.stim", "circuit"),
-                "dem": lint(TASKS / f"{task['id']}.dem", "dem"),
-            }
+                **settings, "circuit": circuit_lint["checks"], "dem": dem_lint["checks"]}
+            manifest["tasks"][task["id"]]["emlint_provisional"] = circuit_lint["provisional"]
         print(task["id"], dem.num_detectors, dem.num_observables, dem.num_errors, flush=True)
     return manifest
 
@@ -176,6 +251,22 @@ def check_files():
             if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != entry[key]:
                 raise SystemExit(f"{path.name}: missing or not the pinned bytes; run suite/build.py")
     return manifest
+
+
+def drift(built, pinned):
+    """Every difference between the built and the pinned manifest, one line each."""
+    out = []
+    # Under another emlint version, only the version and the model checks count: see the module docstring.
+    skip = {"emlint_provisional"} if built.get("emlint") != pinned.get("emlint") else set()
+    for tid in sorted(set(built["tasks"]) | set(pinned["tasks"])):
+        b, q = built["tasks"].get(tid) or {}, pinned["tasks"].get(tid) or {}
+        for k in sorted((set(b) | set(q)) - skip):
+            if b.get(k) != q.get(k):
+                out.append(f"drift: {tid} {k}: built {b.get(k)!r}, pinned {q.get(k)!r}")
+    for key in sorted((set(built) | set(pinned)) - {"tasks"}):
+        if built.get(key) != pinned.get(key):
+            out.append(f"drift: {key}: built {built.get(key)!r}, pinned {pinned.get(key)!r}")
+    return out
 
 
 def main(argv=None):
@@ -196,17 +287,12 @@ def main(argv=None):
     if args.no_lint:  # nothing was linted, so take the pinned lint record as it is
         built["emlint"] = pinned.get("emlint")
         for tid, entry in built["tasks"].items():
-            if "emlint" in (pinned["tasks"].get(tid) or {}):
-                entry["emlint"] = pinned["tasks"][tid]["emlint"]
-    if built != pinned:
-        for tid in sorted(set(built["tasks"]) | set(pinned["tasks"])):
-            b, q = built["tasks"].get(tid) or {}, pinned["tasks"].get(tid) or {}
-            for k in sorted(set(b) | set(q)):
-                if b.get(k) != q.get(k):
-                    print(f"drift: {tid} {k}: built {b.get(k)!r}, pinned {q.get(k)!r}", file=sys.stderr)
-        for key in ("source", "stim_version", "emlint"):
-            if built[key] != pinned[key]:
-                print(f"drift: {key}: built {built[key]!r}, pinned {pinned[key]!r}", file=sys.stderr)
+            for key in ("emlint", "emlint_provisional"):
+                if key in (pinned["tasks"].get(tid) or {}):
+                    entry[key] = pinned["tasks"][tid][key]
+    differences = drift(built, pinned)
+    if differences:
+        print("\n".join(differences), file=sys.stderr)
         return 1
     print("suite matches MANIFEST.json")
     return 0
