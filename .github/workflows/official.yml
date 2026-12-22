@@ -1,4 +1,6 @@
 name: official
+# verify/awaiting_maintainer.py reads the submission id from this name.
+run-name: official ${{ inputs.submission_id }}
 
 # The official run of one submission, started by a maintainer on a pinned
 # pull-request commit. Everything runs from the trusted main checkout: only
@@ -35,7 +37,8 @@ name: official
 # Seeds are drawn inside the evaluator process and are never in arguments,
 # environment variables or logs; they are revealed in the final envelope.
 # One official run at a time, so each claim is judged against the leader as
-# it stands when its run starts.
+# it stands when its run starts. The others wait in line (queue: max): by
+# default a group keeps one waiting run, and a third start cancels it.
 on:
   workflow_dispatch:
     inputs:
@@ -63,6 +66,7 @@ permissions:
 concurrency:
   group: official
   cancel-in-progress: false
+  queue: max
 
 env:
   QLDPC_REPO: https://github.com/unitaryfoundation/qldpc-challenge
