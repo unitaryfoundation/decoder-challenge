@@ -51,7 +51,6 @@ import pathlib  # noqa: E402
 import re  # noqa: E402
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
-from statistics import NormalDist  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -65,13 +64,6 @@ IMAGE = "decoder-challenge-worker:local"  # runner/sandbox.py IMAGE, the evaluat
 PREFLIGHT_SHOTS = 50
 PREFLIGHT_CAP_S = 900
 PREFLIGHT_SEED = 20261219
-# The significance rule (RULES.md, "Significant records"): one claimed task in the Holm family of 4
-# at family-wise 0.01, the 5% effect-size bar on seed A and on A and B pooled, and seed B at 0.05.
-ALPHA_A = 0.01 / 4
-ALPHA_B = 0.05
-EFFECT_BAR = 0.05
-POWER = 0.8
-DISCORDANCE = (0.3, 1.0)
 
 sys.path.insert(0, str(ROOT / "verify"))
 sys.path.insert(0, str(ROOT / "site"))
@@ -658,67 +650,20 @@ def print_preflight(out, sm):
 # ---------------------------------------------------------------- targets
 
 
-def mde(failures, r):
-    """Smallest true relative LFR reduction that becomes a significant record with probability POWER.
-
-    Normal approximation of the paired test: with F expected leader failures and r·F discordant shots,
-    the estimated reduction on one seed is about N(delta, r/F). A record needs, on seed A, the McNemar
-    z-score above z(ALPHA_A) and the estimate at least EFFECT_BAR; on seed B, the z-score above
-    z(ALPHA_B); and the mean of the two estimates at least EFFECT_BAR (RULES.md, three conditions).
-    At F = 5,300·r this gives about 6.3%, the figure RULES.md quotes. The relative reduction is
-    (wins - losses) / F, at most the discordance ratio r, so a larger one cannot occur: None when F is
-    zero or no reduction up to r reaches the power."""
-    if not failures or failures <= 0:
-        return None
-    N = NormalDist()
-    sd = (r / failures) ** 0.5
-    za, zb = N.inv_cdf(1 - ALPHA_A), N.inv_cdf(1 - ALPHA_B)
-
-    def power(delta):
-        lo = max(za * sd, EFFECT_BAR)
-        hi = delta + 9 * sd
-        if hi <= lo:
-            return 0.0
-        n = 400  # Simpson's rule over seed A's estimate
-        h = (hi - lo) / n
-        total = 0.0
-        for i in range(n + 1):
-            x = lo + i * h
-            w = 1 if i in (0, n) else (4 if i % 2 else 2)
-            p_b = 1 - N.cdf((max(zb * sd, 2 * EFFECT_BAR - x) - delta) / sd)
-            total += w * N.pdf((x - delta) / sd) / sd * p_b
-        return total * h / 3
-
-    if power(r) < POWER:
-        return None
-    a, b = 0.0, r
-    for _ in range(50):
-        m = (a + b) / 2
-        a, b = (a, m) if power(m) >= POWER else (m, b)
-    return b
-
-
 def targets_data():
     import site_data
+    from site_limits import DISCORDANCE, expected_failures, leader_rate, mde  # the board prints the same figures
 
     board = site_data.load_board(ROOT)
     rows = []
     for name, entry in board["tasks"].items():
         shots, cap = site_data.task_budget(board, name)
         shards = board["suite"].get("shards", 1)
-        base = site_data.draft_baseline(board, name)
         leaders = {}
         for regime in site_data.REGIMES:
             lead, initial = site_data.leader(board, name, regime)
-            lfr = source = None
-            if lead:
-                e = board["entries"].get(lead.get("id"))
-                res = site_data.task_result(e, name) if e else None
-                if res and (res.get("claimant") or {}).get("pooled"):
-                    lfr, source = res["claimant"]["pooled"]["lfr"], f"board/results/{lead['id']}.json"
-                elif initial and base:
-                    lfr, source = base[1], "freeze/main_run.json"  # the freeze run's draft figure
-            failures = 2 * shots * shards * lfr if shots and lfr else None  # a claim pools every shard
+            lfr, source = leader_rate(board, name, regime)
+            failures = expected_failures(board, name, regime)
             leaders[regime] = {
                 "id": (lead or {}).get("id"), "name": site_data.leader_name(lead), "initial": initial,
                 "lfr": lfr, "lfr_source": source, "expected_failures": round(failures, 1) if failures else None,
@@ -731,6 +676,8 @@ def targets_data():
 
 
 def cmd_targets(args, out):
+    from site_limits import POWER
+
     data = targets_data()
     out.say(f"Reigning records ({data['status']}; LFR pooled over both bases; MDE: the smallest relative "
             f"reduction that is a significant record with {POWER:.0%} probability at this budget; '-' where "

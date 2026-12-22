@@ -77,7 +77,8 @@
     "site/site_charts.py": "22ca24607b39aac55e4bea878d6f36fa4a2c31e61031252ef73615f0900bcdeb",
     "site/site_data.py": "4a811dc41cbd75fa328f77e191052d22c3a7ac69dc2c7139fbf55ca55437828d",
     "site/site_exports.py": "ba98e08d70ec68e6ae64621ecfb144b438026967d6a5b93caeddc9ed36303509",
-    "site/site_pages.py": "bed230376f5e58d78579c1e6b4217ade78ce7c8e3ed8426aa5179151fa1b1566",
+    "site/site_limits.py": "9f01fbc0b1005707d98e1365e9e10ba5f8a6d524e6a87e974b674d6cf7247bdc",
+    "site/site_pages.py": "95f84777490446dc2d7bf268e4449aff5584abfb5bc1afa5ed018787303d637e",
     "site/site_refs.py": "704750424a4602fa3873a911b70d5d1093d061cd6f39043391c8fac76146d8d2",
     "site/site_render.py": "00fa8391e132b414c8fe925ecb095c8939a993998352081d67bbe73c1f434672",
     "freeze/common.py": "d1d67749783ad40c341706c1660beda029d27955225ab4d1693aa601e08fd79f",
@@ -87,6 +88,6 @@
     "freeze/sweep.py": "dffab2acec9f462561503e3f4b54f45b2fb0ff1ec599a9071f864e7ed192bca6",
     "freeze/timing.py": "84b49c996dacaa8791e10b1a11380c1bf836596705251feef547aaf06a23ae34",
     "freeze/timing_summary.py": "513f4219105c6fecfb5d0fbef6ac8bac8af2907497a028a197570139be914ea0",
-    "cli/decoder.py": "17d8fd839a8ba7bbb14f9ac99c6f5dc69b7ed6e77e674a85333416e8f3fec5c1"
+    "cli/decoder.py": "f272b307bda19f0e7c28ab3ccb25f2fb9b2bb12df7a2ad8320a3427da64d809f"
   }
 }

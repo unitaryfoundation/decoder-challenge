@@ -14,6 +14,7 @@ from site_charts import running_best_svg
 from site_data import (CODE_TEXT, REGIMES, TRACKS, draft_baseline, evidence_level, in_regime, is_draft,
                        is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
                        replaces_instance_specific, task_budget, task_result, valid_rows)
+from site_limits import DISCORDANCE, POWER, limits
 from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, md_to_html, \
     page_footer, page_hero, safe_url
 
@@ -245,6 +246,35 @@ def cap_text(cap):
     return f"{cap:,.0f} s" + (f" ({hours:.3g} h)" if hours >= 1 else "")
 
 
+def detection_rows(board, name, chip, card):
+    """Rows for the smallest improvement the shot budget can detect: one row while both regimes share a
+    leader, otherwise one per regime. On a card, nothing when the budget or the leader's rate is unknown."""
+    same = (leader(board, name, "general")[0] or {}).get("id") == \
+        (leader(board, name, "instance_specific")[0] or {}).get("id")
+    rows = []
+    for regime in REGIMES[:1] if same else REGIMES:
+        found = limits(board, name, regime)
+        if not found:
+            continue
+        near, far = ("none" if x is None else f"{x:.0%}" for x in found)
+        rows.append(f"<dt>Smallest detectable improvement{'' if same else f', {regime_label(regime)}'}</dt>"
+                    f"<dd>{near} for a decoder that fails much like the leader, {far} for one that fails very "
+                    f"differently{chip}</dd>")
+    if card:
+        return rows
+    if not rows:
+        return [f"<dt>Smallest detectable improvement</dt><dd>published at freeze (<a href='{REPO}/RULES.md#shot-budgets'>"
+                "RULES.md</a>)</dd>"]
+    rows.append("<dt>What that means</dt><dd>The relative cut in LFR that becomes a significant record with "
+                f"{POWER:.0%} probability at this shot budget, with a claim's shards pooled (the minimum detectable effect in <a href='{REPO}/RULES.md"
+                "#shot-budgets'>RULES.md</a>). The two figures are for "
+                f"{DISCORDANCE[0]:g} and {DISCORDANCE[1]:g} shots on which exactly one of the two decoders fails, per "
+                "failure of the leader. Two decoders that never fail on the same shot come close to 2, and need a larger "
+                "cut still. &ldquo;None&rdquo; means no improvement of that kind reaches it. For information "
+                "only: it never changes a verdict.</dd>")
+    return rows
+
+
 def draft_figures(board, name, card=True):
     """Fact-list rows for the task's draft figures: the freeze run's best baseline, shots per basis and the cap."""
     chip = f" {DRAFT_CHIP}" if board["status"] != "frozen" else ""
@@ -263,6 +293,7 @@ def draft_figures(board, name, card=True):
     rows.append(f"<dt>Shots per basis</dt><dd>{'pinned at freeze' if not shots else f'{shots:,}{chip}'}</dd>")
     if shards > 1:
         rows.append(f"<dt>Shards</dt><dd>{shards} of those shots on a claimed task, one otherwise</dd>")
+    rows += detection_rows(board, name, chip, card)
     rows.append(f"<dt>Time cap</dt><dd>{'pinned at freeze' if not cap else f'{cap_text(cap)}{chip}'}"
                 + ("" if card else " (nominal; each official job calibrates 10&times; serial BP+LSD-0 on its own "
                    "runner)") + "</dd>")
@@ -407,9 +438,7 @@ def task_page(board, name):
                  + (f": {b['detectors']} detectors, {b['observables']} observables, {b['mechanisms']:,} mechanisms"
                     if "mechanisms" in b else "") + "</dd>")
     P.append("".join(draft_figures(board, name, card=False))
-             + f"<dt>Minimum detectable effect</dt><dd>published at freeze (<a href='{REPO}/RULES.md#shot-budgets'>"
-             "RULES.md</a>)</dd>"
-             f"<dt>Source</dt><dd><a href='{REPO}/suite/suite.json'>suite/suite.json</a>, "
+             + f"<dt>Source</dt><dd><a href='{REPO}/suite/suite.json'>suite/suite.json</a>, "
              f"<a href='{REPO}/suite/tasks/MANIFEST.json'>MANIFEST.json</a></dd></dl>")
     P.append("<h2>Board</h2><p class=note>Each entry is scored on its own fresh shots, so the order within a table "
              "is by point estimate only. Only a significant record, judged by a paired test on shared shots, replaces "
