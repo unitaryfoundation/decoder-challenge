@@ -1,0 +1,80 @@
+"""How small an improvement each task's shot budget can detect.
+
+The board's task cards and `cli/decoder.py targets` both print these figures, from this one
+implementation. They are for information and never change a verdict (RULES.md, "Shot budgets").
+Standard library only, like the rest of the site build.
+"""
+
+from statistics import NormalDist
+
+from site_data import draft_baseline, leader, task_budget, task_result
+
+# The significance rule (RULES.md, "Significant records"): one claimed task in the Holm family of 4
+# at family-wise 0.01, the 5% effect-size bar on seed A and on A and B pooled, and seed B at 0.05.
+ALPHA_A = 0.01 / 4
+ALPHA_B = 0.05
+EFFECT_BAR = 0.05
+POWER = 0.8
+DISCORDANCE = (0.3, 1.0)
+
+
+def mde(failures, r):
+    """Smallest true relative LFR reduction that becomes a significant record with probability POWER.
+
+    Normal approximation of the paired test: with F expected leader failures and r·F discordant shots,
+    the estimated reduction on one seed is about N(delta, r/F). A record needs, on seed A, the McNemar
+    z-score above z(ALPHA_A) and the estimate at least EFFECT_BAR; on seed B, the z-score above
+    z(ALPHA_B); and the mean of the two estimates at least EFFECT_BAR (RULES.md, three conditions).
+    At F = 5,300·r this gives about 6.3%, the figure RULES.md quotes. The relative reduction is
+    (wins - losses) / F, at most the discordance ratio r, so a larger one cannot occur: None when F is
+    zero or no reduction up to r reaches the power."""
+    if not failures or failures <= 0:
+        return None
+    N = NormalDist()
+    sd = (r / failures) ** 0.5
+    za, zb = N.inv_cdf(1 - ALPHA_A), N.inv_cdf(1 - ALPHA_B)
+
+    def power(delta):
+        lo = max(za * sd, EFFECT_BAR)
+        hi = delta + 9 * sd
+        if hi <= lo:
+            return 0.0
+        n = 400  # Simpson's rule over seed A's estimate
+        h = (hi - lo) / n
+        total = 0.0
+        for i in range(n + 1):
+            x = lo + i * h
+            w = 1 if i in (0, n) else (4 if i % 2 else 2)
+            p_b = 1 - N.cdf((max(zb * sd, 2 * EFFECT_BAR - x) - delta) / sd)
+            total += w * N.pdf((x - delta) / sd) / sd * p_b
+        return total * h / 3
+
+    if power(r) < POWER:
+        return None
+    a, b = 0.0, r
+    for _ in range(50):
+        m = (a + b) / 2
+        a, b = (a, m) if power(m) >= POWER else (m, b)
+    return b
+
+
+def leader_rate(board, task, regime):
+    """(pooled LFR, source file) of the task's reigning record: its official result, or the freeze run's
+    draft figure while the initial leader has none. (None, None) when neither exists."""
+    lead, initial = leader(board, task, regime)
+    if not lead:
+        return None, None
+    entry = board["entries"].get(lead.get("id"))
+    result = task_result(entry, task) if entry else None
+    if result and (result.get("claimant") or {}).get("pooled"):
+        return result["claimant"]["pooled"]["lfr"], f"board/results/{lead['id']}.json"
+    base = draft_baseline(board, task)
+    return (base[1], "freeze/main_run.json") if initial and base else (None, None)
+
+
+def limits(board, task, regime="general"):
+    """The detection limit at each ratio of DISCORDANCE against the regime's reigning record, each None
+    where no improvement is detectable; or None when the budget or the record's rate is unknown."""
+    shots, _ = task_budget(board, task)
+    lfr, _ = leader_rate(board, task, regime)
+    return tuple(mde(2 * shots * lfr, r) for r in DISCORDANCE) if shots and lfr else None

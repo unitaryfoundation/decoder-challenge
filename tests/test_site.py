@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "site"))
 import build  # noqa: E402
 import site_data  # noqa: E402
 import site_exports  # noqa: E402
+import site_limits  # noqa: E402
 import site_refs  # noqa: E402
 
 
@@ -629,7 +630,47 @@ def test_cards_and_task_pages_show_the_freeze_runs_baselines_as_draft(tmp_path):
     assert f"<dt>Time cap</dt><dd>9,000 s (2.5 h) {chip}</dd>" in card(index, QL)
     task = read(tmp_path, f"tasks/{QL}.html")
     assert "BP+OSD-0, LFR 4.79%" in task and "/actions/runs/50594975794'" in task
-    assert "Minimum detectable effect" in task
+    assert "minimum detectable effect" in task and "Smallest detectable improvement" in task
+
+
+DETECT = "Smallest detectable improvement"
+
+
+def test_cards_and_task_pages_show_the_improvement_the_budget_can_detect(tmp_path):
+    root = tree(tmp_path)
+    build.build(tmp_path / "out", root=root)
+    assert DETECT not in read(tmp_path, "index.html")  # no rate for the leader yet
+    assert "published at freeze" in read(tmp_path, f"tasks/{QL}.html")
+    (root / "freeze").mkdir()
+    shutil.copy(ROOT / "freeze" / "main_run.json", root / "freeze" / "main_run.json")
+    board = site_data.load_board(root)
+    build.build(tmp_path / "out", root=root)
+    for task in (QL, SURF):
+        near, far = site_limits.limits(board, task)
+        text = f"{near:.0%} for a decoder that fails much like the leader, {far:.0%} for one that fails very differently"
+        assert text in card(read(tmp_path, "index.html"), task) and text in read(tmp_path, f"tasks/{task}.html")
+    small = "qldpc-memory.56-6-7"  # no reduction up to 30% is detectable at its draft budget
+    assert site_limits.limits(board, small)[0] is None
+    assert "<dd>none for a decoder that fails much like" in card(read(tmp_path, "index.html"), small)
+
+
+def test_the_detectable_improvement_follows_the_budget_and_each_regimes_leader(tmp_path):
+    root = tree(tmp_path)
+    (root / "freeze").mkdir()
+    shutil.copy(ROOT / "freeze" / "main_run.json", root / "freeze" / "main_run.json")
+    before = site_limits.limits(site_data.load_board(root), QL)
+    suite = json.loads((root / "suite" / "suite.json").read_text())
+    suite["shots_per_basis"][QL] *= 16
+    (root / "suite" / "suite.json").write_text(json.dumps(suite))
+    after = site_limits.limits(site_data.load_board(root), QL)
+    assert all(a < b for a, b in zip(after, before))
+    add_entry(root, "tuned", {QL: task_result(QL, pooled(12))}, regime="instance_specific")
+    leaders = json.loads((root / "board" / "leaders.json").read_text())
+    leaders["leaders"][f"{QL}|instance_specific"] = {"id": "tuned"}
+    (root / "board" / "leaders.json").write_text(json.dumps(leaders))
+    build.build(tmp_path / "out", root=root)
+    ql = card(read(tmp_path, "index.html"), QL)
+    assert ql.count(DETECT) == 2 and f"{DETECT}, general" in ql
 
 
 def test_the_freeze_runs_figures_are_left_out_when_the_file_is_missing_or_malformed(tmp_path):

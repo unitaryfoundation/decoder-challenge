@@ -23,6 +23,9 @@ spec.loader.exec_module(cli)
 
 import check_submissions_format as fmt  # noqa: E402  (verify/ is on the path, see conftest.py)
 
+sys.path.insert(0, str(ROOT / "site"))
+import site_limits  # noqa: E402
+
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
@@ -227,20 +230,20 @@ def test_pr_reports_the_preflight(repo, capsys):
 
 def test_mde_matches_the_rules():
     # RULES.md, "Shot budgets": about 6.3% at F = 5,300 r, whatever r is.
-    for r in cli.DISCORDANCE:
-        assert cli.mde(5300 * r, r) == pytest.approx(0.063, abs=0.001)
-    assert cli.mde(1000, 0.3) < cli.mde(100, 0.3) < cli.mde(100, 1.0)
-    assert cli.mde(0, 0.3) is None and cli.mde(None, 1.0) is None
-    assert cli.mde(1, 1.0) is None  # no reduction up to 100% is detectable
+    for r in site_limits.DISCORDANCE:
+        assert site_limits.mde(5300 * r, r) == pytest.approx(0.063, abs=0.001)
+    assert site_limits.mde(1000, 0.3) < site_limits.mde(100, 0.3) < site_limits.mde(100, 1.0)
+    assert site_limits.mde(0, 0.3) is None and site_limits.mde(None, 1.0) is None
+    assert site_limits.mde(1, 1.0) is None  # no reduction up to 100% is detectable
 
 
 @pytest.mark.parametrize("failures", [20, 50, 100, 200, 500, 2000])
 def test_mde_never_exceeds_r(failures):
     # The relative reduction is (wins - losses) / F <= r: an MDE above r cannot occur and is None.
-    for r in cli.DISCORDANCE:
-        m = cli.mde(failures, r)
+    for r in site_limits.DISCORDANCE:
+        m = site_limits.mde(failures, r)
         assert m is None or m <= r
-    assert cli.mde(41, 0.3) is None and cli.mde(41, 1.0) is not None  # qldpc-memory.56-6-7 at its draft budget
+    assert site_limits.mde(41, 0.3) is None and site_limits.mde(41, 1.0) is not None  # qldpc-memory.56-6-7 at its draft budget
 
 
 def test_targets_reads_the_board(capsys):
