@@ -255,7 +255,7 @@ def test_a_timing_receipt_records_the_registry_digest(tmp_path, monkeypatch):
     monkeypatch.setattr(sandbox, "_docker", lambda *a: subprocess.CompletedProcess(a, 0, "sha256:1\n", ""))
     monkeypatch.setattr(W, "registry_digest", lambda image: REF if image == "img" else None)
     monkeypatch.setattr(timing, "time_decoder", lambda tasks, d, *a: {"decoder": d})
-    timing.main(["--task", "surface-memory.49-1-7", "--decoders", "x", "--image", "img", "--out", str(tmp_path)])
+    timing.main(["--task", "surface-memory.49-1-7", "--decoders", "bplsd", "--image", "img", "--out", str(tmp_path)])
     rec = json.loads((tmp_path / "timing-surface-memory.49-1-7.json").read_text())
     assert (rec["image_id"], rec["image_digest"]) == ("sha256:1", REF)
 
