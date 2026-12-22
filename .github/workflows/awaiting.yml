@@ -1,0 +1,49 @@
+name: awaiting
+
+# One issue that lists the submissions waiting for a maintainer: workflows to
+# approve, an official run to start, a results pull request to merge
+# (verify/awaiting_maintainer.py). It runs from main after each workflow that
+# can change the list, on a push that adds an entry or a result, and daily.
+# It checks out main only and never a pull request's code; what it reads of a
+# pull request is its number, head commit and file paths, through the API.
+on:
+  workflow_run:
+    # pr-checks also runs on a first-time contributor's pull request, whose
+    # other workflows wait for the approval this issue asks for.
+    workflows: [pr-checks, preflight, official]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: ["submissions/**", "board/results/**"]
+  schedule:
+    - cron: "37 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: awaiting
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.repository == 'unitaryfoundation/decoder-challenge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read         # the official runs in progress
+      checks: read          # each pull request's preflight result
+      pull-requests: read   # the open pull requests and their files
+      issues: write         # the one issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: python3 verify/awaiting_maintainer.py --repo "$REPO"
