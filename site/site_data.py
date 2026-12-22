@@ -7,6 +7,7 @@ label as such. Entries are listed in the order their results reached main.
 """
 
 import json
+import math
 import os
 import pathlib
 import stat
@@ -263,6 +264,20 @@ def draft_baseline(board, task):
 def task_result(entry, task):
     """The entry's official result on one task, or None."""
     return (entry["envelope"].get("tasks") or {}).get(task)
+
+
+def time_multiple(result):
+    """The decoder's wall-clock as a multiple of serial BP+LSD-0's on the same shots, or None.
+
+    Both come from the job that decoded the entry: every official job first times serial BP+LSD-0 on
+    part of the shots, on its own CPU, and predicts its time for all of them (the time cap is ten times
+    that). Seconds from two jobs cannot be compared, since runners differ in speed; the multiples can."""
+    cl = (result or {}).get("claimant") or {}
+    cal = cl.get("cap_calibration") or (result.get("stage_a") or {}).get("cap_calibration") if result else None
+    times = cl.get("wall_seconds"), cal.get("predicted_serial_seconds") if isinstance(cal, dict) else None
+    if not all(isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) and t > 0 for t in times):
+        return None
+    return times[0] / times[1]
 
 
 def result_label(entry, task=None):

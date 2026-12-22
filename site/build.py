@@ -19,9 +19,12 @@ sys.path.insert(0, str(HERE))
 
 import site_assets  # noqa: E402
 import site_exports  # noqa: E402
+import site_fonts  # noqa: E402
+import site_og_image  # noqa: E402
 import site_pages  # noqa: E402
 import site_refs  # noqa: E402
 from site_data import ROOT, load_board  # noqa: E402
+from site_render import OG_IMAGE_PATH, SITE_URL  # noqa: E402
 
 
 def write(out, rel, text, pages):
@@ -32,7 +35,7 @@ def write(out, rel, text, pages):
         pages.append(rel)
 
 
-def build(out, root=ROOT, rescore=None):
+def build(out, root=ROOT, rescore=None, fonts=False):
     out = pathlib.Path(out)
     if out.exists():
         shutil.rmtree(out)
@@ -40,7 +43,10 @@ def build(out, root=ROOT, rescore=None):
     board = load_board(root, rescore)
     status = board["status"]
     pages = []
-    write(out, "style.css", site_assets.CSS + site_assets.BOARD_CSS, pages)
+    if fonts:
+        site_fonts.write_fonts(out)
+    write(out, "style.css", (site_fonts.font_css() if fonts else "") + site_assets.CSS + site_assets.BOARD_CSS, pages)
+    (out / OG_IMAGE_PATH).write_bytes(site_og_image.og_image_png(SITE_URL))
     write(out, "favicon.svg", site_assets.FAVICON, pages)
     write(out, "index.html", site_pages.home_page(board), pages)
     write(out, "rules.html", site_pages.rules_page(board), pages)
@@ -69,8 +75,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
     ap.add_argument("--rescore", help="the last weekly re-score (evaluator/rescore_board.py --json); may be missing")
+    ap.add_argument("--fonts", action="store_true",
+                    help="download the pinned web fonts and serve them with the pages, as the deploy does; without "
+                         "it the pages use system fonts and the build needs no network")
     args = ap.parse_args()
-    board = build(args.out, rescore=args.rescore)
+    board = build(args.out, rescore=args.rescore, fonts=args.fonts)
     print(f"built {len(board['entries'])} results over {len(board['tasks'])} tasks into {args.out}")
 
 
