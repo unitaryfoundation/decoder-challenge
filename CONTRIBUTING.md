@@ -52,6 +52,8 @@ The tasks are defined in `suite/suite.json` and built by `suite/build.py` from t
 
 A frozen task is never edited. A later change becomes a new task version, which resets the attempt counts on that task alone ([`RULES.md`](RULES.md), "Significant records").
 
+A pull request that changes the suite, the rules or how the evaluator judges a result adds a line to the current version's section of [`CHANGELOG.md`](CHANGELOG.md). A new version starts a new section, and `version` in `CITATION.cff` follows `suite/suite.json`. When a version is frozen, tag the freezing commit `v<version>` and publish a release whose notes are its section: the board's footer links to that release as soon as the version has no `-draft` suffix. Tags starting with `official/` are the archived arrays of official runs.
+
 ## The baselines
 
 The pinned baselines are in `baselines/baselines.py`, with their settings recorded under `baselines` in `suite/suite.json`. `freeze/make_baselines.py` writes each one as an ordinary submission, `submissions/baseline-<name>/`, so it goes through the same pull request, preflight, official run and board as any other entry. Only maintainers may add a submission with `"baseline": true`.
