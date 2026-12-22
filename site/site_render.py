@@ -333,16 +333,16 @@ def page_hero(title, lead, rel=""):
     )
 
 
-def suite_line(version):
-    """The footer's suite version: a link to its tag's release once frozen, plain while it is a draft."""
+def suite_line(version, frozen):
+    """The footer's suite version: a link to its tag's release once the suite is frozen, plain until then."""
     name = f"Suite {html.escape(version)}"
-    if "-" not in version:
+    if frozen:
         name = f'<a href="{REPO_ROOT}/releases/tag/v{html.escape(version)}">{name}</a>'
     return f'{name} (<a href="{REPO}/CHANGELOG.md">changelog</a>)'
 
 
 def page_footer(rel=""):
-    version = json.loads((pathlib.Path(__file__).resolve().parent.parent / "suite" / "suite.json").read_text())["version"]
+    suite = json.loads((pathlib.Path(__file__).resolve().parent.parent / "suite" / "suite.json").read_text())
     return (
         "<footer class=foot><div class=footmain>"
         "<div class=footbrand><div class=fb>"
@@ -361,5 +361,5 @@ def page_footer(rel=""):
         "</nav></div>"
         "<div class=footbar>&copy; 2026 &middot; Built by "
         '<a href="https://unitary.foundation">Unitary Foundation</a> '
-        f'&middot; <a href="{REPO}/LICENSE">Apache 2.0</a> &middot; {suite_line(version)}</div></footer>'
+        f'&middot; <a href="{REPO}/LICENSE">Apache 2.0</a> &middot; {suite_line(suite['version'], suite['frozen'])}</div></footer>'
     )

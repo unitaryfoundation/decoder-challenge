@@ -31,7 +31,7 @@ Four ranked tasks, each in both memory bases ([#2](https://github.com/unitaryfou
 
 ### Baselines
 
-- Pinned: serial BP+LSD-0 and serial BP+OSD-0 on every task, and PyMatching and BeliefMatching on the surface task. The BP baselines run 30 iterations.
+- Pinned: serial BP+LSD-0 and serial BP+OSD-0 on every task, and PyMatching and BeliefMatching on the surface task. BP+LSD-0 and BP+OSD-0 run 30 iterations, and BeliefMatching's BP runs 20.
 - The qLDPC records started at BP+LSD-0 and moved to BP+OSD-0, the best baseline of the main freeze run ([#53](https://github.com/unitaryfoundation/decoder-challenge/pull/53)).
 - Relay-BP and a PanDEMonium port can run in the worker image ([#37](https://github.com/unitaryfoundation/decoder-challenge/pull/37)) but are not pinned. Draft measurements put Relay-BP well ahead of the pinned qLDPC baselines, so expect those to change at the freeze ([#21](https://github.com/unitaryfoundation/decoder-challenge/issues/21)).
 
