@@ -112,15 +112,20 @@ def evaluator_version():
 
 
 def evaluator_commit():
-    """The commit this checkout is at, with -dirty if a tracked file differs from it; None outside git.
+    """The commit this checkout is at, with -dirty if a tracked file differs from it. None where ROOT is not
+    a checkout of its own, such as an exported tree inside another repository, whose commit it would name.
 
     The file hashes of evaluator_version() show what ran; the commit is where to find it."""
+    def git(*args):
+        p = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True)
+        return p.stdout.strip() if p.returncode == 0 else ""
     try:
-        p = subprocess.run(["git", "-C", str(ROOT), "describe", "--always", "--abbrev=40", "--exclude=*", "--dirty"],
-                           capture_output=True, text=True)
+        top = git("rev-parse", "--show-toplevel")
+        if not top or pathlib.Path(top).resolve() != ROOT.resolve():
+            return None
+        return git("describe", "--always", "--abbrev=40", "--exclude=*", "--dirty") or None
     except OSError:
         return None
-    return p.stdout.strip() or None
 
 
 def environment_cpu():

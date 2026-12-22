@@ -33,21 +33,18 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 IMAGE = "decoder-challenge-worker:local"  # runner/sandbox.py IMAGE, which this cannot import: it needs numpy
 REPOSITORY = "ghcr.io/unitaryfoundation/decoder-challenge/worker"
 SOURCE_LABEL = "io.github.unitaryfoundation.decoder-challenge.source-sha256"
+# What the image is built from: the Dockerfile, and every file it copies. Named one by one, so that nothing else
+# under container/ (a stray local file, or requirements.in, which is not copied) makes a pinned image stale.
+# tests/test_worker_image.py fails if the Dockerfile copies a file that is not here.
+SOURCES = ("container/Dockerfile", "container/requirements.txt", "runner/worker.py")
 PULL_TRIES = 3
 PULL_WAIT_S = 10
 
 
-def source_files(root=ROOT):
-    """What the image is built from: every file under container/, and the worker."""
-    root = pathlib.Path(root)
-    files = [p for p in (root / "container").rglob("*") if p.is_file() and "__pycache__" not in p.parts]
-    return sorted(p.relative_to(root).as_posix() for p in [*files, root / "runner" / "worker.py"])
-
-
 def source_digest(root=ROOT):
-    """SHA-256 over the path and SHA-256 of each source file, in path order."""
+    """SHA-256 over the path and SHA-256 of each file of SOURCES, in that order."""
     h = hashlib.sha256()
-    for rel in source_files(root):
+    for rel in SOURCES:
         h.update(f"{rel}\0{hashlib.sha256((pathlib.Path(root) / rel).read_bytes()).hexdigest()}\n".encode())
     return h.hexdigest()
 
@@ -71,8 +68,8 @@ def stale(root=ROOT):
     pin = pinned(root)
     if pin is None or pin["source_sha256"] == source_digest(root):
         return None
-    return ("the worker image pinned in suite/suite.json was built from other sources: container/ or "
-            f"runner/worker.py has changed since (pinned {pin['source_sha256']}, now {source_digest(root)}). "
+    return ("the worker image pinned in suite/suite.json was built from other sources: one of "
+            f"{', '.join(SOURCES)} has changed since (pinned {pin['source_sha256']}, now {source_digest(root)}). "
             "Set worker_image to null in the change that edits them; once it is merged, publish a new image "
             "with .github/workflows/publish-image.yml and pin that one (CONTRIBUTING.md, \"The worker image\").")
 

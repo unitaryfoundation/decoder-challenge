@@ -57,6 +57,7 @@ class FakeDocker:
     def __init__(self, registry=()):
         self.registry, self.calls = dict(registry), []
         self.images = {}  # name -> (label, RepoDigests)
+        self.tags_keep_digest = True
 
     def __call__(self, cmd, **kw):
         assert cmd[0] == "docker"
@@ -64,12 +65,13 @@ class FakeDocker:
         out, code = "", 0
         if cmd[1] == "pull":
             ref = cmd[-1]
+            assert cmd == ["docker", "pull", "--platform", "linux/amd64", ref]
             if ref in self.registry:
                 self.images[ref] = (self.registry[ref], [ref])
             else:
                 code = 1
         elif cmd[1] == "tag":
-            self.images[cmd[3]] = (self.images[cmd[2]][0], [LOCAL, *self.images[cmd[2]][1]])
+            self.images[cmd[3]] = (self.images[cmd[2]][0], [LOCAL, *self.images[cmd[2]][1]] if self.tags_keep_digest else [LOCAL])
         elif cmd[1] == "build":
             label = next(a.split("=", 1)[1] for a in cmd if a.startswith(W.SOURCE_LABEL))
             self.images[cmd[cmd.index("-t") + 1]] = (label, [LOCAL])
@@ -91,21 +93,43 @@ def docker(monkeypatch):
     return fake
 
 
-def test_the_source_digest_covers_container_and_the_worker_only(tree):
+def test_the_source_digest_changes_with_the_images_sources_only(tree):
     base = W.source_digest()
-    assert W.source_files(tree) == ["container/Dockerfile", "container/requirements.in",
-                                    "container/requirements.txt", "runner/worker.py"]
     (tree / "runner" / "sandbox.py").write_text("x")
-    (tree / "container" / "__pycache__").mkdir()
-    (tree / "container" / "__pycache__" / "x.pyc").write_text("x")
+    (tree / "container" / ".DS_Store").write_text("x")
+    (tree / "container" / "requirements.in").write_text("# a comment\n")
     assert W.source_digest() == base
     seen = {base}
     for rel in ("container/Dockerfile", "container/requirements.txt", "runner/worker.py"):
         (tree / rel).write_text((tree / rel).read_text() + "\n")
         seen.add(W.source_digest())
-    (tree / "container" / "new").write_text("")
-    seen.add(W.source_digest())
-    assert len(seen) == 5
+    assert len(seen) == 4
+
+
+def copied(dockerfile):
+    """The files of the build context a Dockerfile uses. Any way in other than `COPY <file> <target>` is refused
+    rather than guessed at: this has to change with such a Dockerfile."""
+    text = re.sub(r"\\\n", " ", re.sub(r"^\s*#.*\n", "", dockerfile, flags=re.M))
+    out = []
+    for line in filter(None, map(str.strip, text.splitlines())):
+        word, rest = line.split(None, 1)
+        assert word.upper() in ("FROM", "COPY", "RUN", "ENV", "USER", "WORKDIR"), line
+        assert "--mount" not in rest, line
+        if word.upper() == "COPY":
+            m = re.fullmatch(r"([\w./-]+) /[\w./-]+", rest)
+            assert m and not rest.startswith("-") and (ROOT / m.group(1)).is_file(), line
+            out.append(m.group(1))
+    return out
+
+
+def test_the_source_digest_covers_every_file_the_dockerfile_copies():
+    text = (ROOT / "container" / "Dockerfile").read_text()
+    assert sorted(W.SOURCES) == sorted(["container/Dockerfile", *copied(text)])
+    assert copied(text + "copy \\\n  runner/contract.py /runner/contract.py\n")[-1] == "runner/contract.py"
+    for line in ("COPY runner /runner", "COPY --chown=1 runner/worker.py /x", "ADD runner/worker.py /x", "COPY . /x",
+                 "RUN --mount=type=bind,source=runner,target=/r true", "COPY runner/worker.py runner/contract.py /x/"):
+        with pytest.raises(AssertionError):
+            copied(text + line + "\n")
 
 
 def test_changed_sources_under_a_pin_say_to_publish_and_re_pin(tree):
@@ -171,6 +195,15 @@ def test_an_unusable_pinned_image_stops_the_run_and_only_or_build_builds(tree, d
     assert W.registry_digest(W.IMAGE) is None
 
 
+def test_a_tag_that_is_not_the_pinned_image_stops_the_run(tree, docker):
+    src = W.source_digest()
+    docker.registry[REF] = src
+    docker.tags_keep_digest = False
+    pin(tree, {"reference": REF, "source_sha256": src})
+    with pytest.raises(SystemExit, match="could not tag"):
+        W.prepare(W.IMAGE)
+
+
 def test_or_build_does_not_pull_on_another_architecture(tree, docker, monkeypatch):
     monkeypatch.setattr(W.platform, "machine", lambda: "arm64")
     pin(tree, {"reference": REF, "source_sha256": W.source_digest()})
@@ -216,6 +249,17 @@ def test_results_record_the_registry_digest_and_the_evaluators_commit(monkeypatc
     assert evaluate.environment(sandbox.UNSANDBOXED)["image_digest"] is None
 
 
+def test_a_timing_receipt_records_the_registry_digest(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "freeze"))
+    timing = pytest.importorskip("timing")
+    monkeypatch.setattr(sandbox, "_docker", lambda *a: subprocess.CompletedProcess(a, 0, "sha256:1\n", ""))
+    monkeypatch.setattr(W, "registry_digest", lambda image: REF if image == "img" else None)
+    monkeypatch.setattr(timing, "time_decoder", lambda tasks, d, *a: {"decoder": d})
+    timing.main(["--task", "surface-memory.49-1-7", "--decoders", "x", "--image", "img", "--out", str(tmp_path)])
+    rec = json.loads((tmp_path / "timing-surface-memory.49-1-7.json").read_text())
+    assert (rec["image_id"], rec["image_digest"]) == ("sha256:1", REF)
+
+
 def test_the_evaluators_commit_is_the_checkouts(tmp_path, monkeypatch):
     def git(*a):
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(tmp_path), *a],
@@ -233,6 +277,10 @@ def test_the_evaluators_commit_is_the_checkouts(tmp_path, monkeypatch):
     assert evaluate.evaluator_commit() == head
     (tmp_path / "f").write_text("2")
     assert evaluate.evaluator_commit() == head + "-dirty"
+    # A tree exported into a directory of another repository has no commit of its own to name.
+    (tmp_path / "export").mkdir()
+    monkeypatch.setattr(evaluate, "ROOT", tmp_path / "export")
+    assert evaluate.evaluator_commit() is None
 
 
 # --- the workflows ---
@@ -263,3 +311,21 @@ def test_only_a_manual_run_on_main_publishes():
     assert re.findall(r"^ +([a-z-]+): write", text, re.M) == ["packages"]
     others = [p.name for p in WORKFLOWS.iterdir() if "packages: write" in p.read_text()]
     assert others == ["publish-image.yml"]
+
+
+def test_publishing_checks_the_sources_first_and_summarizes_only_a_pushed_image():
+    # With Docker's containerd store, `summary` cannot tell a pushed tag from one that was only built.
+    text = (WORKFLOWS / "publish-image.yml").read_text()
+    lines = [re.sub(r"^(- )?run: ", "", line.strip()) for line in text.splitlines()]
+    order = [
+        "python3 verify/check_validator_integrity.py --root .",
+        'python3 runner/worker_image.py build --tag "$tag" --revision "$GITHUB_SHA"',
+        'docker run --rm --network none --read-only --tmpfs /tmp "$TAG" python -c \\',
+        'docker push "$TAG"',
+        "docker logout ghcr.io",
+        'python3 runner/worker_image.py summary --image "$TAG" | tee -a "$GITHUB_STEP_SUMMARY"',
+    ]
+    assert [line for line in lines if line in order] == order
+    # A step that fails stops the job.
+    for way_on in ("continue-on-error", "always()", "|| true", "set +e"):
+        assert way_on not in text

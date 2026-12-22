@@ -32,7 +32,8 @@
   records, and packs the run's results into one reproducible .tar.gz. The
   publish job attaches it to a GitHub release per run, so a result can be
   re-scored (evaluate.py rescore) long after the run's 30-day Actions
-  artifacts expire.
+  artifacts expire. It first refuses a run whose jobs used different commits
+  of the evaluator or different worker images; publish has written nothing yet.
 - publish writes board/results/<id>.json, bound to the evaluated commit and
   tree digest and linking that archive, appends the attempt to the public
   ledger, with the protocol reruns the run made, and moves the reigning
@@ -343,6 +344,27 @@ def check_arrays(results):
     return problems, n
 
 
+# The fields of a job's environment record that must agree across a run. Not image_id: while no image is
+# pinned, each job builds its own.
+RUN_WIDE = ("evaluator_commit", "image_digest")
+
+
+def check_one_evaluator(results):
+    """Every field of RUN_WIDE on which the run's jobs disagree. A null value counts (an image built by the
+    job is not the pinned one); a record from before the fields existed names nothing, so it is left out."""
+    results, problems = pathlib.Path(results), []
+    records = {p.relative_to(results).as_posix(): json.loads(p.read_text()).get("environment") or {}
+               for p in [*sorted(results.glob("*/result.json")), results / "checks.json"] if p.exists()}
+    for field in RUN_WIDE:
+        seen = {}
+        for name, env in records.items():
+            if field in env:
+                seen.setdefault(env[field], []).append(name)
+        if len(seen) > 1:
+            problems.append(f"{field}: " + "; ".join(f"{v} in {', '.join(names)}" for v, names in seen.items()))
+    return problems
+
+
 class _Hashing:
     """A write-only file that also feeds every byte it writes to a hash."""
 
@@ -359,6 +381,10 @@ class _Hashing:
 
 def cmd_archive(args):
     results = pathlib.Path(args.results)
+    mixed = check_one_evaluator(results)
+    if mixed:
+        raise SystemExit("the jobs of this run did not all use one evaluator and one worker image, so nothing is "
+                         "published:\n  " + "\n  ".join(mixed))
     problems, n = check_arrays(results)
     if problems:
         raise SystemExit("the arrays do not match their recorded hashes:\n  " + "\n  ".join(problems))

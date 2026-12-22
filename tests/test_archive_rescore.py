@@ -111,6 +111,35 @@ def test_archive_refuses_a_missing_array(run, tmp_path):
         official.main(["archive", "--results", str(run), "--out", str(tmp_path / "a.tar.gz")])
 
 
+def name_evaluator(run, **values):
+    """Give each job's environment record the fields in ``values``: {job: {field: value}}."""
+    for job in (f"{TASK}.A", f"{TASK}.B"):
+        edit(run, job, lambda r: r["environment"].update(values.get(job[-1], {})))
+    (run / "checks.json").write_text(json.dumps({"passed": True, "environment": values.get("checks", {})}))
+
+
+ONE = {"evaluator_commit": "a" * 40, "image_digest": None}
+
+
+@pytest.mark.parametrize("job", ["B", "checks"])
+@pytest.mark.parametrize("field, value", [("evaluator_commit", "b" * 40), ("image_digest", "r@sha256:1")])
+def test_archive_refuses_a_run_of_two_evaluators_or_two_images(run, tmp_path, job, field, value):
+    jobs = {"A": ONE, "B": ONE, "checks": ONE}
+    name_evaluator(run, **{**jobs, job: {**ONE, field: value}})
+    out = tmp_path / "a.tar.gz"
+    with pytest.raises(SystemExit, match=f"nothing is published:\n  {field}: ") as e:
+        official.main(["archive", "--results", str(run), "--out", str(out)])
+    assert value in str(e.value) and not out.exists()
+
+
+def test_archive_accepts_one_evaluator_whatever_the_local_image_ids_and_older_records(run, tmp_path, capsys):
+    name_evaluator(run, A={**ONE, "image_id": "sha256:1"}, B={**ONE, "image_id": "sha256:2"}, checks=ONE)
+    archive(run, tmp_path / "a.tar.gz", capsys)
+    # A record from before the fields existed names neither.
+    name_evaluator(run, A=ONE, B=ONE, checks={"image_id": "sha256:3"})
+    archive(run, tmp_path / "b.tar.gz", capsys)
+
+
 def test_rescore_reproduces_the_published_envelope_from_the_archive(run, tmp_path, capsys):
     archive(run, tmp_path / "a.tar.gz", capsys)
     record = tmp_path / "record.json"
