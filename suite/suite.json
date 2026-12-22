@@ -69,6 +69,7 @@
   "memory_mb": 4096,
   "pids": 64
  },
+ "worker_image": null,
  "frozen": false,
  "tasks": [
   {

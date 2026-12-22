@@ -216,7 +216,7 @@ jobs:
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           git clone --quiet --filter=blob:none --no-checkout "$QLDPC_REPO" "$RUNNER_TEMP/qldpc"
           .venv/bin/python suite/build.py --board "$RUNNER_TEMP/qldpc"
-          docker build -t "$IMAGE" -f container/Dockerfile .
+          python3 runner/worker_image.py prepare --tag "$IMAGE"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: candidate
@@ -546,7 +546,7 @@ jobs:
         run: |
           name="arrays-$SID-$GITHUB_RUN_ID.tar.gz"
           tag="official/$SID/$GITHUB_RUN_ID"
-          sha=$(python3 evaluator/official.py archive --results results --out "$RUNNER_TEMP/$name" \
+          sha=$(python3 evaluator/official.py archive --results results --out "$RUNNER_TEMP/$name" --commit "$MAIN_SHA" \
             | python3 -c "import json,sys; print(json.load(sys.stdin)['sha256'])")
           # A fresh-seed-pair run of an attempt is appended to board/results/$SID.json after the runs already
           # there on main (official.py publish), so its rescore names it: --run N.

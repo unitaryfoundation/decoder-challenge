@@ -552,8 +552,8 @@ def cmd_preflight(args, out):
     summary = {"ok": False, "id": sid, "label": "draft", "shots_per_basis": args.shots, "cap_seconds": args.cap_seconds,
                "draft_seed": PREFLIGHT_SEED, "image": IMAGE, "files_sha256": submission_digest(sid)}
     if not args.no_build:
-        if out.run(["docker", "build", "-t", IMAGE, "-f", "container/Dockerfile", "."]) != 0:
-            return fail(out, "docker build of the worker image failed", **summary)
+        if out.run([sys.executable, "runner/worker_image.py", "prepare", "--or-build", "--tag", IMAGE]) != 0:
+            return fail(out, "could not pull or build the worker image", **summary)
     commit = git("rev-parse", "HEAD") or "0" * 40
     plan_path = work / "plan.json"
     if out.run([py, "evaluator/official.py", "prepare", "--candidate", cand, "--id", sid, "--commit", commit,
@@ -948,7 +948,7 @@ def parser():
     p.add_argument("--shots", type=int, default=PREFLIGHT_SHOTS, help=f"shots per basis (default {PREFLIGHT_SHOTS})")
     p.add_argument("--cap-seconds", type=int, default=PREFLIGHT_CAP_S,
                    help=f"cap per task run (default {PREFLIGHT_CAP_S}, as in preflight.yml)")
-    p.add_argument("--no-build", action="store_true", help="reuse the worker image already built")
+    p.add_argument("--no-build", action="store_true", help="reuse the worker image already pulled or built")
     p.set_defaults(fn=cmd_preflight)
 
     p = sub.add_parser("targets", parents=[common], help="each task's reigning record, LFR, cap and MDE")

@@ -54,6 +54,28 @@ A frozen task is never edited. A later change becomes a new task version, which 
 
 A pull request that changes the suite, the rules or how the evaluator judges a result adds a line to the current version's section of [`CHANGELOG.md`](CHANGELOG.md). A new version starts a new section, and `version` in `CITATION.cff` follows `suite/suite.json`. If one task gets a version of its own, that change gets a section and a tag of its own too, both named `<track>.<code>-v<version>`. When a version is frozen, tag the freezing commit `v<version>` and publish a release whose notes are its section: the board's footer links to that release as soon as `frozen` is true in `suite/suite.json`, so publish it right after that commit is merged. Tags starting with `official/` are the archived arrays of official runs.
 
+## The worker image
+
+Decoders run in the image built from `container/Dockerfile`, `container/requirements.txt` and `runner/worker.py`. `worker_image` in `suite/suite.json` says which build of it runs:
+
+- **`null`**: `official.yml`, `preflight.yml` and `measure.yml` each build it from the checked-out tree, and a result's `image_digest` is null.
+- **A `reference` and a `source_sha256`**: they pull exactly that digest from the GitHub container registry, and each result records it as `image_digest`, which anyone can pull. A run stops if it cannot pull the image, or if the image was built from other sources than the tree's. It never builds one instead.
+
+`runner/worker_image.py` makes that choice for all three workflows. `tests.yml` and `gonogo.yml` always build from the pull request's own tree, so that they test a change to the image. `cli/decoder.py preflight` uses the pinned image too, but builds one if it cannot use it, for example on a machine that is not x86-64.
+
+To publish and pin an image, a maintainer:
+
+1. **Publishes it** from `main`: `gh workflow run publish-image.yml --ref main`. The job summary gives the digest and the exact edit to `suite/suite.json`. Nothing uses the image yet.
+2. **Makes the package public**, the first time only: on the organization's Packages page, open `decoder-challenge/worker`, then its settings. A new package can start private, and runs pull without a login. The job summary says if it is not public yet.
+3. **Pins it** in a pull request of its own: make that edit, then run `python verify/check_validator_integrity.py --update`. Before merging, compare the digest in the pull request with the one in the job summary of the publish run: no check can tell that the digest came from that run. Then check the published image itself, which the required checks do not run:
+
+   ```sh
+   python3 runner/worker_image.py prepare
+   uv run python runner/gonogo.py
+   ```
+
+Publish and pin again after any change to those three files. That change must also set `worker_image` back to null, or `tests/test_worker_image.py` fails: until the new image is pinned, runs build from the tree. An official run in progress is not affected, because all its jobs use the commit of `main` it picked; one whose jobs used different images or commits is refused before anything is published. Never delete a published version that a result names.
+
 ## The baselines
 
 The pinned baselines are in `baselines/baselines.py`, with their settings recorded under `baselines` in `suite/suite.json`. `freeze/make_baselines.py` writes each one as an ordinary submission, `submissions/baseline-<name>/`, so it goes through the same pull request, preflight, official run and board as any other entry. Only maintainers may add a submission with `"baseline": true`.

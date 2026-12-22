@@ -587,3 +587,9 @@ def test_a_run_started_on_another_official_workflow_is_refused(tmp_path):
     shutil.rmtree(clone)
     git(tmp_path, "clone", "-q", "--depth=1", up.as_uri(), str(clone))
     assert run_step(script, clone, GITHUB_SHA=shas[0]).returncode == 0
+
+
+def test_publish_checks_that_every_job_used_the_recorded_commit():
+    publish = job("publish")
+    assert "MAIN_SHA: ${{ needs.prepare.outputs.main_sha }}" in publish
+    assert re.search(r'official\.py archive --results results .*--commit "\$MAIN_SHA"', publish)

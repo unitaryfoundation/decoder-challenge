@@ -3,7 +3,7 @@
     python evaluator/official.py prepare --candidate DIR --id ID --commit SHA --out PLAN.json [--rerun]
     python evaluator/official.py dnf     --results DIR --stage A|B [--plan PLAN.json]   # prints a job matrix
     python evaluator/official.py leader-is --results DIR --stage A|B --plan PLAN.json   # prints a job matrix
-    python evaluator/official.py archive --results DIR --out ARCHIVE.tar.gz   # prints its SHA-256
+    python evaluator/official.py archive --results DIR --out ARCHIVE.tar.gz [--commit SHA]   # prints its SHA-256
     python evaluator/official.py publish --envelope ENV.json --plan PLAN.json --run-url URL \
         [--archive-url URL --archive-sha256 HEX]
 
@@ -32,7 +32,9 @@
   records, and packs the run's results into one reproducible .tar.gz. The
   publish job attaches it to a GitHub release per run, so a result can be
   re-scored (evaluate.py rescore) long after the run's 30-day Actions
-  artifacts expire.
+  artifacts expire. It first refuses a run whose jobs did not all use the
+  commit of main the run picked, or used different worker images. Nothing has
+  been written yet at that point.
 - publish refuses a run whose claimed tasks have other reigning records on
   main than when it was prepared. It writes board/results/<id>.json, bound to the evaluated commit and
   tree digest and linking that archive, appends the attempt to the public
@@ -345,6 +347,33 @@ def check_arrays(results):
     return problems, n
 
 
+# The fields of a job's environment record that must agree across a run. Not image_id: while no image is
+# pinned, each job builds its own.
+RUN_WIDE = ("evaluator_commit", "image_digest")
+
+
+def check_one_evaluator(results, commit=None):
+    """Every field of RUN_WIDE on which the run's jobs disagree. A null value counts (an image built by the
+    job is not the pinned one); a record from before the fields existed names nothing, so it is left out.
+    With ``commit``, the one the run picked, every job must also name exactly that commit."""
+    results, problems = pathlib.Path(results), []
+    records = {p.relative_to(results).as_posix(): json.loads(p.read_text()).get("environment") or {}
+               for p in [*sorted(results.glob("*/result.json")), results / "checks.json"] if p.exists()}
+    if commit is not None:
+        wrong = {n: e.get("evaluator_commit") for n, e in records.items() if e.get("evaluator_commit") != commit}
+        if wrong or not records:
+            problems.append(f"evaluator_commit is not {commit}, the commit the run picked: "
+                            + ("; ".join(f"{v} in {n}" for n, v in wrong.items()) or "no job left a record"))
+    for field in RUN_WIDE:
+        seen = {}
+        for name, env in records.items():
+            if field in env:
+                seen.setdefault(env[field], []).append(name)
+        if len(seen) > 1:
+            problems.append(f"{field}: " + "; ".join(f"{v} in {', '.join(names)}" for v, names in seen.items()))
+    return problems
+
+
 class _Hashing:
     """A write-only file that also feeds every byte it writes to a hash."""
 
@@ -361,6 +390,10 @@ class _Hashing:
 
 def cmd_archive(args):
     results = pathlib.Path(args.results)
+    mixed = check_one_evaluator(results, args.commit)
+    if mixed:
+        raise SystemExit("the jobs of this run did not all use one evaluator and one worker image, so nothing is "
+                         "published:\n  " + "\n  ".join(mixed))
     problems, n = check_arrays(results)
     if problems:
         raise SystemExit("the arrays do not match their recorded hashes:\n  " + "\n  ".join(problems))
@@ -508,6 +541,7 @@ def main(argv=None):
     p = sub.add_parser("archive")
     p.add_argument("--results", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--commit", help="the commit of main the run picked, which every job must have used")
     args = ap.parse_args(argv)
     if args.cmd == "publish" and bool(args.archive_url) != bool(args.archive_sha256):
         ap.error("--archive-url and --archive-sha256 go together")

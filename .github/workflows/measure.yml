@@ -109,9 +109,9 @@ jobs:
         run: |
           git clone --quiet --filter=blob:none --no-checkout "$QLDPC_REPO" "$RUNNER_TEMP/qldpc"
           python suite/build.py --board "$RUNNER_TEMP/qldpc"
-      - name: build the worker image
+      - name: the worker image, pinned or built
         if: needs.plan.outputs.phase == 'timing'
-        run: docker build -t decoder-challenge-worker:local -f container/Dockerfile .
+        run: python3 runner/worker_image.py prepare
       - name: timing
         if: needs.plan.outputs.phase == 'timing'
         # A step timeout inside the job's 350 minutes, so a slow job still has time to upload.

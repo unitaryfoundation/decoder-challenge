@@ -41,5 +41,6 @@ Each circuit and model is linted under settings chosen for its track ([#116](htt
 ### Running a decoder
 
 - Weights may be `.npz` or `.safetensors`, and their structure is checked ([#32](https://github.com/unitaryfoundation/decoder-challenge/pull/32)).
+- The worker image can be pinned by registry digest, and each result records the image and the evaluator's commit. A run whose jobs differ in either is not published ([#117](https://github.com/unitaryfoundation/decoder-challenge/pull/117)).
 - Every official run archives its arrays in a release, and a result can be recomputed from them ([#34](https://github.com/unitaryfoundation/decoder-challenge/pull/34)).
 - A decoder's output must be regular files ([#72](https://github.com/unitaryfoundation/decoder-challenge/pull/72)) within fixed limits on size and number ([#88](https://github.com/unitaryfoundation/decoder-challenge/pull/88)). An output that cannot be copied out in full is refused ([#97](https://github.com/unitaryfoundation/decoder-challenge/pull/97)).

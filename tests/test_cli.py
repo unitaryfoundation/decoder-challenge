@@ -405,3 +405,18 @@ def test_the_cli_runs_with_the_standard_library_alone():
                        capture_output=True, text=True, cwd=ROOT, env={**os.environ, "PYTHONPATH": ""})
     assert p.returncode == 0, p.stderr
     assert json.loads(p.stdout)["tasks"]
+
+
+def test_preflight_prepares_the_worker_image_and_may_build_it_here(repo, capsys, monkeypatch):
+    # --or-build is the contributor's fallback when the pinned image cannot be used; --no-build skips the step.
+    assert run(capsys, "new", "x", "--author", "a")[0] == 0
+    calls = []
+    monkeypatch.setattr(cli, "need_venv", lambda: "python")
+    monkeypatch.setattr(cli, "need_suite", lambda: None)
+    monkeypatch.setattr(cli.Out, "run", lambda self, cmd, **kw: calls.append([str(c) for c in cmd]) or 1)
+    code, out = run(capsys, "preflight", "x")
+    assert code == 1 and "worker image" in out["error"]
+    assert calls == [[sys.executable, "runner/worker_image.py", "prepare", "--or-build", "--tag", cli.IMAGE]]
+    calls.clear()
+    assert run(capsys, "preflight", "x", "--no-build")[0] == 1
+    assert calls and not any("worker_image.py" in c for cmd in calls for c in cmd)
