@@ -15,43 +15,54 @@
    "observables": 1,
    "mechanisms": 1970,
    "emlint": {
+    "profile": "graphlike",
+    "extra_checks": [
+     "null_mechanism"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 1,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": true
+    },
     "circuit": {
-     "exit": 0,
-     "checks": {
-      "CIRC001": "pass",
-      "CIRC002": "pass",
-      "CIRC003": "pass",
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "skipped"
     },
     "dem": {
-     "exit": 0,
-     "checks": {
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "fail (info)",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "skipped"
     }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
    }
   },
   "surface-memory.25-1-5-z-p0.001": {
@@ -63,43 +74,54 @@
    "observables": 1,
    "mechanisms": 1967,
    "emlint": {
+    "profile": "graphlike",
+    "extra_checks": [
+     "null_mechanism"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 1,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": true
+    },
     "circuit": {
-     "exit": 0,
-     "checks": {
-      "CIRC001": "pass",
-      "CIRC002": "pass",
-      "CIRC003": "pass",
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "skipped"
     },
     "dem": {
-     "exit": 0,
-     "checks": {
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "fail (info)",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "skipped"
     }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
    }
   },
   "qldpc-memory.72-12-6-x-p0.004": {
@@ -111,43 +133,51 @@
    "observables": 12,
    "mechanisms": 16200,
    "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 12,
+     "expected_redundancy": 6
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
     "circuit": {
-     "exit": 0,
-     "checks": {
-      "CIRC001": "pass",
-      "CIRC002": "pass",
-      "CIRC003": "pass",
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
     },
     "dem": {
-     "exit": 0,
-     "checks": {
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
     }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
    }
   },
   "qldpc-memory.72-12-6-z-p0.004": {
@@ -159,43 +189,51 @@
    "observables": 12,
    "mechanisms": 16164,
    "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 12,
+     "expected_redundancy": 6
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
     "circuit": {
-     "exit": 0,
-     "checks": {
-      "CIRC001": "pass",
-      "CIRC002": "pass",
-      "CIRC003": "pass",
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
     },
     "dem": {
-     "exit": 0,
-     "checks": {
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
     }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
    }
   },
   "qldpc-memory.56-6-7-x-p0.004": {
@@ -207,43 +245,51 @@
    "observables": 6,
    "mechanisms": 14784,
    "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
     "circuit": {
-     "exit": 0,
-     "checks": {
-      "CIRC001": "pass",
-      "CIRC002": "pass",
-      "CIRC003": "pass",
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
     },
     "dem": {
-     "exit": 0,
-     "checks": {
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
     }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
    }
   },
   "qldpc-memory.56-6-7-z-p0.004": {
@@ -255,43 +301,51 @@
    "observables": 6,
    "mechanisms": 14784,
    "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
     "circuit": {
-     "exit": 0,
-     "checks": {
-      "CIRC001": "pass",
-      "CIRC002": "pass",
-      "CIRC003": "pass",
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
     },
     "dem": {
-     "exit": 0,
-     "checks": {
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
     }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
    }
   },
   "qldpc-memory.48-4-7-x-p0.0035": {
@@ -303,43 +357,51 @@
    "observables": 4,
    "mechanisms": 12000,
    "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
     "circuit": {
-     "exit": 0,
-     "checks": {
-      "CIRC001": "pass",
-      "CIRC002": "pass",
-      "CIRC003": "pass",
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
     },
     "dem": {
-     "exit": 0,
-     "checks": {
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
     }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
    }
   },
   "qldpc-memory.48-4-7-z-p0.0035": {
@@ -351,43 +413,51 @@
    "observables": 4,
    "mechanisms": 12000,
    "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
     "circuit": {
-     "exit": 0,
-     "checks": {
-      "CIRC001": "pass",
-      "CIRC002": "pass",
-      "CIRC003": "pass",
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
     },
     "dem": {
-     "exit": 0,
-     "checks": {
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
     }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
    }
   },
   "surface-memory.49-1-7-x-p0.002": {
@@ -399,43 +469,54 @@
    "observables": 1,
    "mechanisms": 6091,
    "emlint": {
+    "profile": "graphlike",
+    "extra_checks": [
+     "null_mechanism"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 1,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": true
+    },
     "circuit": {
-     "exit": 0,
-     "checks": {
-      "CIRC001": "pass",
-      "CIRC002": "pass",
-      "CIRC003": "pass",
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "skipped"
     },
     "dem": {
-     "exit": 0,
-     "checks": {
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "fail (info)",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "skipped"
     }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
    }
   },
   "surface-memory.49-1-7-z-p0.002": {
@@ -447,43 +528,54 @@
    "observables": 1,
    "mechanisms": 6090,
    "emlint": {
+    "profile": "graphlike",
+    "extra_checks": [
+     "null_mechanism"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 1,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": true
+    },
     "circuit": {
-     "exit": 0,
-     "checks": {
-      "CIRC001": "pass",
-      "CIRC002": "pass",
-      "CIRC003": "pass",
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "pass",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "skipped"
     },
     "dem": {
-     "exit": 0,
-     "checks": {
-      "DEM001": "pass",
-      "DEM002": "pass",
-      "DEM003": "pass",
-      "DEM004": "pass",
-      "DEM005": "fail (info)",
-      "DEM006": "pass",
-      "DEM007": "pass",
-      "DEM008": "pass",
-      "DEM010": "pass",
-      "DEM011": "skipped",
-      "DEM012": "skipped",
-      "DEM013": "pass"
-     }
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "skipped"
     }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
    }
   }
  }

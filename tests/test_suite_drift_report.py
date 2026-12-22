@@ -52,6 +52,18 @@ def test_planted_suite_drift_is_reported(tmp_path):
     assert "result `failure`" in text and "Run: https://example.invalid/run/1" in text
 
 
+def test_provisional_circuit_checks_are_compared_only_under_the_pinned_emlint():
+    pinned = json.loads((ROOT / "suite" / "tasks" / "MANIFEST.json").read_text())
+    built = json.loads(json.dumps(pinned))
+    tid = sorted(built["tasks"])[0]
+    built["tasks"][tid]["emlint_provisional"] = {"CIRC999": "pass"}
+    (line,) = R.suite_drift(built, pinned)
+    assert f"`{tid}` `emlint_provisional`" in line
+    built["emlint"] = "emlint 9.9.9"
+    (line,) = R.suite_drift(built, pinned)
+    assert line.startswith("- `emlint`")
+
+
 def test_planted_schema_drift_is_reported(tmp_path):
     built = _tree(tmp_path)
     schema = tmp_path / "schemas" / "submission.schema.json"
