@@ -4,8 +4,9 @@
 
 Run on the pinned runner image only (ubuntu-24.04 on GitHub Actions), one
 container at a time, with the worker image built from container/Dockerfile.
-For each decoder (an attribute of baselines/baselines.py) it runs the
-container the way an official run does, on both bases of the task:
+For each decoder (one of baselines/baselines.py, or a Relay-BP setting of
+tune.grid in freeze/params.json, as sweep.variant_settings resolves it) it runs
+the container the way an official run does, on both bases of the task:
 
 1. with zero shots, which measures the fixed cost: container start, imports
    and compiling both models;
@@ -29,6 +30,7 @@ import numpy as np
 import stim
 
 import common
+import sweep
 
 ROOT = common.ROOT
 import sys  # noqa: E402
@@ -45,7 +47,22 @@ def sample(task, shots, chunk=0):
     return seed, dets, obs, circuit.num_observables
 
 
-def run_once(tasks, decoder, shots, image, workdir, label, timeout_s):
+def submission_for(decoder, settings, workdir):
+    """The directory the container mounts as the submission, whose baselines module has `decoder`:
+    baselines/ itself, or, for a setting only the tuning grid has (`settings` not None), a copy of
+    baselines.py under `workdir` with that one decoder added, as sweep.make_decoder builds it."""
+    if settings is None:
+        return ROOT / "baselines"
+    d = pathlib.Path(workdir) / "submission"
+    d.mkdir()
+    d.chmod(0o755)  # mounted read-only; the container runs as uid 65534
+    f = d / "baselines.py"
+    f.write_text((ROOT / "baselines" / "baselines.py").read_text() + f"\n{decoder} = relay(**{settings!r})\n")
+    f.chmod(0o644)
+    return d
+
+
+def run_once(tasks, decoder, shots, image, workdir, label, timeout_s, submission=ROOT / "baselines"):
     inp = pathlib.Path(workdir) / f"{label}-in"
     out = pathlib.Path(workdir) / f"{label}-out"
     inp.mkdir()
@@ -62,7 +79,7 @@ def run_once(tasks, decoder, shots, image, workdir, label, timeout_s):
         np.save(inp / f"{b}_dets.npy", dets, allow_pickle=False)
         expected[b], truth[b], seeds[b] = (shots, no), np.unpackbits(obs, axis=1, bitorder="little")[:, :no], seed
     w = common.suite()["worker"]
-    r = sandbox.run(timeout_s=timeout_s, decoder=f"baselines:{decoder}", submission=ROOT / "baselines",
+    r = sandbox.run(timeout_s=timeout_s, decoder=f"baselines:{decoder}", submission=submission,
                     inputs=inp, out=out, name=f"timing-{label}-{os.getpid()}", image=image,
                     memory_mb=w["memory_mb"], cpus=w["cpus"], pids=w["pids"])
     rec = {"shots_per_basis": shots, "seeds": seeds, "status": r["status"], "exit": r["exit"],
@@ -82,19 +99,22 @@ def run_once(tasks, decoder, shots, image, workdir, label, timeout_s):
     return rec
 
 
-def time_decoder(tasks, decoder, image, target_s, max_shots, timeout_s):
+def time_decoder(tasks, decoder, settings, image, target_s, max_shots, timeout_s):
     # Removed with sandbox.remove_tree, as the evaluator does: a worker can leave entries in /out that
     # the evaluator's user cannot delete, which would make tempfile.TemporaryDirectory raise at exit.
     with sandbox.work_dir(image, dir=os.environ.get("RUNNER_TEMP")) as wd:
-        zero = run_once(tasks, decoder, 0, image, wd, "zero", timeout_s)
-        probe = run_once(tasks, decoder, 50, image, wd, "probe", timeout_s)
+        sub = submission_for(decoder, settings, wd)
+        zero = run_once(tasks, decoder, 0, image, wd, "zero", timeout_s, sub)
+        probe = run_once(tasks, decoder, 50, image, wd, "probe", timeout_s, sub)
         res = {"decoder": decoder, "zero": zero, "probe": probe}
+        if settings is not None:
+            res["settings"] = settings
         if zero.get("failures") is None or probe.get("failures") is None:
             res["error"] = "the zero-shot or probe run failed"
             return res
         per = max((probe["wall_seconds"] - zero["wall_seconds"]) / 100, 1e-6)
         n = int(min(max_shots, max(100, target_s / (2 * per))))
-        main = run_once(tasks, decoder, n, image, wd, "main", timeout_s)
+        main = run_once(tasks, decoder, n, image, wd, "main", timeout_s, sub)
         res["main"] = main
         if main.get("failures") is not None:
             res["fixed_seconds"] = zero["wall_seconds"]
@@ -106,7 +126,8 @@ def time_decoder(tasks, decoder, image, target_s, max_shots, timeout_s):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--task", required=True, help="<track>.<code>; both bases run")
-    ap.add_argument("--decoders", nargs="+", required=True, help="attributes of baselines/baselines.py")
+    ap.add_argument("--decoders", nargs="+", required=True,
+                    help="decoders of baselines/baselines.py or settings of tune.grid")
     ap.add_argument("--out", required=True)
     ap.add_argument("--image", default=sandbox.IMAGE)
     ap.add_argument("--target-seconds", type=float, default=240.0)
@@ -115,6 +136,7 @@ def main(argv=None):
     ap.add_argument("--tag", default="", help="a label for this repeat, e.g. the matrix index")
     args = ap.parse_args(argv)
     tasks = common.task_pair(args.task)
+    settings = {d: sweep.variant_settings(d) for d in args.decoders}  # an unknown name stops before any run
     image_id = sandbox._docker("image", "inspect", "-f", "{{.Id}}", args.image).stdout.strip()
     rec = {"phase": "timing", "task": args.task, "tag": args.tag, "environment": common.environment(),
            "image": args.image, "image_id": image_id, "worker": common.suite()["worker"], "decoders": []}
@@ -122,7 +144,7 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     receipt = out / f"timing-{args.task}{'-' + args.tag if args.tag else ''}.json"
     for d in args.decoders:
-        r = time_decoder(tasks, d, args.image, args.target_seconds, args.max_shots, args.timeout_seconds)
+        r = time_decoder(tasks, d, settings[d], args.image, args.target_seconds, args.max_shots, args.timeout_seconds)
         rec["decoders"].append(r)
         print(json.dumps({k: r.get(k) for k in ("decoder", "fixed_seconds", "seconds_per_shot", "lfr_pooled", "error")}),
               flush=True)
