@@ -14,7 +14,9 @@ import stat
 import subprocess
 import sys
 
+import numpy as np
 import pytest
+from scipy.stats import binom
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("decoder_cli", ROOT / "cli" / "decoder.py")
@@ -22,6 +24,9 @@ cli = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cli)
 
 import check_submissions_format as fmt  # noqa: E402  (verify/ is on the path, see conftest.py)
+
+sys.path.insert(0, str(ROOT / "site"))
+import site_limits  # noqa: E402
 
 
 @pytest.fixture
@@ -227,20 +232,40 @@ def test_pr_reports_the_preflight(repo, capsys):
 
 def test_mde_matches_the_rules():
     # RULES.md, "Shot budgets": about 6.3% at F = 5,300 r, whatever r is.
-    for r in cli.DISCORDANCE:
-        assert cli.mde(5300 * r, r) == pytest.approx(0.063, abs=0.001)
-    assert cli.mde(1000, 0.3) < cli.mde(100, 0.3) < cli.mde(100, 1.0)
-    assert cli.mde(0, 0.3) is None and cli.mde(None, 1.0) is None
-    assert cli.mde(1, 1.0) is None  # no reduction up to 100% is detectable
+    for r in site_limits.DISCORDANCE:
+        assert site_limits.mde(5300 * r, r) == pytest.approx(0.063, abs=0.001)
+    assert site_limits.mde(1000, 0.3) < site_limits.mde(100, 0.3) < site_limits.mde(100, 1.0)
+    assert site_limits.mde(0, 0.3) is None and site_limits.mde(None, 1.0) is None
+    assert site_limits.mde(1, 1.0) is None  # no reduction up to 100% is detectable
 
 
 @pytest.mark.parametrize("failures", [20, 50, 100, 200, 500, 2000])
 def test_mde_never_exceeds_r(failures):
     # The relative reduction is (wins - losses) / F <= r: an MDE above r cannot occur and is None.
-    for r in cli.DISCORDANCE:
-        m = cli.mde(failures, r)
+    for r in site_limits.DISCORDANCE:
+        m = site_limits.mde(failures, r)
         assert m is None or m <= r
-    assert cli.mde(41, 0.3) is None and cli.mde(41, 1.0) is not None  # qldpc-memory.56-6-7 at its draft budget
+    assert site_limits.mde(35, 0.3) is None and site_limits.mde(35, 1.0) is not None
+
+
+@pytest.mark.parametrize("failures, r", [(41, 0.3), (41, 1.0), (55, 0.3), (79, 1.0), (300, 0.3), (300, 1.0)])
+def test_mde_has_80_percent_power_under_the_evaluators_test(failures, r):
+    # RULES.md, "Significant records", with its thresholds written out: p <= 0.01 / 4 and a cut of at
+    # least 5% on seed A, p <= 0.05 on seed B, and a cut of at least 5% on both seeds together.
+    delta, seeds = site_limits.mde(failures, r), 40_000
+    rng = np.random.default_rng(0)
+    wins = rng.poisson(failures * (r + delta) / 2, (2, seeds))
+    losses = rng.poisson(failures * (r - delta) / 2, (2, seeds))
+    p = binom.sf(wins - 1, wins + losses, 0.5)  # evaluator/stats.py, mcnemar_one_sided
+    net = wins - losses
+    record = (p[0] <= 0.0025) & (net[0] >= 0.05 * failures) & (p[1] <= 0.05) & (net.sum(0) >= 0.1 * failures)
+    assert record.mean() == pytest.approx(0.8, abs=0.02)
+
+
+def test_the_exact_and_approximate_limits_meet():
+    at = site_limits.EXACT_UP_TO
+    for r in site_limits.DISCORDANCE:
+        assert site_limits.mde(at, r) == pytest.approx(site_limits.mde(at + 1, r), rel=0.03)
 
 
 def test_targets_reads_the_board(capsys):
