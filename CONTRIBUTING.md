@@ -78,7 +78,7 @@ The freeze measurements in `freeze/` (timing, the pilot, the main run and the ba
 4. **Merge the submission** once the run's `prepare` job has passed. Updating its branch from `main` is fine from then on, since the result is bound to the contents of `submissions/<id>/` and not to the branch. An entry merged before its run can still be run, with the same command. Other merges cannot change the scoring from then on either: every job that scores uses the commit of `main` that `prepare` picked. Only `publish` uses `main` as it is by then.
 5. **Merge the results pull request** the run opens. Close and reopen it first, as described below, so that its checks run.
 
-If a run fails, read the failed job before starting it again. A failure in `prepare` names what it refused; a runner or network error can be rerun with `gh run rerun <run id> --failed`.
+If a run fails, read the failed job before starting it again. A failure in `prepare` names what it refused; a runner or network error can be rerun with `gh run rerun <run id> --failed`. A rerun scores with the commit of `main` the run first picked, and `publish` refuses it if a reigning record it claims has moved since: start a new run then.
 
 ## Results and reigning records
 

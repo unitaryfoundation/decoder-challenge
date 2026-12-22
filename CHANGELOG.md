@@ -26,6 +26,7 @@ Four ranked tasks, each in both memory bases ([#2](https://github.com/unitaryfou
 - The time cap is ten times serial BP+LSD-0, measured in the same job on the same CPU ([#35](https://github.com/unitaryfoundation/decoder-challenge/pull/35)), from at least 300 shots per basis ([#54](https://github.com/unitaryfoundation/decoder-challenge/pull/54)).
 - Only a valid entry can set a record, and only on the tasks it claims ([#28](https://github.com/unitaryfoundation/decoder-challenge/pull/28)). A general record also replaces the `instance_specific` leader it beats ([#10](https://github.com/unitaryfoundation/decoder-challenge/pull/10)).
 - A reigning record that does not finish is rerun once. If it still does not finish, the claim gets a fresh pair of seeds under the same attempt ([#74](https://github.com/unitaryfoundation/decoder-challenge/pull/74)).
+- Every job that scores a run uses one commit of `main`, picked when the run starts. A verdict against a reigning record that has moved since is not published ([#120](https://github.com/unitaryfoundation/decoder-challenge/pull/120)).
 - A decoder already entered for the same task is refused ([#87](https://github.com/unitaryfoundation/decoder-challenge/pull/87)).
 - At the freeze, every merged draft entry is rerun on the frozen values, at no cost to its authors' attempts ([#109](https://github.com/unitaryfoundation/decoder-challenge/pull/109)).
 

@@ -96,7 +96,19 @@ jobs:
       # Not github.sha: that is main when the run was started, and a run can wait in line for hours.
       - name: the commit of main that every later job up to final uses
         id: main
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          # Set apart, so that a failure stops the job: an empty ref would check out github.sha.
+          sha=$(git rev-parse HEAD)
+          printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # The steps come from the commit the run was started on, and the scripts they call from the one above.
+      - name: this workflow is the one on main
+        run: |
+          if [ "$GITHUB_SHA" != "$(git rev-parse HEAD)" ]; then
+            git fetch --quiet --depth=1 origin "$GITHUB_SHA"
+            git diff --exit-code "$GITHUB_SHA" HEAD -- .github/workflows/official.yml \
+              || { echo "official.yml changed on main since this run was started: start a new run"; exit 1; }
+          fi
       # Later jobs load reigning records from submissions/<id>/ on main. A record whose directory
       # changed after its run (or a leader with no bound result) must stop the run before any decode.
       - name: every record on main is bound to the submission it evaluated
@@ -530,6 +542,7 @@ jobs:
           SID: ${{ inputs.submission_id }}
           PR: ${{ inputs.pr_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MAIN_SHA: ${{ needs.prepare.outputs.main_sha }}
         run: |
           name="arrays-$SID-$GITHUB_RUN_ID.tar.gz"
           tag="official/$SID/$GITHUB_RUN_ID"
@@ -542,7 +555,7 @@ jobs:
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            gh release create "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --target "$MAIN_SHA" \
               --latest=false --title "Official run arrays: $SID (run $GITHUB_RUN_ID)" \
               --notes "The detection events, observables and per-shot failure masks of the official run $RUN_URL (pull request #$PR). Archive SHA-256: $sha. Re-score with: python evaluator/evaluate.py rescore --archive $name --envelope board/results/$SID.json$rerun"
           fi
