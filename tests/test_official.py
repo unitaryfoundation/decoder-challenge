@@ -75,7 +75,7 @@ def test_prepare_fixes_the_claim_and_lists_tasks(tmp_path, board, capsys):
     plan = json.loads((tmp_path / "plan.json").read_text())
     assert plan["claims"] == ["qldpc-memory.72-12-6"] and plan["tracks"] == ["qldpc-memory"]
     assert plan["task_version"] == official.suite_version()
-    assert len(json.loads(capsys.readouterr().out)["include"]) == 2
+    assert len(json.loads(capsys.readouterr().out)["include"]) == 16 + 1  # the claimed task's shards, and one for the other
     assert plan["submission_commit"] == SHA
     assert plan["submission_tree_sha256"] == official.tree_sha256(c / "submissions" / "my-decoder")
 
@@ -467,7 +467,9 @@ def _decoders(res, task, stage, suffix="", **dnf):
 
 def _dnf(res, stage, capsys, plan=None):
     official.main(["dnf", "--results", str(res), "--stage", stage] + (["--plan", plan] if plan else []))
-    return json.loads(capsys.readouterr().out)["include"]
+    jobs = json.loads(capsys.readouterr().out)["include"]
+    assert all(j.pop("shard") == 0 for j in jobs)
+    return jobs
 
 
 def test_dnf_lists_a_dnf_leader_of_a_claimed_task_for_its_rerun(tmp_path, capsys):
@@ -540,7 +542,7 @@ def test_a_fresh_seed_pair_is_owed_and_rerun_under_the_same_attempt(tmp_path, bo
     assert plan2["claims"] == [T2] and plan2["tasks"] == [T2]
     assert plan2["protocol_rerun"] == {"attempt_run_url": "https://example.org/1", "envelope_sha256": "ee" * 32,
                                        "tasks": [T2]}
-    assert json.loads(capsys.readouterr().out)["include"] == [{"task": T2}]  # stdout: the matrix only
+    assert json.loads(capsys.readouterr().out)["include"] == [{"task": T2, "shard": k} for k in range(16)]  # stdout: the matrix only
     # Run 2 decodes T2 alone, on fresh seeds A and B, and wins it.
     env2 = {"label": "official", "envelope_sha256": "ff" * 32, "claim": plan2, "checks": {"passed": True},
             "tasks": {T2: _result(T2, 0.015, seed="B2")}, "valid_tasks": {T2: True},
@@ -673,3 +675,9 @@ def test_a_verdict_against_a_record_that_has_moved_is_not_published(tmp_path, bo
         official.main(args)
     assert (board / "results" / "my-decoder.json").exists() is not refused
     assert (board / "attempts.json").exists() is not refused
+
+
+def test_a_claimed_task_gets_the_suites_shards_and_an_unclaimed_one_gets_one():
+    plan = {"shards": {"a": 2, "b": 1}}
+    assert official.shard_jobs(plan, ["a", "b"]) == [{"task": "a", "shard": 0}, {"task": "a", "shard": 1},
+                                                     {"task": "b", "shard": 0}]

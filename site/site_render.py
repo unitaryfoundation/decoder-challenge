@@ -4,8 +4,9 @@
 #   adapted: decoder site constants, the submit link, and attempt-ledger and FAQ links in the navigation;
 #     md_to_html tokenises inline Markdown before escaping each piece, links only to absolute http(s) URLs
 #     through safe_url, keeps image syntax literal, caps headings at h5, and drops a leading byte-order mark and
-#     control and bidirectional characters; upstream's og-image share card and
-#     fieldnotes link not ported (this board builds no card and has no fieldnotes page); otherwise unchanged
+#     control and bidirectional characters; upstream's
+#     fieldnotes link not ported (this board has no fieldnotes page); a skip link, the fonts served from the site,
+#     and a footer block that links the three challenges; otherwise unchanged
 """Shared HTML helpers: site URLs, safe URL and JSON embedding, the page head and Markdown.
 
 Also the author formatting, and the hero and footer every page carries.
@@ -29,6 +30,19 @@ SITE_DESCRIPTION = (
     "An open, automatically evaluated leaderboard for quantum error-correction decoders: every "
     "entry runs in an isolated container on fresh shots of pinned memory experiments and is "
     "ranked by block logical failure rate."
+)
+
+# The preview card build.py draws (site_og_image.py), below SITE_URL.
+OG_IMAGE_PATH = "og-image.png"
+OG_IMAGE_ALT = "Decoder Challenge: better decoders for quantum error correction"
+
+# The Unitary Foundation's challenges: name, URL and one line each. The footer lists all three, so the
+# same block can go on each of the three sites.
+CHALLENGES = (
+    ("QEC Challenge", "https://qecchallenge.com/", "Find better quantum error-correcting codes."),
+    ("Decoder Challenge", SITE_URL + "/", "Build better decoders for those codes."),
+    ("Synthesis Challenge", "https://unitaryfoundation.github.io/synthesis-challenge/",
+     "Find cheaper fault-tolerant circuits for Hamiltonian evolution."),
 )
 
 # Plausible's per-site script URL is public configuration, not a secret. None
@@ -115,9 +129,8 @@ def plausible_snippet(custom_properties=None):
 def discovery_meta(title, path, description):
     """Return the description, canonical URL and OpenGraph/Twitter tags.
 
-    ``path`` is the page's path below SITE_URL ("" for the board). There is no
-    share image, so the Twitter card is the text-only "summary" and og:image is
-    left out; Twitter reads the title and description from the og: tags.
+    ``path`` is the page's path below SITE_URL ("" for the board). Twitter
+    reads the title and description from the og: tags.
     """
     url = html.escape(f"{SITE_URL}/{path}", quote=True)
     t = html.escape(title, quote=True)
@@ -127,7 +140,18 @@ def discovery_meta(title, path, description):
         f'<link rel=canonical href="{url}">'
         f'<meta property=og:type content=website><meta property=og:site_name content="{SITE_NAME}">'
         f'<meta property=og:title content="{t}"><meta property=og:description content="{dsc}">'
-        f'<meta property=og:url content="{url}"><meta name=twitter:card content=summary>'
+        f'<meta property=og:url content="{url}">'
+    )
+
+
+def share_image_meta():
+    """Return the tags that show the preview card (site_og_image.py) beside a shared link."""
+    return (
+        f'<meta property=og:image content="{SITE_URL}/{OG_IMAGE_PATH}">'
+        "<meta property=og:image:type content=image/png>"
+        "<meta property=og:image:width content=1200><meta property=og:image:height content=630>"
+        f'<meta property=og:image:alt content="{html.escape(OG_IMAGE_ALT, quote=True)}">'
+        "<meta name=twitter:card content=summary_large_image>"
     )
 
 
@@ -143,15 +167,11 @@ def head(title, rel="", page_properties=None, path=None, description=None):
             '<meta name=viewport content="width=device-width,initial-scale=1">',
             f"<title>{html.escape(title)}</title>",
             discovery_meta(title, path, description or SITE_DESCRIPTION) if path is not None else "",
+            share_image_meta(),
             f'<link rel=icon type="image/svg+xml" href="{rel}favicon.svg">',
-            '<link rel=preconnect href="https://fonts.googleapis.com">',
-            '<link rel=preconnect href="https://fonts.gstatic.com" crossorigin>',
-            '<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;'
-            "600;700&family=Space+Grotesk:wght@500;700&family=Space+Mono:wght@400;"
-            '700&display=swap" rel=stylesheet>',
             f'<link rel=stylesheet href="{rel}style.css">',
             plausible_snippet(page_properties),
-            f"</head><body>{MARK_SPRITE}",
+            f'</head><body><a class=skip href="#main">Skip to content</a>{MARK_SPRITE}',
         ]
     )
 
@@ -341,6 +361,12 @@ def suite_line(version, frozen):
     return f'{name} (<a href="{REPO}/CHANGELOG.md">changelog</a>)'
 
 
+def challenges_block():
+    """The footer's list of the three challenges, the same on each of their sites."""
+    items = "".join(f'<li><a href="{url}">{name}</a><span>{line}</span></li>' for name, url, line in CHALLENGES)
+    return f'<nav class=challenges aria-label="Unitary Foundation challenges"><ul>{items}</ul></nav>'
+
+
 def page_footer(rel=""):
     suite = json.loads((pathlib.Path(__file__).resolve().parent.parent / "suite" / "suite.json").read_text())
     return (
@@ -359,6 +385,7 @@ def page_footer(rel=""):
         f'<a href="{rel}leaderboard.csv">leaderboard.csv</a>'
         f'<a href="{rel}references.html">References</a>'
         "</nav></div>"
+        + challenges_block() +
         "<div class=footbar>&copy; 2026 &middot; Built by "
         '<a href="https://unitary.foundation">Unitary Foundation</a> '
         f'&middot; <a href="{REPO}/LICENSE">Apache 2.0</a> &middot; {suite_line(suite['version'], suite['frozen'])}</div></footer>'
