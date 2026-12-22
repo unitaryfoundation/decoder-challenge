@@ -2,7 +2,9 @@
 
 import hashlib
 import json
+import multiprocessing
 import pathlib
+import subprocess
 import sys
 
 import numpy as np
@@ -15,6 +17,7 @@ import baselines as B  # noqa: E402
 import d1  # noqa: E402
 import plan  # noqa: E402
 import sweep  # noqa: E402
+import timing  # noqa: E402
 
 TASK = "surface-memory.49-1-7"
 BUILT = (ROOT / "suite" / "tasks" / f"{TASK}-x-p0.002.dem").exists()
@@ -24,18 +27,76 @@ needs_suite = pytest.mark.skipif(not BUILT, reason="the suite is not built")
 # ---------------------------------------------------------------- decoders and plan
 
 
-def test_every_planned_variant_and_timed_decoder_is_a_baseline():
-    for phase in ("sweep", "timing"):
-        for job in plan.plan(phase):
-            names = job.get("variant") or job.get("decoders")
-            for name in names.split():
-                assert isinstance(getattr(B, name), B.sinter.Decoder), name
+def with_picks(monkeypatch, *names):
+    """params.json with `names` timed on the qLDPC track and confirmed on one of its tasks."""
+    params = json.loads(json.dumps(plan.PARAMS))
+    params["timing"]["decoders"]["qldpc-memory"] = ["bplsd", *names]
+    params["confirm"].update(screen_run=1, variants={**params["confirm"]["variants"],
+                                                     "qldpc-memory.72-12-6": list(names)})
+    monkeypatch.setattr(plan, "PARAMS", params)
+    monkeypatch.setattr(sweep, "PARAMS", params)
+    return params
+
+
+def test_every_planned_variant_and_timed_decoder_resolves(monkeypatch):
     settings = sweep.tune_settings()
+    planned = {phase: plan.plan(phase) for phase in ("sweep", "timing")}
+    with_picks(monkeypatch, *settings)  # any setting of the grid can be the pick
+    planned.update({"timing with picks": plan.plan("timing"), "confirm": plan.plan("confirm")})
+    for phase, jobs in planned.items():
+        for job in jobs:
+            for name in (job.get("variant") or job.get("decoders")).split():
+                assert isinstance(sweep.make_decoder(name, sweep.variant_settings(name)), B.sinter.Decoder), name
+    for name, kw in settings.items():  # and it runs as it was tuned
+        assert sweep.variant_settings(name) == (None if name in B.RELAY_GRID else kw), name
     for job in plan.plan("tune"):
         for name in job["names"].split(","):
-            assert isinstance(sweep.tune_decoder(name), B.sinter.Decoder), name
             if name in B.RELAY_GRID:  # a setting tune-1 ran keeps its meaning
                 assert settings[name] == B.RELAY_GRID[name], name
+
+
+def test_a_pick_with_no_settings_stops_the_plan_and_the_run(monkeypatch):
+    params = with_picks(monkeypatch, "relay_n30_g010_bb")
+    assert plan.plan("timing") and plan.plan("confirm")
+    del params["tune"]["grid"]["relay_n30_g010_bb"]
+    for phase in ("timing", "confirm"):
+        with pytest.raises(SystemExit, match="relay_n30_g010_bb.*add each to one of them"):
+            plan.plan(phase)
+    for name in ("relay_n30_g010_bb", "np", "relay"):  # an attribute that is no decoder is not one either
+        with pytest.raises(SystemExit, match="neither a decoder of baselines/baselines.py nor a setting"):
+            sweep.variant_settings(name)
+
+
+def test_the_timed_decoder_of_a_pick_is_the_tuned_one(tmp_path):
+    """The container imports baselines from the directory timing.py mounts, so import it from there."""
+    assert timing.submission_for("bplsd", None, tmp_path) == ROOT / "baselines"
+    name = "relay_n10_g010_bb_l600"
+    kw = sweep.variant_settings(name)
+    d = timing.submission_for(name, kw, tmp_path)
+    code = ("import sys, json; sys.path.insert(0, sys.argv[1]); import baselines as B; seen = {}\n"
+            "B._RelayMember = lambda H, p, **kw: seen.update(kw)\n"
+            "getattr(B, sys.argv[2]).make(None, None); print(json.dumps([B.__file__, seen]))")
+    r = subprocess.run([sys.executable, "-c", code, str(d), name], capture_output=True, text=True, check=True)
+    assert json.loads(r.stdout) == [str(d / "baselines.py"), json.loads(json.dumps(kw))]
+
+
+@pytest.mark.parametrize("per", [None, 1, 3])
+def test_a_tune_job_takes_at_most_chunks_per_job_chunks(monkeypatch, per):
+    params = json.loads(json.dumps(plan.PARAMS))
+    params["tune"].update(chunks={TASK: 7}, chunks_per_job=per)
+    monkeypatch.setattr(plan, "PARAMS", params)
+    want = {None: ["0:7"], 1: [f"{i}:1" for i in range(7)], 3: ["0:3", "3:3", "6:1"]}[per]
+    for basis in ("X", "Z"):
+        assert [j["chunks"] for j in plan.plan("tune") if j["basis"] == basis] == want
+
+
+@pytest.mark.parametrize("groups", [{"n10": "relay_n10_"}, {"all": "relay_", "n10": "relay_n10_"}])
+def test_groups_that_drop_or_repeat_a_setting_are_refused(monkeypatch, groups):
+    params = json.loads(json.dumps(plan.PARAMS))
+    params["tune"]["groups"] = groups
+    monkeypatch.setattr(plan, "PARAMS", params)
+    with pytest.raises(SystemExit, match="exactly one group"):
+        plan.plan("tune")
 
 
 def test_the_planner_knows_the_tuning_grid_without_importing_it(monkeypatch):
@@ -70,11 +131,32 @@ def test_the_tuning_grid_is_named_by_what_it_runs_on_its_own_seeds(monkeypatch):
                                                     "set_max_iter": 120}}
     with pytest.raises(SystemExit, match="named relay_n20_g010_bb_i120"):
         sweep.tune_settings()
+    for n in B.RELAY_GRID:
+        s = B.RELAY_GRID[n]
+        assert sweep.tune_name(dict(s, interval=n[-2:])) == n
     # Every seed range of the freeze is apart from every other, task by task.
     starts = sorted(sweep.common.seed_for(r, t, 0) for r in sweep.common.SEED_RANGES
                     for t in json.loads((ROOT / "suite" / "tasks" / "MANIFEST.json").read_text())["tasks"])
     assert all(b - a >= 10_000_000 for a, b in zip(starts, starts[1:]))
     assert sweep.PARAMS["tune"].get("seed_range", "tune") in sweep.common.SEED_RANGES
+
+
+@pytest.mark.parametrize("name, change, message", [
+    ("relay_n10_g010_bb", {"gamma0": 0.104}, "at most two decimals"),
+    ("relay_n10_g035_bb", {"gamma0": 0.354}, "at most two decimals"),
+    ("relay_n10_g028_bb", {"gamma0": 0.29}, "named relay_n10_g029_bb"),
+    ("relay_n10_g010_bb", {"gamma0": "0.1"}, "gamma0 must be a number"),
+    ("relay_n10_g010_bb", {"gamma0": float("nan")}, "gamma0 must be a number"),
+    ("relay_n10_g010_xx", {"interval": "xx"}, "interval must be one of"),
+    ("relay_n10_g010_bb", {"interval": ["bb"]}, "interval must be one of"),
+    ("relay_n10_g010_bb", {"stop_nconv": "10"}, "stop_nconv must be a positive integer"),
+])
+def test_a_setting_its_name_does_not_say_exactly_is_refused(monkeypatch, name, change, message):
+    params = json.loads(json.dumps(sweep.PARAMS))
+    params["tune"]["grid"] = {name: {"stop_nconv": 10, "gamma0": 0.1, "interval": "bb", **change}}
+    monkeypatch.setattr(sweep, "PARAMS", params)
+    with pytest.raises(SystemExit, match=message):
+        sweep.tune_settings()
 
 
 def test_the_screen_plan_fits_one_matrix_and_covers_both_bases():
@@ -385,7 +467,7 @@ def test_a_lost_tune_job_takes_its_settings_out_of_the_pick(pinned, tmp_path):
 
 
 @needs_suite
-def test_a_chunk_sampled_differently_across_groups_is_left_out(pinned, tmp_path):
+def test_a_chunk_sampled_differently_across_groups_is_left_out_and_blocks_the_pick(pinned, tmp_path):
     out = tmp_path / "out"
     tune(out)
     shard = next((out / "shards").glob(f"tune-{TASK}-x-*n5*.json"))
@@ -394,10 +476,32 @@ def test_a_chunk_sampled_differently_across_groups_is_left_out(pinned, tmp_path)
     shard.write_text(json.dumps(r))
     s = derive_tune(out)
     assert s["chunks_with_different_shots_across_groups"] == [f"{TASK}-x-p0.002:0"] and s["shots"] == 120
+    assert s["pick"] is None
 
 
 @needs_suite
-def test_a_grid_from_params_runs_in_chunk_shards_and_a_lost_shard_is_left_out_for_all(pinned, tmp_path):
+@pytest.mark.parametrize("field, change", [
+    ("seed range", lambda r: r.update(seed_range="tune2")),
+    ("seed range", lambda r: r.pop("seed_range")),
+    ("settings of relay_n5_g065_sf", lambda r: r["settings"]["relay_n5_g065_sf"].update(gamma0=0.99)),
+    ("settings of relay_n5_g065_sf", lambda r: r.pop("settings")),
+    ("sampled from its seed", lambda r: r["chunks"][1].update(seed=1)),
+])
+def test_a_tune_receipt_of_another_run_is_refused(pinned, tmp_path, field, change):
+    out = tmp_path / "out"
+    tune(out, {"n5": "relay_n5_g065_sf"})
+    shard = next((out / "shards").glob("tune-*.json"))
+    r = json.loads(shard.read_text())
+    change(r)
+    shard.write_text(json.dumps(r))
+    with pytest.raises(SystemExit, match=field):
+        derive_tune(out)
+
+
+@needs_suite
+def test_a_grid_from_params_runs_in_chunk_shards_and_a_lost_shard_blocks_the_pick(pinned, tmp_path, monkeypatch):
+    # Under spawn a worker imports sweep afresh and sees the committed params.json, not this grid.
+    monkeypatch.setattr(sweep, "mp", multiprocessing.get_context("spawn"))
     sweep.PARAMS["tune"].update(seed_range="tune2", groups={"all": "relay_"}, grid={
         "relay_n1_g065_sf": {"stop_nconv": 1, "gamma0": 0.65, "interval": "sf"},
         "relay_n1_g065_sf_i30": {"stop_nconv": 1, "gamma0": 0.65, "interval": "sf", "set_max_iter": 30}})
@@ -413,4 +517,15 @@ def test_a_grid_from_params_runs_in_chunk_shards_and_a_lost_shard_is_left_out_fo
     assert s["shots"] == 160 and s["pick"] in ("relay_n1_g065_sf", "relay_n1_g065_sf_i30") and not s["chunks_not_run"]
     next((out / "shards").glob(f"tune-{TASK}-z-*c00001-00001.json")).unlink()
     s = derive_tune(out)
-    assert s["chunks_not_run"] == [f"{TASK}-z-p0.002:1"] and s["shots"] == 120 and s["pick"]
+    assert s["chunks_not_run"] == [f"{TASK}-z-p0.002:1"] and s["shots"] == 120 and s["pick"] is None
+    assert s["failures"]["relay_n1_g065_sf"] <= 120  # the counts on the chunks left are still reported
+
+
+@needs_suite
+def test_a_pick_only_the_grid_has_can_be_confirmed_under_spawn(pinned, tmp_path, monkeypatch):
+    name = "relay_n1_g065_sf_l20"
+    sweep.PARAMS["tune"]["grid"] = {name: {"stop_nconv": 1, "gamma0": 0.65, "interval": "sf", "num_sets": 20}}
+    monkeypatch.setattr(sweep, "mp", multiprocessing.get_context("spawn"))
+    screen(pinned, tmp_path, variants=(name,), chunks="2:1", stage="confirm")
+    r = json.loads(next((tmp_path / "shards").glob(f"confirm-{TASK}-x-*.json")).read_text())
+    assert r["variant"] == name and r["settings"]["num_sets"] == 20 and r["chunks"][0]["shots"] == 40

@@ -8,6 +8,7 @@ phase runs are fixed by the commit that runs it.
 
 import json
 import pathlib
+import re
 import sys
 
 import common
@@ -26,11 +27,23 @@ def relay_grid_names():
                   for iv in ("bb", "sf"))
 
 
+def check_relay_names(names):
+    """Stop before any job starts when a tuned Relay-BP name has no settings left to run: such a name is in
+    baselines.RELAY_GRID or tune.grid, and sweep.variant_settings resolves it from there. Other names are
+    decoders of baselines/baselines.py, which this job cannot import; tests/test_sweep.py checks them."""
+    known = set(relay_grid_names()) | set(PARAMS["tune"].get("grid") or {})
+    unknown = sorted({n for n in names if re.match(r"relay_n\d+_g", n)} - known)
+    if unknown:
+        raise SystemExit(f"{unknown}: neither in baselines/baselines.py nor in tune.grid of freeze/params.json; "
+                         "add each to one of them")
+
+
 def plan(phase):
     names = common.ranked_task_names()
     tracks = {n: common.task_pair(n)[0]["track"] for n in names}
     if phase == "timing":
         p = PARAMS["timing"]
+        check_relay_names(d for ds in p["decoders"].values() for d in ds)
         return [{"task": n, "repeat": r, "decoders": " ".join(p["decoders"][tracks[n]])}
                 for n in names for r in range(p["repeats"])]
     if phase == "pilot":
@@ -52,6 +65,7 @@ def plan(phase):
         missing = [n for n in names if n not in p["chunks"]]
         if missing:
             raise SystemExit(f"params.json has no sweep size for {missing}")
+        check_relay_names(v for vs in p["variants"].values() for v in vs)
         jobs = []
         for n in names:
             for v in p["variants"][tracks[n]]:
@@ -64,7 +78,10 @@ def plan(phase):
         # of those when tune.chunks_per_job is set. Only the tasks tune.chunks lists are tuned. The grid is
         # the names under tune.grid (sweep.tune_settings checks them), or else baselines.RELAY_GRID's.
         p = PARAMS["tune"]
-        grid = sorted(p["grid"]) if "grid" in p else relay_grid_names()
+        grid = relay_grid_names() if p.get("grid") is None else sorted(p["grid"])
+        stray = [x for x in grid if sum(x.startswith(prefix) for prefix in p["groups"].values()) != 1]
+        if stray:
+            raise SystemExit(f"tune.groups must put each setting of the grid in exactly one group: {stray}")
         return [{"task": n, "basis": b, "group": g,
                  "names": ",".join(sorted(x for x in grid if x.startswith(prefix))),
                  "chunks": c, "chunk": p["chunk"]}
@@ -77,6 +94,7 @@ def plan(phase):
             raise SystemExit("params.json lists no confirm.variants yet: fill them from the screen and tune summaries")
         if not p.get("screen_run"):
             raise SystemExit("params.json has no confirm.screen_run: the confirm stage needs the screen's summary")
+        check_relay_names(v for vs in p["variants"].values() for v in vs)
         jobs = []
         for n, variants in p["variants"].items():
             start, count = (int(x) for x in p["chunks"][n].split(":"))

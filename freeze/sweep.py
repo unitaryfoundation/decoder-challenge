@@ -28,11 +28,14 @@ three stages, so that what picks a variant never also measures it:
 - tune: Relay-BP's grid decodes fresh shots of a seed range of its own
   (common.SEED_RANGES[tune.seed_range], "tune" by default), with serial
   BP+LSD-0 as the reference in every job. The grid is baselines.RELAY_GRID, or
-  the settings params.json lists under tune.grid (see tune_settings). Each task picks the setting with the fewest failures
-  among those no slower than TUNE_RATIO_LIMIT times the reference in this
-  process, and only among settings with every planned chunk of both bases, on
-  shots every group sampled alike. The pick then goes through the container
-  timing and the confirm stage like any variant.
+  the settings params.json lists under tune.grid (see tune_settings). Each task
+  picks the setting with the fewest failures among those no slower than
+  TUNE_RATIO_LIMIT times the reference in this process, and only among settings
+  with every planned chunk of both bases, on shots every group sampled alike. A
+  planned chunk that no job ran, or that groups sampled differently, leaves the
+  task without a pick until its job is rerun. The pick then goes through the
+  container timing and the confirm stage like any variant, under its name in
+  the grid (see variant_settings).
 
 derive reports, per variant, its pooled failures, the paired wins and losses
 against the best pinned baseline, and the relative reduction 1 - f_variant /
@@ -69,6 +72,7 @@ import hashlib
 import json
 import math
 import multiprocessing as mp
+import numbers
 import os
 import pathlib
 import statistics
@@ -128,16 +132,37 @@ def load_mask(directory, name, tid, chunk, want):
     return np.unpackbits(packed, bitorder="little")[: chunk["shots"]].astype(bool)
 
 
+# ---------------------------------------------------------------- names and decoders
+
+
+def variant_settings(name):
+    """What the screen, the confirm stage and freeze/timing.py run under `name`: None for a decoder of
+    baselines/baselines.py, or the Relay-BP settings of a name only params.json's tune.grid has."""
+    import baselines as B
+    if isinstance(getattr(B, name, None), B.sinter.Decoder):
+        return None
+    grid = tune_settings()
+    if name not in grid:
+        raise SystemExit(f"{name!r} is neither a decoder of baselines/baselines.py nor a setting of tune.grid in "
+                         "freeze/params.json: add it to one of them")
+    return grid[name]
+
+
+def make_decoder(name, settings):
+    """The decoder of `name`: Relay-BP with `settings`, or, when they are None, the one in baselines."""
+    import baselines as B
+    return getattr(B, name) if settings is None else B.relay(**settings)
+
+
 # ---------------------------------------------------------------- screen and confirm: decoding
 
 
 def _decode(job):
-    tid, variant, chunk, source, outdir, stage = job
-    import baselines as B
+    tid, variant, settings, chunk, source, outdir, stage = job
     dets, obs = load_chunk(source, tid, chunk)
     dem = stim.DetectorErrorModel.from_file(str(common.TASKS / f"{tid}.dem"))
     t0 = time.perf_counter()
-    pred = getattr(B, variant).compile_decoder_for_dem(dem=dem).decode_shots_bit_packed(
+    pred = make_decoder(variant, settings).compile_decoder_for_dem(dem=dem).decode_shots_bit_packed(
         bit_packed_detection_event_data=dets)
     seconds = time.perf_counter() - t0
     fail = np.any(pred != obs, axis=1)
@@ -160,9 +185,7 @@ def check_max_iter(source, task, expected=None):
 
 
 def cmd_run(args):
-    import baselines as B
-    if not hasattr(B, args.variant):
-        raise SystemExit(f"baselines/baselines.py has no {args.variant!r}")
+    settings = variant_settings(args.variant)
     t = next(t for t in common.task_pair(args.task) if t["basis"] == args.basis.upper())
     max_iter = check_max_iter(args.source, args.task)
     have = source_chunks(args.source, args.task, t["id"])
@@ -176,11 +199,13 @@ def cmd_run(args):
             load_chunk(args.source, t["id"], have[i])
         except (OSError, ValueError) as e:
             raise SystemExit(str(e))
-    jobs = [(t["id"], args.variant, have[i], args.source, args.out, args.stage) for i in ids]
+    jobs = [(t["id"], args.variant, settings, have[i], args.source, args.out, args.stage) for i in ids]
     with mp.Pool(args.workers) as pool:
         chunks = pool.map(_decode, jobs)
     rec = {"phase": args.stage, "task": args.task, "task_id": t["id"], "basis": t["basis"], "variant": args.variant,
            "main_max_iter": max_iter, "environment": common.environment(), "chunks": chunks}
+    if settings is not None:
+        rec["settings"] = settings
     out = pathlib.Path(args.out) / "shards"
     out.mkdir(parents=True, exist_ok=True)
     name = f"{args.stage}-{t['id']}-{args.variant}-c{ids[0]:05d}-{ids[-1]:05d}.json"
@@ -196,9 +221,18 @@ TUNE_KEYS = ("stop_nconv", "gamma0", "interval", "num_sets", "set_max_iter")
 
 def tune_name(s):
     """relay_n<stop_nconv>_g<gamma0 x 100>_<interval>, as in baselines.RELAY_GRID, then _l<num_sets> and
-    _i<set_max_iter> where they differ from baselines.RELAY's (300 legs of 60 iterations)."""
+    _i<set_max_iter> where they differ from baselines.RELAY's (300 legs of 60 iterations). ValueError for
+    settings no name says exactly, such as a gamma0 of more than two decimals."""
     import baselines as B
-    name = f"relay_n{s['stop_nconv']}_g{round(s['gamma0'] * 100):03d}_{s['interval']}"
+    for k in ("stop_nconv", "num_sets", "set_max_iter"):
+        if k in s and (type(s[k]) is not int or s[k] < 1):
+            raise ValueError(f"{k} must be a positive integer, not {s[k]!r}")
+    g = s["gamma0"]
+    if isinstance(g, bool) or not isinstance(g, numbers.Real) or not 0 <= g < 10 or round(g * 100) / 100 != g:
+        raise ValueError(f"gamma0 must be a number of at most two decimals, not {g!r}: the name holds no more")
+    if not isinstance(s["interval"], str) or s["interval"] not in B.RELAY_INTERVALS:
+        raise ValueError(f"interval must be one of {sorted(B.RELAY_INTERVALS)}, not {s['interval']!r}")
+    name = f"relay_n{s['stop_nconv']}_g{round(g * 100):03d}_{s['interval']}"
     if s.get("num_sets", B.RELAY["num_sets"]) != B.RELAY["num_sets"]:
         name += f"_l{s['num_sets']}"
     if s.get("set_max_iter", B.RELAY["set_max_iter"]) != B.RELAY["set_max_iter"]:
@@ -219,28 +253,31 @@ def tune_settings():
     for name, s in grid.items():
         if set(s) - set(TUNE_KEYS) or not {"stop_nconv", "gamma0", "interval"} <= set(s):
             raise SystemExit(f"tune.grid {name}: give stop_nconv, gamma0 and interval, and only {TUNE_KEYS}")
-        if tune_name(s) != name:
-            raise SystemExit(f"tune.grid {name}: these settings are named {tune_name(s)}")
+        try:
+            want = tune_name(s)
+        except ValueError as e:
+            raise SystemExit(f"tune.grid {name}: {e}")
+        if want != name:
+            raise SystemExit(f"tune.grid {name}: these settings are named {want}")
         kw = {k: v for k, v in s.items() if k != "interval"}
         out[name] = dict(B.RELAY, **kw, gamma_dist_interval=B.RELAY_INTERVALS[s["interval"]])
     return out
 
 
-def tune_decoder(name):
-    import baselines as B
-    return B.bplsd if name == REFERENCE else B.relay(**tune_settings()[name])
+def tune_seed_range():
+    return PARAMS["tune"].get("seed_range", "tune")
 
 
 def _tune_one(job):
     """One grid setting (or the reference) on one chunk of the tune seed range; the chunk is sampled
-    from its own seed, so every setting of every job decodes the same shots."""
-    tid, idx, shots, name, group, outdir = job
+    from its own seed, so every setting of every job decodes the same shots. The job carries the seed and
+    the settings, so a worker process reads nothing from PARAMS."""
+    tid, idx, seed, shots, name, settings, group, outdir = job
     circuit = stim.Circuit.from_file(str(common.TASKS / f"{tid}.stim"))
     dem = stim.DetectorErrorModel.from_file(str(common.TASKS / f"{tid}.dem"))
-    seed = common.seed_for(PARAMS["tune"].get("seed_range", "tune"), tid, idx)
     dets, obs = circuit.compile_detector_sampler(seed=seed).sample(shots, separate_observables=True, bit_packed=True)
     t0 = time.perf_counter()
-    pred = tune_decoder(name).compile_decoder_for_dem(dem=dem).decode_shots_bit_packed(
+    pred = make_decoder(name, settings).compile_decoder_for_dem(dem=dem).decode_shots_bit_packed(
         bit_packed_detection_event_data=dets)
     seconds = time.perf_counter() - t0
     fail = np.any(pred != obs, axis=1)
@@ -264,7 +301,9 @@ def cmd_tune(args):
     # The reference decodes in every job, so each setting's time ratio comes from the CPU it ran on.
     names = [REFERENCE] + group
     start, count = (int(x) for x in args.chunks.split(":"))
-    jobs = [(t["id"], i, args.chunk, n, args.group, args.out) for i in range(start, start + count) for n in names]
+    seed_range = tune_seed_range()
+    jobs = [(t["id"], i, common.seed_for(seed_range, t["id"], i), args.chunk, n, settings.get(n), args.group, args.out)
+            for i in range(start, start + count) for n in names]
     with mp.Pool(args.workers) as pool:
         done = pool.map(_tune_one, jobs)
     chunks = {}
@@ -272,7 +311,7 @@ def cmd_tune(args):
         c = chunks.setdefault(idx, {"chunk": idx, "seed": seed, "shots": shots, "dets_sha256": dets_sha, "decoders": {}})
         c["decoders"][name] = d
     rec = {"phase": "tune", "task": args.task, "task_id": t["id"], "basis": t["basis"], "group": args.group,
-           "seed_range": PARAMS["tune"].get("seed_range", "tune"),
+           "seed_range": seed_range,
            "settings": {n: settings[n] for n in group}, "environment": common.environment(),
            "chunks": [chunks[i] for i in sorted(chunks)]}
     out = pathlib.Path(args.out) / "shards"
@@ -468,23 +507,41 @@ def cmd_derive(args):
     emit("\n".join(lines) + "\n")
 
 
+def check_tune_receipt(name, r, grid):
+    """Refuse a tune receipt that is not of the run params.json describes: another seed range, a setting
+    outside the grid or with other values, or a chunk sampled from another seed."""
+    want = tune_seed_range()
+    if r.get("seed_range") != want:
+        raise SystemExit(f"{name}: seed range {r.get('seed_range')!r}, but params.json tunes on {want!r}")
+    ran = r.get("settings", {})
+    for n in sorted(set(ran) | {n for c in r["chunks"] for n in c["decoders"]} - {REFERENCE}):
+        # The grid goes through JSON, as the receipt did: an interval is a tuple here and a list there.
+        if n not in ran or n not in grid or ran[n] != json.loads(json.dumps(grid[n])):
+            raise SystemExit(f"{name}: the settings of {n} are not those of the tuning grid in params.json")
+    for c in r["chunks"]:
+        if c["seed"] != common.seed_for(want, r["task_id"], c["chunk"]):
+            raise SystemExit(f"{name}: chunk {c['chunk']} was not sampled from its seed in the {want!r} range")
+
+
 def derive_tune(args):
     """Per task: each grid setting's pooled failures and in-process time ratio, and the pick.
 
-    Only settings with every planned chunk of both bases can be picked, all on the same shots: a chunk
+    Only settings with every planned chunk of both bases can be picked, all on the same shots. A chunk
     whose groups sampled different detection events (jobs on different CPUs), or that no job ran (a lost
-    job when the grid is one group), is left out for every setting and listed. Missing settings and
-    chunks are reported, never silently pooled."""
+    job when the grid is one group), is left out for every setting and listed; the task then gets its
+    counts on the chunks left, but no pick. Missing settings and chunks are reported, never silently
+    pooled, and a receipt of another run is refused (check_tune_receipt)."""
     p = PARAMS["tune"]
     grid = tune_settings()
     summary = {"label": "draft", "stage": "tune", "ratio_limit": TUNE_RATIO_LIMIT,
-               "seed_range": p.get("seed_range", "tune"), "tasks": {}}
+               "seed_range": tune_seed_range(), "tasks": {}}
     lines = ["## Relay-BP tuning (draft, fresh shots of the tune seed range)", "",
              "| Task | Pick | Failures | Reference failures | Ratio (in process) | Complete settings | Left out |",
              "| --- | --- | ---: | ---: | ---: | ---: | --- |"]
     by_task = {}
     for f in sorted((pathlib.Path(args.out) / "shards").glob("tune-*.json")):
         r = json.loads(f.read_text())
+        check_tune_receipt(f.name, r, grid)
         by_task.setdefault(r["task"], []).append(r)
     for task in sorted(p["chunks"]):
         tids = [t["id"] for t in common.task_pair(task)]
@@ -509,7 +566,7 @@ def derive_tune(args):
         fails = {n: sum(got[n][k]["failures"] for k in usable) for n in complete}
         ratio = {n: statistics.median(got[n][k]["ratio"] for k in usable) for n in complete} if usable else {}
         eligible = [n for n in complete if ratio.get(n, float("inf")) <= TUNE_RATIO_LIMIT]
-        pick = min(eligible, key=lambda n: (fails[n], ratio[n])) if eligible and usable else None
+        pick = min(eligible, key=lambda n: (fails[n], ratio[n])) if eligible and usable == planned else None
         missing = {n: sorted(f"{t}:{i}" for t, i in usable - set(got.get(n, {}))) for n in settings if n not in complete}
         summary["tasks"][task] = {
             "shots": sum(c for t, i in usable for c in [chunk_shots(by_task.get(task, []), t, i)]),
@@ -525,7 +582,8 @@ def derive_tune(args):
                      f"| {f'{ratio[pick]:.2f}×' if pick else '-'} | {len(complete)} of {len(settings)} "
                      f"| {'; '.join(left) or '-'} |")
     lines += ["", "Each pick still needs the container timing and the confirm stage before it can be pinned. "
-              "A setting missing any planned chunk is not picked; rerun its group to include it."]
+              "A setting missing any planned chunk is not picked; rerun its group to include it. A task with a chunk "
+              "no job ran, or sampled differently across groups, gets no pick; rerun that chunk's jobs."]
     (pathlib.Path(args.out) / "tune-summary.json").write_text(json.dumps(summary, indent=1) + "\n")
     emit("\n".join(lines) + "\n")
 
@@ -549,7 +607,7 @@ def main(argv=None):
     p.add_argument("--stage", required=True, choices=["screen", "confirm"])
     p.add_argument("--task", required=True)
     p.add_argument("--basis", required=True, choices=["X", "Z", "x", "z"])
-    p.add_argument("--variant", required=True, help="an attribute of baselines/baselines.py")
+    p.add_argument("--variant", required=True, help="a decoder of baselines/baselines.py or a setting of tune.grid")
     p.add_argument("--chunks", required=True, help="START:COUNT of the main run's chunk indices")
     p.add_argument("--source", required=True, help="the main run's artifacts (main/ and main-<task>.json)")
     p.add_argument("--out", required=True)
