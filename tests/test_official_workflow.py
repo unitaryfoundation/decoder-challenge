@@ -518,3 +518,78 @@ def test_the_archive_notes_name_a_fresh_seed_pair_run_for_rescore(tmp_path, prot
                        cwd=tmp_path, capture_output=True, text=True, check=True)
     assert p.stdout == want
     assert "--envelope board/results/$SID.json$rerun" in job("publish")
+
+
+def test_every_scoring_job_uses_the_commit_of_main_that_prepare_picked():
+    # A merge during a run must not score the claimant and the reigning record with different evaluators.
+    prepare = job("prepare")
+    assert "main_sha: ${{ steps.main.outputs.sha }}" in prepare
+    checkout, record = prepare.index("ref: main\n"), prepare.index("id: main\n")
+    assert checkout < record and "run:" not in prepare[checkout:record]  # nothing moves HEAD in between
+    names = re.findall(r"^  ([a-z][a-z0-9-]*):\n", WF[WF.index("\njobs:\n"):], re.M)
+    assert {"checks", "stage-a", "leader-a", "stage-b", "leader-b", "final"} <= set(names)
+    for name in set(names) - {"prepare", "publish"}:
+        body = job(name)
+        assert re.search(r"needs: (prepare$|\[prepare, )", body, re.M), name  # else the output is empty
+        refs = re.findall(r"^ +ref: (.*)$", body, re.M)
+        assert body.count("uses: actions/checkout@") == len(refs), name
+        assert refs or "steps: *evaluator" in body, name
+        assert set(refs) <= {"${{ needs.prepare.outputs.main_sha }}"}, name
+    # publish adds the result to the board as it is on main by then.
+    assert re.findall(r"^ +ref: (.*)$", job("publish"), re.M) == ["main"]
+
+
+def step(body, start):
+    """The shell script of the step of ``body`` that contains ``start``."""
+    script = body[body.index(start):].split("        run: |\n", 1)[1]
+    return textwrap.dedent(re.match(r"(?: {10}.*\n|\n)+", script).group(0))
+
+
+def run_step(script, cwd, **env):
+    return subprocess.run(["bash", "-e", "-c", script], cwd=cwd, capture_output=True, text=True,
+                          env={"PATH": os.environ["PATH"], "HOME": str(cwd), "GITHUB_OUTPUT": str(cwd / "output"), **env})
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def test_prepare_records_the_commit_or_stops(tmp_path):
+    script = step(job("prepare"), "id: main\n")
+    assert run_step(script, tmp_path).returncode != 0  # not a checkout: no empty output
+    assert not (tmp_path / "output").exists()
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "a")
+    assert run_step(script, tmp_path).returncode == 0
+    assert (tmp_path / "output").read_text() == f"sha={git(tmp_path, 'rev-parse', 'HEAD')}\n"
+
+
+def test_a_run_started_on_another_official_workflow_is_refused(tmp_path):
+    script = step(job("prepare"), "name: this workflow is the one on main")
+    up, clone = tmp_path / "up", tmp_path / "clone"
+    wf = up / ".github" / "workflows" / "official.yml"
+    wf.parent.mkdir(parents=True)
+    git(up, "init", "-q", "-b", "main")
+    git(up, "config", "uploadpack.allowAnySHA1InWant", "true")  # as GitHub allows
+    shas = []
+    for text, other in (("a", "1"), ("a", "2"), ("b", "2")):
+        wf.write_text(text)
+        (up / "other").write_text(other)
+        git(up, "add", ".")
+        git(up, "commit", "-q", "-m", text + other)
+        shas.append(git(up, "rev-parse", "HEAD"))
+    git(tmp_path, "clone", "-q", "--depth=1", up.as_uri(), str(clone))
+    assert run_step(script, clone, GITHUB_SHA=shas[2]).returncode == 0
+    r = run_step(script, clone, GITHUB_SHA=shas[1])
+    assert r.returncode == 1 and "start a new run" in r.stdout
+    git(up, "reset", "-q", "--hard", shas[1])  # main moved, but not this workflow
+    shutil.rmtree(clone)
+    git(tmp_path, "clone", "-q", "--depth=1", up.as_uri(), str(clone))
+    assert run_step(script, clone, GITHUB_SHA=shas[0]).returncode == 0
+
+
+def test_publish_checks_that_every_job_used_the_recorded_commit():
+    publish = job("publish")
+    assert "MAIN_SHA: ${{ needs.prepare.outputs.main_sha }}" in publish
+    assert re.search(r'official\.py archive --results results .*--commit "\$MAIN_SHA"', publish)

@@ -52,6 +52,8 @@ The tasks are defined in `suite/suite.json` and built by `suite/build.py` from t
 
 A frozen task is never edited. A later change becomes a new task version, which resets the attempt counts on that task alone ([`RULES.md`](RULES.md), "Significant records").
 
+A pull request that changes the suite, the rules or how the evaluator judges a result adds a line to the current version's section of [`CHANGELOG.md`](CHANGELOG.md). A new version starts a new section, and `version` in `CITATION.cff` follows `suite/suite.json`. If one task gets a version of its own, that change gets a section and a tag of its own too, both named `<track>.<code>-v<version>`. When a version is frozen, tag the freezing commit `v<version>` and publish a release whose notes are its section: the board's footer links to that release as soon as `frozen` is true in `suite/suite.json`, so publish it right after that commit is merged. Tags starting with `official/` are the archived arrays of official runs.
+
 ## The worker image
 
 Decoders run in the image built from `container/Dockerfile`, `container/requirements.txt` and `runner/worker.py`. `worker_image` in `suite/suite.json` says which build of it runs:
@@ -72,7 +74,7 @@ To publish and pin an image, a maintainer:
    uv run python runner/gonogo.py
    ```
 
-Publish and pin again after any change to those three files. That change must also set `worker_image` back to null, or `tests/test_worker_image.py` fails: until the new image is pinned, runs build from the tree. Do this between official runs: a run whose jobs used different images, or different commits of `main`, is refused before anything is published. Never delete a published version that a result names.
+Publish and pin again after any change to those three files. That change must also set `worker_image` back to null, or `tests/test_worker_image.py` fails: until the new image is pinned, runs build from the tree. An official run in progress is not affected, because all its jobs use the commit of `main` it picked; one whose jobs used different images or commits is refused before anything is published. Never delete a published version that a result names.
 
 ## The baselines
 
@@ -95,10 +97,10 @@ The freeze measurements in `freeze/` (timing, the pilot, the main run and the ba
    ```
 
    Runs go one at a time and the others wait in line. A run checks the head commit when its turn comes, so do not update the pull request's branch while its run is still waiting: the run would stop and need starting again. A run that claims a record also stops while any results pull request is open, so merge those first.
-4. **Merge the submission** once the run's `prepare` job has passed. Updating its branch from `main` is fine from then on, since the result is bound to the contents of `submissions/<id>/` and not to the branch. An entry merged before its run can still be run, with the same command.
+4. **Merge the submission** once the run's `prepare` job has passed. Updating its branch from `main` is fine from then on, since the result is bound to the contents of `submissions/<id>/` and not to the branch. An entry merged before its run can still be run, with the same command. Other merges cannot change the scoring from then on either: every job that scores uses the commit of `main` that `prepare` picked. Only `publish` uses `main` as it is by then.
 5. **Merge the results pull request** the run opens. Close and reopen it first, as described below, so that its checks run.
 
-If a run fails, read the failed job before starting it again. A failure in `prepare` names what it refused; a runner or network error can be rerun with `gh run rerun <run id> --failed`.
+If a run fails, read the failed job before starting it again. A failure in `prepare` names what it refused; a runner or network error can be rerun with `gh run rerun <run id> --failed`. A rerun scores with the commit of `main` the run first picked, and `publish` refuses it if a reigning record it claims has moved since: start a new run then.
 
 ## Results and reigning records
 

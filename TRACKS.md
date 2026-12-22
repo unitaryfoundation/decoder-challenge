@@ -30,7 +30,9 @@ Every circuit is `circuits/<code>/memory_<basis>.stim` from [`unitaryfoundation/
 
 The noise is that board's uniform circuit-level recipe: `X_ERROR`, `Z_ERROR`, `DEPOLARIZE1`, `DEPOLARIZE2` and measurement flips, all at one rate. The board commits its circuits at p = 0.001, and [`suite/build.py`](suite/build.py) substitutes the task's p for that rate on every channel. It refuses a circuit with any other noise channel or rate.
 
-The surface-code models have their errors decomposed into edges, so matching decoders can read them. The qLDPC models are not decomposed. Each built circuit and model must pass `emlint` with no errors or warnings, and the manifest records every check's outcome.
+The surface-code models have their errors decomposed into edges, so matching decoders can read them. The qLDPC models are not decomposed. Each built circuit and model must pass `emlint` with no errors or warnings, and the manifest records the settings and every check's outcome.
+
+`emlint` runs under one profile per track, set in [`suite/build.py`](suite/build.py). Surface-code files use `graphlike`, which also checks that every edge touches at most two detectors, as matching decoders need, and the circuit is checked through the same decomposed model that ships. qLDPC files use `strict-dem`: `emlint` has no profile for hypergraph decoders, and `graphlike` warns on any error that touches more than two detectors, which most qLDPC errors do. The default checks a profile leaves out run beside it, except the one on how long an error spans in time, which needs detector coordinates these circuits do not carry. `emlint` is also told the number of observables and of redundant detectors the code implies, so a missing observable or a repeated detector fails the build. The first is a minimum: `emlint` accepts more observables than it is told, unless one is a combination of the others. `emlint` does not promise its circuit checks stable between releases, so the manifest keeps their outcomes apart, under `emlint_provisional`, and compares them only under the pinned `emlint` version; a warning or error from one still fails the build.
 
 ### Budgets and caps (draft)
 

@@ -132,6 +132,23 @@ def test_archive_refuses_a_run_of_two_evaluators_or_two_images(run, tmp_path, jo
     assert value in str(e.value) and not out.exists()
 
 
+@pytest.mark.parametrize("checks", [{**ONE, "evaluator_commit": "b" * 40}, {**ONE, "evaluator_commit": None}, {}])
+def test_archive_refuses_a_job_that_did_not_use_the_commit_the_run_picked(run, tmp_path, checks):
+    out = tmp_path / "a.tar.gz"
+    args = ["archive", "--results", str(run), "--out", str(out), "--commit", ONE["evaluator_commit"]]
+    name_evaluator(run, A=ONE, B=ONE, checks=checks)
+    with pytest.raises(SystemExit, match=f"the commit the run picked: {checks.get('evaluator_commit')} in checks.json"):
+        official.main(args)
+    assert not out.exists()
+    name_evaluator(run, A=ONE, B=ONE, checks=ONE)
+    official.main(args)
+    # All jobs agree, but on another commit.
+    out.unlink()
+    with pytest.raises(SystemExit, match="the commit the run picked"):
+        official.main([*args[:-1], "c" * 40])
+    assert not out.exists()
+
+
 def test_archive_accepts_one_evaluator_whatever_the_local_image_ids_and_older_records(run, tmp_path, capsys):
     name_evaluator(run, A={**ONE, "image_id": "sha256:1"}, B={**ONE, "image_id": "sha256:2"}, checks=ONE)
     archive(run, tmp_path / "a.tar.gz", capsys)
