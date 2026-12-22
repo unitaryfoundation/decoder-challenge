@@ -518,3 +518,21 @@ def test_the_archive_notes_name_a_fresh_seed_pair_run_for_rescore(tmp_path, prot
                        cwd=tmp_path, capture_output=True, text=True, check=True)
     assert p.stdout == want
     assert "--envelope board/results/$SID.json$rerun" in job("publish")
+
+
+def test_every_scoring_job_uses_the_commit_of_main_that_prepare_picked():
+    # A merge during a run must not score the claimant and the reigning record with different evaluators.
+    prepare = job("prepare")
+    assert "main_sha: ${{ steps.main.outputs.sha }}" in prepare
+    assert re.search(r"ref: main\n.*?id: main\n +run: echo \"sha=\$\(git rev-parse HEAD\)\"", prepare, re.S)
+    names = re.findall(r"^  ([a-z][a-z0-9-]*):\n", WF[WF.index("\njobs:\n"):], re.M)
+    assert {"checks", "stage-a", "leader-a", "stage-b", "leader-b", "final"} <= set(names)
+    for name in set(names) - {"prepare", "publish"}:
+        body = job(name)
+        assert re.search(r"needs: (prepare$|\[prepare, )", body, re.M), name  # else the output is empty
+        refs = re.findall(r"^ +ref: (.*)$", body, re.M)
+        assert body.count("uses: actions/checkout@") == len(refs), name
+        assert refs or "steps: *evaluator" in body, name
+        assert set(refs) <= {"${{ needs.prepare.outputs.main_sha }}"}, name
+    # publish adds the result to the board as it is on main by then.
+    assert re.findall(r"^ +ref: (.*)$", job("publish"), re.M) == ["main"]
