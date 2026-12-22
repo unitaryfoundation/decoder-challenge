@@ -862,5 +862,9 @@
   },
   "valid": true,
   "envelope_sha256": "74f8370a521f4d735ea0851fd6ed8aa951a5340d37d14e010dde0745eaa626dd"
+ },
+ "arrays_archive": {
+  "url": "https://github.com/unitaryfoundation/decoder-challenge/releases/download/official/baseline-bposd0/50673526764/arrays-baseline-bposd0-50673526764.tar.gz",
+  "sha256": "b7b5f1ef1dad9e8dcb71d56bdddf2eb0be8089a30b7b6d3ddca19f6e32345dfc"
  }
 }
