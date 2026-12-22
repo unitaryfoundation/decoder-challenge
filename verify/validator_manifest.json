@@ -73,7 +73,7 @@
     "site/site_exports.py": "ba98e08d70ec68e6ae64621ecfb144b438026967d6a5b93caeddc9ed36303509",
     "site/site_pages.py": "026af8c84829964775b3fc85a9185f39bf93a17e08f87bb3b4188ae58be71c92",
     "site/site_refs.py": "704750424a4602fa3873a911b70d5d1093d061cd6f39043391c8fac76146d8d2",
-    "site/site_render.py": "f3d3ebc5fa37304affbaec2271a6e62f6ff12d1ca80ed65e8f03bf42cdde2e71",
+    "site/site_render.py": "00fa8391e132b414c8fe925ecb095c8939a993998352081d67bbe73c1f434672",
     "freeze/common.py": "dbfec25db8ccdcf841f65c00b4e8e6844c539bc8171289b4f1815e8728dd2e69",
     "freeze/d1.py": "66fd6f4b8e83cae0a7c2d812fae6001f5b259ad39d59304b8f1cfe0c30c018a1",
     "freeze/make_baselines.py": "94f97451362ae4ca14450f86f28d173a39df8131c077d76aab4af85fd4ef74dd",
