@@ -52,6 +52,28 @@ The tasks are defined in `suite/suite.json` and built by `suite/build.py` from t
 
 A frozen task is never edited. A later change becomes a new task version, which resets the attempt counts on that task alone ([`RULES.md`](RULES.md), "Significant records").
 
+## The worker image
+
+Decoders run in the image built from `container/` and `runner/worker.py`. `worker_image` in `suite/suite.json` says which build of it runs:
+
+- **`null`**: `official.yml`, `preflight.yml` and `measure.yml` each build it from the checked-out tree, and a result's `image_digest` is null.
+- **A `reference` and a `source_sha256`**: they pull exactly that digest from the GitHub container registry, and each result records it as `image_digest`, which anyone can pull. A run stops if it cannot pull the image, or if the image was built from other sources than the tree's. It never builds one instead.
+
+`runner/worker_image.py` makes that choice for all three workflows. `tests.yml` and `gonogo.yml` always build from the pull request's own tree, so that they test a change to the image. `cli/decoder.py preflight` uses the pinned image too, but builds one if it cannot use it, for example on a machine that is not x86-64.
+
+To publish and pin an image, a maintainer:
+
+1. **Publishes it** from `main`: `gh workflow run publish-image.yml --ref main`. The job summary gives the digest and the exact edit to `suite/suite.json`. Nothing uses the image yet.
+2. **Makes the package public**, the first time only: on the organization's Packages page, open `decoder-challenge/worker`, then its settings. A new package can start private, and runs pull without a login. The job summary says if it is not public yet.
+3. **Pins it** in a pull request of its own: make that edit, then run `python verify/check_validator_integrity.py --update`. Before merging, check the published image itself, which the required checks do not run:
+
+   ```sh
+   python3 runner/worker_image.py prepare
+   uv run python runner/gonogo.py
+   ```
+
+Publish and pin again after any change to `container/` or `runner/worker.py`. That change must also set `worker_image` back to null, or `tests/test_worker_image.py` fails: until the new image is pinned, runs build from the tree. Do this between official runs, since each job of a run checks out `main` when it starts. Never delete a published version that a result names.
+
 ## The baselines
 
 The pinned baselines are in `baselines/baselines.py`, with their settings recorded under `baselines` in `suite/suite.json`. `freeze/make_baselines.py` writes each one as an ordinary submission, `submissions/baseline-<name>/`, so it goes through the same pull request, preflight, official run and board as any other entry. Only maintainers may add a submission with `"baseline": true`.

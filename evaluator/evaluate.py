@@ -50,6 +50,7 @@ import os
 import pathlib
 import platform
 import secrets
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -66,10 +67,12 @@ import contract  # noqa: E402
 import known_answer  # noqa: E402
 import sandbox  # noqa: E402
 import stats  # noqa: E402
+import worker_image  # noqa: E402
 
 EVALUATOR_FILES = ("evaluator/evaluate.py", "evaluator/stats.py", "runner/worker.py", "runner/sandbox.py",
-                   "runner/contract.py", "runner/known_answer.py", "container/Dockerfile",
-                   "container/requirements.txt", "suite/build.py", "suite/suite.json", "suite/tasks/MANIFEST.json")
+                   "runner/contract.py", "runner/known_answer.py", "runner/worker_image.py",
+                   "container/Dockerfile", "container/requirements.txt", "suite/build.py", "suite/suite.json",
+                   "suite/tasks/MANIFEST.json")
 FAMILY_ALPHA = 0.01
 REPLICATION_ALPHA = 0.05
 BAR = 0.05
@@ -108,6 +111,18 @@ def evaluator_version():
     return {f: sha256_bytes((ROOT / f).read_bytes()) for f in EVALUATOR_FILES if (ROOT / f).exists()}
 
 
+def evaluator_commit():
+    """The commit this checkout is at, with -dirty if a tracked file differs from it; None outside git.
+
+    The file hashes of evaluator_version() show what ran; the commit is where to find it."""
+    try:
+        p = subprocess.run(["git", "-C", str(ROOT), "describe", "--always", "--abbrev=40", "--exclude=*", "--dirty"],
+                           capture_output=True, text=True)
+    except OSError:
+        return None
+    return p.stdout.strip() or None
+
+
 def environment_cpu():
     """The CPU model name, from /proc/cpuinfo where there is one."""
     cpu = platform.processor() or platform.machine()
@@ -122,13 +137,17 @@ def environment_cpu():
 
 def environment(image):
     cpu = environment_cpu()
-    image_id = None
+    image_id = image_digest = None
     if image != sandbox.UNSANDBOXED:
         image_id = sandbox._docker("image", "inspect", "-f", "{{.Id}}", image).stdout.strip() or None
+        image_digest = worker_image.registry_digest(image)
+    # image_id is what Docker calls the image here. image_digest is its registry reference, which anyone can
+    # pull, when it is the image pinned in suite.json; None when it was built on this machine.
     return {"cpu_model": cpu, "machine": platform.machine(), "python": platform.python_version(),
             "stim": stim.__version__, "numpy": version("numpy"),
             "runner_image": {k: os.environ.get(k) for k in ("ImageOS", "ImageVersion")},
-            "image": image, "image_id": image_id}
+            "image": image, "image_id": image_id, "image_digest": image_digest,
+            "evaluator_commit": evaluator_commit()}
 
 
 def task_version(name, s=None):

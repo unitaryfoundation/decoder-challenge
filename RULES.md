@@ -24,7 +24,7 @@ A directory `submissions/<id>/` with:
 - optional weights of at most 10 MB in total, as `.npz` or `.safetensors` (no pickles, no binaries). The PR checks read each file's structure: arrays must have a plain numeric or bool dtype, and an `.npz` may decompress to at most 200 MB;
 - `submission.json`, which names the decoder, its authors and its training regime (below).
 
-The decoder runs in one pinned image, built from [`container/`](container/). The image holds Python 3.12 and hash-locked `stim`, `sinter`, `pymatching`, `ldpc`, `beliefmatching`, `numpy`, `scipy`, `networkx`, `numba`, `safetensors` and `relay-bp`. Custom images, native builds and GPUs are out of scope for v0.1.
+The decoder runs in one pinned image, built from [`container/`](container/). The image holds Python 3.12 and hash-locked `stim`, `sinter`, `pymatching`, `ldpc`, `beliefmatching`, `numpy`, `scipy`, `networkx`, `numba`, `safetensors` and `relay-bp`. When [`suite/suite.json`](suite/suite.json) pins a published build of it, official runs pull that exact digest and record it in the result. Custom images, native builds and GPUs are out of scope for v0.1.
 
 **Training regime.** Every submission declares `general` (it works from the detector error model alone) or `instance_specific` (it was tuned or trained on these tasks). The two are labelled and ranked separately. v0.1 checks the declaration with a code review and a small smoke check on an unseen model, and makes no other claim about generalization.
 

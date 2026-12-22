@@ -58,7 +58,7 @@ jobs:
             -r container/requirements.txt -r suite/requirements-build.txt
           git clone --quiet --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge "$RUNNER_TEMP/qldpc"
           .venv/bin/python suite/build.py --board "$RUNNER_TEMP/qldpc"
-          docker build -t decoder-challenge-worker:local -f container/Dockerfile .
+          python3 runner/worker_image.py prepare
       - name: plan the run, as the official run would
         working-directory: trusted
         env:

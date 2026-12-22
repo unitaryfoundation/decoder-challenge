@@ -1,0 +1,62 @@
+name: publish-image
+
+# Builds the worker image from main and pushes it to the GitHub container
+# registry, so that official runs can pull one image by digest instead of each
+# building its own. Started by hand only. It changes nothing that runs: the
+# job summary gives the edit to suite/suite.json that pins the new image, for
+# a pull request of its own (CONTRIBUTING.md, "The worker image").
+#
+# Each run pushes a tag of its own, so an image pinned earlier stays tagged.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'unitaryfoundation/decoder-challenge' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write  # push the image
+    env:
+      REPOSITORY: ghcr.io/unitaryfoundation/decoder-challenge/worker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the image's sources match their pins
+        run: python3 verify/check_validator_integrity.py --root .
+      - name: build the image
+        env:
+          # Without them the digest names the image itself, not an index of the image and its attestation.
+          BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+        run: |
+          tag="$REPOSITORY:src-$(python3 runner/worker_image.py source | cut -c1-12)-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python3 runner/worker_image.py build --tag "$tag" --revision "$GITHUB_SHA"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: every package in it imports, offline and read-only
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp "$TAG" python -c \
+            'import beliefmatching, ldpc, networkx, numba, numpy, pymatching, relay_bp, safetensors, scipy, sinter, stim'
+      - name: push it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$TAG"
+          docker logout ghcr.io
+      - name: the digest, and the edit that pins it
+        run: |
+          python3 runner/worker_image.py summary --image "$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Logged out by now, as every run that pulls the image is.
+          if ! docker manifest inspect "$TAG" > /dev/null; then
+            echo "::warning::the image cannot be pulled without a login: make the package public before pinning it"
+            echo "**The package is not public yet.** Make it public before pinning the image, or every official run fails." >> "$GITHUB_STEP_SUMMARY"
+          fi

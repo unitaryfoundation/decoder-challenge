@@ -3,7 +3,7 @@
     python freeze/timing.py --task qldpc-memory.72-12-6 --decoders bplsd bposd_iter100 --out OUT
 
 Run on the pinned runner image only (ubuntu-24.04 on GitHub Actions), one
-container at a time, with the worker image built from container/Dockerfile.
+container at a time, with the worker image runner/worker_image.py prepares.
 For each decoder (an attribute of baselines/baselines.py) it runs the
 container the way an official run does, on both bases of the task:
 
@@ -36,6 +36,7 @@ import sys  # noqa: E402
 sys.path.insert(0, str(ROOT / "runner"))
 import contract  # noqa: E402
 import sandbox  # noqa: E402
+import worker_image  # noqa: E402
 
 
 def sample(task, shots, chunk=0):
@@ -117,7 +118,9 @@ def main(argv=None):
     tasks = common.task_pair(args.task)
     image_id = sandbox._docker("image", "inspect", "-f", "{{.Id}}", args.image).stdout.strip()
     rec = {"phase": "timing", "task": args.task, "tag": args.tag, "environment": common.environment(),
-           "image": args.image, "image_id": image_id, "worker": common.suite()["worker"], "decoders": []}
+           "image": args.image, "image_id": image_id,
+           "image_digest": worker_image.registry_digest(args.image),
+           "worker": common.suite()["worker"], "decoders": []}
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     receipt = out / f"timing-{args.task}{'-' + args.tag if args.tag else ''}.json"
