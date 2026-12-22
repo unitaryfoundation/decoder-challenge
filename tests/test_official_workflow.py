@@ -31,6 +31,14 @@ def test_a_failed_instance_specific_decode_holds_the_verdict_until_it_is_rerun()
         assert f"plan-is-{st}, is-{st}]" in body
 
 
+def test_only_the_jobs_with_no_earlier_results_go_on_after_a_failed_download():
+    # A lost rerun would leave its first try's DNF standing, so any later job stops instead.
+    settings = [l.split("continue-on-error:")[1].strip() for l in WF.splitlines() if "continue-on-error:" in l]
+    assert settings == ["${{ github.job == 'checks' || github.job == 'stage-a' }}"]
+    for name in ("checks", "stage-a"):
+        assert re.search(r"needs: (prepare|\[prepare, checks\])\n", job(name)), name
+
+
 def test_instance_specific_decodes_are_planned_after_the_reruns_from_the_plan():
     for st, ST in (("a", "A"), ("b", "B")):
         plan = job(f"plan-is-{st}")
