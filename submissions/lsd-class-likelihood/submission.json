@@ -1,0 +1,29 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.1.0",
+ "track_id": "qldpc-memory",
+ "task_ids": [
+  "qldpc-memory.72-12-6@0.1.0",
+  "qldpc-memory.56-6-7@0.1.0",
+  "qldpc-memory.48-4-7@0.1.0"
+ ],
+ "submission_id": "lsd-class-likelihood",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "description": "BP+LSD-0, then OSD over every logical class with class likelihoods summed over order-2 degenerate moves; the most likely class wins",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "536da2a5acc444c91ce2037e3b832160be18cd0040f9e81ff59e1884435c9ee6"
+ },
+ "provenance": {
+  "source_repository": "unpublished",
+  "source_revision": "unpublished",
+  "agent_model": "Claude Opus 5.5",
+  "agent_harness": "Claude Code"
+ }
+}
