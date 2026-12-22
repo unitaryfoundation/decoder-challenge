@@ -1,11 +1,13 @@
 cff-version: 1.2.0
 message: >-
   If you use the Decoder Challenge board or an entry from it, please cite it
-  as below, and name the commit or date you read the board at, since the board
-  changes with every merged pull request. Until the v0.1 suite is frozen,
+  as below, with the suite version (CHANGELOG.md says what each one judged
+  results by), and name the commit or date you read the board at, since the
+  board changes with every merged pull request. Until the v0.1 suite is frozen,
   every result on the board is draft.
 title: "Decoder Challenge: an automatically evaluated leaderboard for quantum error-correction decoders"
 type: dataset
+version: "0.1.0-draft"
 authors:
   - name: "Unitary Foundation"
     website: "https://unitary.foundation"
