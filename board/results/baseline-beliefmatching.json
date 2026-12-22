@@ -362,5 +362,9 @@
   },
   "valid": true,
   "envelope_sha256": "1e9f38fc40f319b263c664f0a1587d4581f046f48344f1be4d39111decf2fe14"
+ },
+ "arrays_archive": {
+  "url": "https://github.com/unitaryfoundation/decoder-challenge/releases/download/official/baseline-beliefmatching/50668643278/arrays-baseline-beliefmatching-50668643278.tar.gz",
+  "sha256": "675d42a132704014a108562b76c4ea6425831b3ae090313bdf2f3a595c261a8f"
  }
 }
