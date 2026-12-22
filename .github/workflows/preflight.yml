@@ -27,6 +27,9 @@ jobs:
         with:
           ref: ${{ github.base_ref }}
           path: trusted
+          # The full history: a pull request branched from an older base commit has no reachable merge base in
+          # a shallow checkout, and the three-dot diff below then fails.
+          fetch-depth: 0
           persist-credentials: false
       - name: extract the added submission from the pull request
         working-directory: trusted
@@ -35,9 +38,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           BASE: ${{ github.base_ref }}
         run: |
-          # The checkout is shallow (depth 1), so a pull request branched from an older base commit would
-          # have no reachable merge base and the three-dot diff would fail. Fetch the full history.
-          git fetch --quiet --no-tags --unshallow origin "pull/$PR/head" "$BASE"
+          git fetch --quiet --no-tags origin "pull/$PR/head" "$BASE"
           git merge-base "origin/$BASE" "$HEAD_SHA" > /dev/null || { echo "no merge base with $BASE"; exit 1; }
           added=$(git diff --name-only --diff-filter=A "origin/$BASE...$HEAD_SHA" -- submissions/ | cut -d/ -f2 | sort -u)
           n=$(printf '%s\n' "$added" | grep -c . || true)
