@@ -24,7 +24,6 @@ import argparse
 import json
 import os
 import pathlib
-import tempfile
 
 import numpy as np
 import stim
@@ -84,7 +83,9 @@ def run_once(tasks, decoder, shots, image, workdir, label, timeout_s):
 
 
 def time_decoder(tasks, decoder, image, target_s, max_shots, timeout_s):
-    with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as wd:
+    # Removed with sandbox.remove_tree, as the evaluator does: a worker can leave entries in /out that
+    # the evaluator's user cannot delete, which would make tempfile.TemporaryDirectory raise at exit.
+    with sandbox.work_dir(image, dir=os.environ.get("RUNNER_TEMP")) as wd:
         zero = run_once(tasks, decoder, 0, image, wd, "zero", timeout_s)
         probe = run_once(tasks, decoder, 50, image, wd, "probe", timeout_s)
         res = {"decoder": decoder, "zero": zero, "probe": probe}

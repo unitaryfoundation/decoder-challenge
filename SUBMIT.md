@@ -1,6 +1,6 @@
 # How to submit a decoder
 
-**Submissions are open on draft values.** The suite is not frozen yet: shot budgets, caps and the baselines' iteration count can still change, and every result is labelled `draft` until the freeze, as the status note at the top of [RULES.md](RULES.md) says. A draft significant record is shown on the board but never replaces a reigning record, and draft attempts do not count toward the attempt cap once the suite is frozen.
+**Submissions are open on draft values.** The suite is not frozen yet: shot budgets, caps and the baselines' iteration count can still change, and every result is labelled `draft` until the freeze, as the status note at the top of [RULES.md](RULES.md) says. A draft significant record is shown on the board but never replaces a reigning record, and draft attempts do not count toward the attempt cap once the suite is frozen. At the freeze, the maintainers rerun every merged draft entry on the frozen values at no cost to your attempts, so your entry gets a frozen result without a new pull request. Expect the qLDPC baselines to get stronger at the freeze ([issue #21](https://github.com/unitaryfoundation/decoder-challenge/issues/21)): a draft record against today's baselines may not be one against the frozen ones.
 
 The rules are in [RULES.md](RULES.md). This page is the practical part.
 
@@ -65,9 +65,10 @@ uv run cli/decoder.py check my-decoder               # the pull-request checks, 
 
 The `Makefile` wraps the same commands: `make setup`, `make preflight ID=<id>`, `make check ID=<id>`, `make targets`, `make test`, `make site`.
 
-What the CLI runs, by hand:
+What the CLI runs, by hand. `uv pip` and `uv run` use an active virtual or conda environment before the checkout's `.venv`, so deactivate any other environment first (`deactivate`, `conda deactivate`), or clear it for this shell as the first line does, with `UV_PYTHON` and `UV_SYSTEM_PYTHON`, which point uv at another interpreter. A cleared environment's interpreter can stay first on `PATH`, so the commands that need its packages use `uv run python`, never a bare `python`:
 
 ```sh
+unset VIRTUAL_ENV CONDA_PREFIX UV_PYTHON UV_SYSTEM_PYTHON
 uv venv --python 3.12 .venv
 uv pip install --require-hashes -r container/requirements.txt -r suite/requirements-build.txt
 git clone --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge ../qldpc-challenge

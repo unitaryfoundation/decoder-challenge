@@ -4,7 +4,8 @@
 #   adapted: maintainers come from decoder-challenge's CODEOWNERS; upstream's notes/<id>.md binding kept, but a
 #     note arrives in its own pull request (the scope check refuses one in a submission pull request), so every
 #     touched note is bound to its entry's authors (maintainers may moderate any note), and a path under
-#     notes/ other than notes/<id>.md is for maintainers only
+#     notes/ other than notes/<id>.md is for maintainers only; a change under .github/ by anyone but a maintainer
+#     fails, so a stubbed tests, gonogo or build workflow cannot merge on green checks (issue #75)
 """Bind a submission to the person opening the PR.
 
 Author handles in submission.json are self-reported, so without a check anyone
@@ -40,6 +41,13 @@ remove any note, for moderation; the output names the rule that passed. A note a
 own pull request, after its entry is on the base branch; the scope check
 refuses a submission pull request that carries one. Any other path under
 notes/ may be changed only by a maintainer.
+
+Workflows. The `checks` job runs from the base branch on pull_request_target,
+so a pull request cannot stub it, but `tests`, `gonogo` and `build` run on
+pull_request from the pull request's own copy of their workflow files. Every
+path under .github/ the PR adds, modifies, deletes or retypes therefore fails
+unless the PR author is a maintainer: a maintainer may merge such a change only
+after reading it, with the admin bypass of the branch rules.
 
 Fails CLOSED: a git failure, an unreadable or malformed submission.json, or an
 added directory without one is a failure, because a new entry that cannot be
@@ -277,6 +285,25 @@ def check_note(rel, sid, author, maintainers=frozenset(), root=ROOT):
     return f"rule: author of {sid} (PR author @{author} is listed)", None
 
 
+GITHUB_DIR = ".github"
+
+
+def touched_github(base, root=ROOT):
+    """Sorted paths under .github/ that the PR touches, or None when git cannot compute the diff.
+
+    No diff filter and --no-renames, so a file moved out of .github/ still counts, as a deletion.
+    """
+    try:
+        out = _git(root, "diff", "-z", "--name-only", "--no-renames", f"{base}...HEAD", "--", GITHUB_DIR)
+    except subprocess.CalledProcessError as e:
+        print(f"(could not diff {GITHUB_DIR}/ vs {base}: {(e.stderr or str(e)).strip()})")
+        return None
+    except Exception as e:
+        print(f"(could not diff {GITHUB_DIR}/ vs {base}: {e})")
+        return None
+    return sorted(p for p in out.split("\0") if p)
+
+
 def _login(value, flag):
     login = value.strip().lstrip("@").lower()
     if not HANDLE.fullmatch("@" + login):
@@ -317,7 +344,7 @@ def main(argv):
         return e.code if isinstance(e.code, int) else 2
     author, root = args.author, args.root
 
-    notes, other_notes = [], []
+    notes, other_notes, workflows = [], [], []
     if args.paths:
         dirs = [os.path.dirname(p) if os.path.basename(p) == ENVELOPE_FILE else p for p in args.paths]
     else:
@@ -335,8 +362,12 @@ def main(argv):
             print("failing closed: note authorship cannot be checked without the diff")
             return 1
         notes, other_notes = touched
-    if not dirs and not notes and not other_notes:
-        print("no added submissions or notes to check")
+        workflows = touched_github(args.base, root)
+        if workflows is None:
+            print(f"failing closed: changes under {GITHUB_DIR}/ cannot be checked without the diff")
+            return 1
+    if not dirs and not notes and not other_notes and not workflows:
+        print("no added submissions, notes or changes under .github/ to check")
         return 0
 
     violations = []
@@ -358,11 +389,20 @@ def main(argv):
         else:
             violations.append((rel, f"{NOTES}/ holds notes/<id>.md, <id> an entry's id; any other file there "
                                     "may be changed only by a maintainer"))
+    for rel in workflows:
+        if author in args.maintainers:
+            print(f"ok    {rel}: PR author @{author} is a maintainer")
+        else:
+            violations.append((rel, (
+                f"@{author} is not a maintainer, and a change under {GITHUB_DIR}/ can stub the tests, gonogo "
+                "or build workflow that judges this pull request; a maintainer may merge it only after "
+                "reading it, using the admin bypass")))
 
     if violations:
         print(
             "\nAuthorship mismatch: the PR author must be one of a new submission's "
-            "@handle authors, and of the entry whose notes/<id>.md the PR touches; every author "
+            "@handle authors, and of the entry whose notes/<id>.md the PR touches; only a maintainer "
+            "changes .github/; every author "
             "must be a person's GitHub @handle (models and tools go in provenance.agent_model "
             "and provenance.agent_harness), and "
             '"baseline": true is reserved to maintainers.'

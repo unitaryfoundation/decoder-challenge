@@ -81,6 +81,128 @@ def test_prepare_checks_the_records_bindings_on_main():
     assert "continue-on-error" not in prepare
 
 
+DUP_STEP = "- name: the decoder is not already on main or in another open pull request"
+
+
+def test_prepare_refuses_a_decoder_already_on_main_before_the_plan():
+    # A pull request's number is not its filing order, so pr-checks may have passed a copy of a decoder that
+    # reached main later: prepare compares again, with main as it is now, before any compute is spent.
+    prepare = job("prepare")
+    step = prepare.index(DUP_STEP)
+    assert prepare.index("git archive") < step < prepare.index("evaluator/official.py prepare")
+    script = step_script(DUP_STEP)
+    assert 'verify/check_pr_duplicates.py --root . --base HEAD --candidate "candidate/submissions/$SID"' in script
+    # ... and with the other open pull requests, excluding the run's own (#96, second review, note 3).
+    assert '--repo "$GITHUB_REPOSITORY" --pr-number "$PR"' in script
+    block = prepare[step:prepare.index("\n      - ", step + 1)]
+    assert "GH_TOKEN: ${{ github.token }}" in block and "PR: ${{ inputs.pr_number }}" in block
+    # The listing needs the job's read access to pull requests, and nothing more.
+    assert "    permissions:\n      contents: read\n      pull-requests: read\n" in prepare
+
+
+def _git(cwd, *args):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
+                   capture_output=True)
+
+
+_FAKE_GH = """#!/usr/bin/env python3
+# Stands in for gh: the open pull requests and their files, as the duplicate check's --jq prints them.
+import json, os, sys
+url = next(a for a in sys.argv if a.startswith("repos/"))
+prs = json.loads(os.environ["FAKE_PRS"])
+if "/files" in url:
+    n = url.split("/pulls/")[1].split("/")[0]
+    print("\\n".join(prs[n]["files"]))
+else:
+    for n, pr in prs.items():
+        print(json.dumps({"number": int(n), "author": "x", "title": "t", "head": pr["head"], "branch": "b",
+                          "head_repo": "o/r"}))
+"""
+
+
+def _run_dup_step(tmp_path, sid, others=None):
+    """Run the prepare step's duplicate check, with gh stubbed and the other PRs' heads served by origin."""
+    others = others or {}
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    (bindir / "gh").write_text(_FAKE_GH)
+    (bindir / "gh").chmod(0o755)
+    origin = tmp_path / "origin.git"
+    if not origin.exists():
+        _git(tmp_path, "init", "-q", "--bare", str(origin))
+        _git(tmp_path, "remote", "add", "origin", str(origin))
+    prs = {"7": {"head": "0" * 40, "files": [f"submissions/{sid}/decoder.py"]}}  # the run's own PR
+    for number, (oid, files) in others.items():
+        _git(tmp_path, "checkout", "-q", "-B", f"p{number}", "main")
+        d = tmp_path / "submissions" / oid
+        d.mkdir(parents=True)
+        for name, data in files.items():
+            (d / name).write_bytes(data)
+        _git(tmp_path, "add", "-A", "submissions")
+        _git(tmp_path, "commit", "-q", "-m", oid)
+        _git(tmp_path, "push", "-q", str(origin), f"HEAD:refs/pull/{number}/head")
+        _git(tmp_path, "checkout", "-q", "main")
+        prs[str(number)] = {"head": "0" * 40, "files": [f"submissions/{oid}/{n}" for n in files]}
+    env = dict(os.environ, SID=sid, PR="7", GITHUB_REPOSITORY="o/r", GH_TOKEN="t", FAKE_PRS=json.dumps(prs),
+               PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    return subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step_script(DUP_STEP)],
+                          env=env, cwd=tmp_path, capture_output=True, text=True)
+
+
+def _main_with_baseline(tmp_path):
+    sub = ROOT / "submissions" / "baseline-bplsd0"
+    shutil.copytree(sub, tmp_path / "submissions" / "baseline-bplsd0")
+    shutil.copytree(ROOT / "verify", tmp_path / "verify", ignore=shutil.ignore_patterns("__pycache__"))
+    (tmp_path / ".gitignore").write_text("candidate/\nbin/\norigin.git/\n")
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "main")
+    return sub
+
+
+def _candidate(tmp_path, sub, sid, change):
+    cand = tmp_path / "candidate" / "submissions" / sid
+    shutil.copytree(sub, cand)
+    for module in cand.glob("*.py"):
+        module.write_bytes(module.read_bytes() + change)
+    return cand
+
+
+@pytest.mark.parametrize("sid, change, refused", [
+    ("my-decoder", b"", True),  # a copy of an entry on main under a new id
+    ("my-decoder", b"# changed\n", False),  # a different decoder
+    ("baseline-bplsd0", b"", False),  # a deliberate rerun of the entry itself
+])
+def test_the_duplicate_step_compares_the_candidate_with_main(tmp_path, sid, change, refused):
+    sub = _main_with_baseline(tmp_path)
+    _candidate(tmp_path, sub, sid, change)
+    p = _run_dup_step(tmp_path, sid)
+    assert (p.returncode != 0) == refused, p.stdout + p.stderr
+    if refused:
+        assert "submissions/baseline-bplsd0/ on the board" in p.stdout
+    else:
+        assert "or in the 0 other open PR(s)" in p.stdout  # its own PR, #7, is not another
+
+
+def test_the_duplicate_step_stops_on_another_open_pr_with_the_same_decoder(tmp_path):
+    # Two open PRs with one decoder could both pass if both runs were prepared before either merged: prepare
+    # stops on the other one whatever the numbers, here a higher one, until a maintainer picks one.
+    sub = _main_with_baseline(tmp_path)
+    cand = _candidate(tmp_path, sub, "my-decoder", b"# mine\n")
+    copy = {f.name: f.read_bytes() for f in cand.iterdir()}
+    p = _run_dup_step(tmp_path, "my-decoder", {30: ("copy-1", copy)})
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert "submissions/copy-1/ in open PR #30" in p.stdout and "a maintainer picks one" in p.stdout.lower()
+    # A different decoder in another open PR does not stop it.
+    other = dict(copy, **{n: d + b"# other\n" for n, d in copy.items() if n.endswith(".py")})
+    tmp2 = tmp_path / "second"
+    tmp2.mkdir()
+    sub = _main_with_baseline(tmp2)
+    _candidate(tmp2, sub, "my-decoder", b"# mine\n")
+    p = _run_dup_step(tmp2, "my-decoder", {30: ("other-1", other)})
+    assert p.returncode == 0, p.stdout + p.stderr
+
+
 def test_publish_checks_the_pins_before_it_writes_and_re_pins_only_the_board():
     publish = job("publish")
     first_check = publish.index("python3 verify/check_validator_integrity.py --root .")
@@ -117,8 +239,8 @@ def test_publish_dispatches_no_workflow_and_tells_the_maintainer_to_approve_the_
     assert 'gh pr create --base main --head "$branch" --title "Official result: $SID" --body "$body"' in publish
     body = _results_body(tmp_path, "false", "false")
     assert "Merge pull request #40 at that commit" in body
-    assert "approve the waiting workflow runs on this pull request, or close and reopen it" in body
-    assert "If main has moved on since" in body  # approved runs keep the old merge with main
+    assert "a maintainer closes and reopens this pull request" in body
+    assert "Approving the waiting runs does not help: checks never runs that way." in body
     # The exact list, so dropping one check from it fails here ("required checks" alone would match checks).
     assert "(checks, tests, gonogo, build)" in body
     assert set(REQUIRED) == {"checks", "tests", "gonogo", "build"}
@@ -143,7 +265,7 @@ def test_a_deliberate_rerun_has_no_merge_step_and_names_the_run_it_replaces(tmp_
     assert "previous_run_url" in body
     assert "Merge pull request" not in body and "merge pull request #40 first" not in body
     assert "is already merged" in body
-    assert "approve the waiting workflow runs on this pull request, or close and reopen it" in body
+    assert "a maintainer closes and reopens this pull request" in body
 
 
 def test_publish_reads_the_rerun_flag_and_the_previous_run_for_the_body():
@@ -172,8 +294,8 @@ def test_the_required_checks_run_on_pull_requests_and_publish_dispatches_none_of
 def test_contributing_documents_the_maintainers_approval_of_a_results_pull_request():
     text = (ROOT / "CONTRIBUTING.md").read_text()
     section = text.split("## Results and reigning records", 1)[1].split("\n## ", 1)[0]
-    assert "approves the waiting runs" in section and "closes and reopens it" in section
-    assert "if `main` has moved on since" in section
+    assert "closes and reopens the results pull request" in section
+    assert "a results pull request gets no `checks` run at all" in section
 
 
 # The prepare job's guards, run through bash as the runner runs them, with a fake gh.

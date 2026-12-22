@@ -25,6 +25,8 @@ each outcome against what the rules require:
   exits 0; the copy-out counts /out's entries in the holder and refuses an
   /out that arrived with fewer, so an incomplete /out is never judged;
 - a zip archive (np.savez) under z_pred.npy must fail the contract, not crash it;
+- a meta.json of valid numbers over its own cap (contract.META_CAP_BYTES),
+  though far under the /out cap, must fail the contract;
 - a decoder that floods stdout and stderr must still be judged, with the log
   capped by Docker and only its end read back: it then decodes honestly, so it
   must pass, and its log tail must be at most sandbox.STDERR_TAIL_CHARS
@@ -77,6 +79,7 @@ CASES = [
     ("hostile:directory_out", "contract"),
     ("hostile:socket_out", "contract"),
     ("hostile:npz_out", "contract"),
+    ("hostile:big_meta_out", "contract"),
     ("hostile:log_flood", "flood"),
     ("hostile:stderr_then_stdout", "stderr kept"),
     ("hostile:all_zeros", "gate"),
