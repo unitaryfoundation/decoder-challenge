@@ -3,13 +3,17 @@
 The repository takes no binary files, so the fonts are not committed. The deploy downloads each file once,
 at a versioned address, checks it against the SHA-256 pinned here and publishes it with the pages; a reader's
 browser asks no other server for them. A build without them (the default, so a local build needs no network)
-uses the reader's system fonts. Manrope, Space Grotesk and Space Mono are under the SIL Open Font License 1.1.
+uses the reader's system fonts. Manrope, Space Grotesk and Space Mono are under the SIL Open Font License 1.1,
+which asks for its text and the copyright notices with every copy: fonts-OFL.txt, published as fonts/OFL.txt.
 """
 
 import hashlib
+import http.client
+import pathlib
 import time
 import urllib.request
 
+LICENCE = pathlib.Path(__file__).resolve().parent / "fonts-OFL.txt"
 _GSTATIC = "https://fonts.gstatic.com/s/"
 # The characters each subset covers, as Google Fonts splits them: a browser loads a subset only when a page uses it.
 _RANGES = {
@@ -56,7 +60,7 @@ def _download(url):
         try:
             with urllib.request.urlopen(url, timeout=30) as r:
                 return r.read()
-        except OSError:
+        except (OSError, http.client.HTTPException):  # the second: a response cut short
             if wait is None:
                 raise
             time.sleep(wait)
@@ -71,11 +75,12 @@ def write_fonts(out, download=_download):
         if hashlib.sha256(data).hexdigest() != sha256:
             raise SystemExit(f"font {name}: the download does not match its pinned SHA-256")
         (folder / name).write_bytes(data)
+    (folder / "OFL.txt").write_bytes(LICENCE.read_bytes())
 
 
 def font_css():
     """The @font-face rules for the files write_fonts publishes, relative to style.css."""
-    return "/* Manrope, Space Grotesk and Space Mono: SIL Open Font License 1.1 */\n" + "".join(
+    return "/* Manrope, Space Grotesk and Space Mono: SIL Open Font License 1.1, fonts/OFL.txt */\n" + "".join(
         f"@font-face{{font-family:'{family}';font-style:normal;font-weight:{weight};font-display:swap;"
         f"src:url(fonts/{name}) format('woff2');unicode-range:{_RANGES[subset]}}}\n"
         for name, family, weight, subset, _, _ in FONTS)

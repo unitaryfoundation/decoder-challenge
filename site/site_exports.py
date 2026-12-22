@@ -51,7 +51,7 @@ def leaderboard_rows(board):
                 "failures": po.get("failures"), "shots": po.get("shots"), "lfr": po.get("lfr"),
                 "ci95_low": ci[0], "ci95_high": ci[1], "cp_upper95": po.get("cp_upper95"),
                 "per_round_failure_rate": d.get("per_round_failure_rate"), "memory_quop_proxy": d.get("memory_quop_proxy"),
-                "wall_seconds": cl.get("wall_seconds"), "time_vs_serial_bplsd0": time_multiple(r),
+                "wall_seconds": cl.get("wall_seconds"), "time_vs_serial_bplsd0": None if cl.get("dnf") else time_multiple(r),  # a crash is not a fast decode
                 "peak_memory_bytes": cl.get("peak_memory_bytes"),
                 "authors": [str(a) for a in e.get("authors", [])],
                 # A task an attempt's fresh seed pair settled links that run, not the first.

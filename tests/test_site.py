@@ -1,6 +1,7 @@
 """The board: pages and exports build from empty and populated boards, escape submitted strings, and follow RULES.md."""
 
 import csv
+import http.client
 import io
 import json
 import math
@@ -1206,6 +1207,14 @@ def test_the_multiple_is_in_the_table_the_entry_page_and_the_exports(tmp_path):
     assert rows["timed"]["time_vs_serial_bplsd0"] == 2.0 and rows["untimed"]["time_vs_serial_bplsd0"] is None
 
 
+def test_a_dnf_exports_no_time_multiple(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "crashed", {QL: timed(QL, 12, 4.0, 750.0, dnf=True)})
+    build.build(tmp_path / "out", root=root)
+    row = next(r for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"] if r["submission_id"] == "crashed")
+    assert row["dnf"] and row["wall_seconds"] == 4.0 and row["time_vs_serial_bplsd0"] is None
+
+
 def test_task_pages_chart_lfr_against_time_for_the_valid_timed_entries(tmp_path):
     root = tree(tmp_path)
     add_entry(root, "gen", {QL: timed(QL, 12, 200.0, 100.0)})
@@ -1309,5 +1318,31 @@ def test_the_deploy_serves_the_pinned_fonts(tmp_path, monkeypatch):
     assert len(urls) == len(files) and all((tmp_path / u).is_file() for u in urls)
     for family in ("Manrope", "Space Grotesk", "Space Mono"):
         assert f"font-family:'{family}'" in css
+    licence = (tmp_path / "fonts" / "OFL.txt").read_text()
+    assert "SIL OPEN FONT LICENSE Version 1.1" in licence
+    for family in ("Manrope", "Space Grotesk", "Space Mono"):
+        assert re.search(rf"^Copyright \d{{4}} The {family} Project Authors", licence, re.M), family
     with pytest.raises(SystemExit, match="does not match"):
         site_fonts.write_fonts(tmp_path, lambda url: b"something else")
+
+
+@pytest.mark.parametrize("error", [OSError("reset"), http.client.IncompleteRead(b"half")])
+def test_a_font_download_is_retried_when_it_fails_or_is_cut_short(monkeypatch, error):
+    tries = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            tries.append(1)
+            if len(tries) < 3:
+                raise error
+            return b"font"
+
+    monkeypatch.setattr(site_fonts.urllib.request, "urlopen", lambda *a, **k: Response())
+    monkeypatch.setattr(site_fonts.time, "sleep", lambda s: None)
+    assert site_fonts._download("https://example.org/font") == b"font" and len(tries) == 3
