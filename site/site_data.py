@@ -271,13 +271,20 @@ def time_multiple(result):
 
     Both come from the job that decoded the entry: every official job first times serial BP+LSD-0 on
     part of the shots, on its own CPU, and predicts its time for all of them (the time cap is ten times
-    that). Seconds from two jobs cannot be compared, since runners differ in speed; the multiples can."""
+    that). Seconds from two jobs cannot be compared, since runners differ in speed; the multiples can.
+    A sharded task sums both over its shards: the wall-clock at its top level is that of the one shard
+    closest to its cap, while its failure rate is pooled over all of them."""
     cl = (result or {}).get("claimant") or {}
-    cal = cl.get("cap_calibration") or (result.get("stage_a") or {}).get("cap_calibration") if result else None
-    times = cl.get("wall_seconds"), cal.get("predicted_serial_seconds") if isinstance(cal, dict) else None
-    if not all(isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) and t > 0 for t in times):
+    older = (result.get("stage_a") or {}).get("cap_calibration") if result else None
+    wall, serial = [], []
+    for job in cl.get("shards") or [cl]:
+        cal = job.get("cap_calibration") or older
+        wall.append(job.get("wall_seconds"))
+        serial.append(cal.get("predicted_serial_seconds") if isinstance(cal, dict) else None)
+    if not all(isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) and t > 0
+               for t in wall + serial):
         return None
-    return times[0] / times[1]
+    return sum(wall) / sum(serial)
 
 
 def result_label(entry, task=None):

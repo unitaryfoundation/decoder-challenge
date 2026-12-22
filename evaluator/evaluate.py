@@ -5,8 +5,14 @@
     python evaluator/evaluate.py adjudicate --claim CLAIM.json --results OUT --stage A|final --out OUT
     python evaluator/evaluate.py rescore    --archive ARRAYS.tar.gz --envelope board/results/<id>.json [--run N]
 
-Three steps, so an official run can spread tasks over jobs (one task per
-fresh runner) and judge them together:
+Three steps, so an official run can spread tasks over jobs (one task, or one
+shard of a task, per fresh runner) and judge them together:
+
+A claimed task is decoded as `shards` independent shards (suite.json), each a
+job of its own with a fresh seed, the task's shots_per_basis in both bases and
+its own calibrated cap. adjudicate pools a task's shards and tests once, on the
+pooled counts. A missing or repeated shard stops it, and a shard that is DNF
+makes the task DNF: partial results are never scored.
 
 - checks: the validity checks that need no fresh shots. The [[25,1,5]]
   single-fault gate in both bases, an empty syndrome, the [[72,12,6]] smoke
@@ -66,10 +72,11 @@ sys.path.insert(0, str(ROOT / "evaluator"))
 import contract  # noqa: E402
 import known_answer  # noqa: E402
 import sandbox  # noqa: E402
+from shards import unit_name  # noqa: E402
 import stats  # noqa: E402
 import worker_image  # noqa: E402
 
-EVALUATOR_FILES = ("evaluator/evaluate.py", "evaluator/stats.py", "runner/worker.py", "runner/sandbox.py",
+EVALUATOR_FILES = ("evaluator/evaluate.py", "evaluator/stats.py", "evaluator/shards.py", "runner/worker.py", "runner/sandbox.py",
                    "runner/contract.py", "runner/known_answer.py", "runner/worker_image.py",
                    "container/Dockerfile", "container/requirements.txt", "suite/build.py", "suite/suite.json",
                    "suite/tasks/MANIFEST.json")
@@ -432,6 +439,9 @@ def cmd_task(args):
                              "ranked task, or pass --shots and --cap-seconds for a draft run")
         raise SystemExit("the suite is not frozen: pass --shots and --cap-seconds (results are draft)")
     draft = args.draft_seed is not None or not s["frozen"]
+    if not 0 <= args.shard < s["shards"]:
+        raise SystemExit(f"--shard {args.shard}: suite/suite.json splits a claimed task into shards 0 to "
+                         f"{s['shards'] - 1}")
     if args.leader_rerun:
         # A DNF reigning record, once more on the same inputs on a fresh runner (official.py dnf).
         if args.claimant_only or args.leader_is_only:
@@ -456,13 +466,15 @@ def cmd_task(args):
         raise SystemExit("--leader-is-only: the instance_specific leader is the claim's own leader")
     suffix = ("-is" if args.leader_is_only else "-leader-rerun" if args.leader_rerun else "-leader" if args.leader_only
               else "-rerun" if args.inputs_from else "")
-    out = pathlib.Path(args.out) / f"{args.task}.{args.stage}{suffix}"
+    out = pathlib.Path(args.out) / (unit_name(args.task, args.stage, args.shard) + suffix)
     arrays = out / "arrays"
     arrays.mkdir(parents=True, exist_ok=True)
     seeds, dets, obs, nobs = {}, {}, {}, {}
     if args.inputs_from:
         # A DNF rerun, or a leader's decode: the same inputs, on a fresh runner.
         prev = json.loads((pathlib.Path(args.inputs_from) / "result.json").read_text())
+        if prev.get("shard", 0) != args.shard:
+            raise SystemExit(f"--inputs-from holds shard {prev.get('shard', 0)}, not --shard {args.shard}")
         for tid in tids:
             dets[tid] = np.load(pathlib.Path(args.inputs_from) / "arrays" / f"{tid}.dets.npy")
             obs[tid] = np.load(pathlib.Path(args.inputs_from) / "arrays" / f"{tid}.obs.npy")
@@ -471,7 +483,8 @@ def cmd_task(args):
         shots = len(dets[tids[0]])
     else:
         for i, tid in enumerate(tids):
-            seed = args.draft_seed + i if args.draft_seed is not None else fresh_seed()
+            # Two bases per shard, so a draft seed gives every shard shots of its own.
+            seed = args.draft_seed + 2 * args.shard + i if args.draft_seed is not None else fresh_seed()
             dets[tid], obs[tid], nobs[tid] = sample(tid, shots, seed)
             seeds[tid] = seed
     for tid in tids:
@@ -488,6 +501,8 @@ def cmd_task(args):
            "sampling": {tid: "compile_detector_sampler(seed=<sealed>).sample(%d, separate_observables=True, "
                              "bit_packed=True)" % shots for tid in tids},
            "decoders": {}}
+    if args.shard:
+        rec["shard"] = args.shard
     masks = {}
     cpu = environment_cpu()
     calibration = None
@@ -562,8 +577,9 @@ def _leader_mismatch(role, decoded, want):
                       "(main changed between the jobs); it is dropped"}
 
 
-def load_results(results, stage, expect=None):
-    """{task: result}. The reigning record's own job (``-leader``) adds that leader; a DNF rerun on the
+def load_results(results, stage, expect=None, shards=None):
+    """{task: result}. ``shards`` is the plan's {task: number of shards} (1 when absent). Each shard's jobs
+    are merged as below, and a task of several shards is then pooled (pool_shards). The reigning record's own job (``-leader``) adds that leader; a DNF rerun on the
     same inputs replaces the first try's claimant (``-rerun``) or reigning record (``-leader-rerun``);
     the instance_specific leader's own job (``-is``) adds that leader. Paired counts are recomputed
     from the archived masks whenever any of these changed the record. Each DNF rerun is listed in the
@@ -578,23 +594,28 @@ def load_results(results, stage, expect=None):
     for p in sorted(pathlib.Path(results).glob(f"*.{stage}*/result.json")):
         r = json.loads(p.read_text())
         if r.get("leader_is_only"):
-            extra[r["task"]] = r
+            kind = extra
         elif r.get("leader_rerun_of_dnf"):
-            leader_reruns[r["task"]] = r
+            kind = leader_reruns
         elif r.get("leader_only"):
-            leaders[r["task"]] = r
+            kind = leaders
         else:
-            (reruns if r["rerun_of_dnf"] else first)[r["task"]] = r
+            kind = reruns if r["rerun_of_dnf"] else first
+        key = (r["task"], r.get("shard", 0))
+        if key in kind:
+            raise SystemExit(f"{p.parent.name}: a second result for shard {key[1]} of {key[0]}, stage {stage}")
+        kind[key] = r
     root = pathlib.Path(results)
     out = {}
-    for task, base in first.items():
+    for (task, shard), base in sorted(first.items()):
         merged = json.loads(json.dumps(base))
-        claimant_dir = leader_dir = root / f"{task}.{stage}"
-        rerun, is_run, ld_run = reruns.get(task), extra.get(task), leaders.get(task)
-        ld_rerun = leader_reruns.get(task)
+        unit = unit_name(task, stage, shard)
+        claimant_dir = leader_dir = root / unit
+        rerun, is_run, ld_run = reruns.get((task, shard)), extra.get((task, shard)), leaders.get((task, shard))
+        ld_rerun = leader_reruns.get((task, shard))
         for other in (rerun, is_run, ld_run, ld_rerun):
             if other is not None and other["arrays"] != base["arrays"]:
-                raise ValueError(f"{task}: a separate job of stage {stage} decoded other inputs than {task}.{stage}")
+                raise ValueError(f"{task}: a separate job of stage {stage} decoded other inputs than {unit}")
         ref = (expect or {}).get(task, base)
         want = {"leader": ref.get("leader"), "leader_is": ref.get("leader_is")}
         if expect is not None:
@@ -645,24 +666,24 @@ def load_results(results, stage, expect=None):
         if dropped:
             merged["dropped"] = dropped
         if rerun is None and is_run is None and ld_run is None and ld_rerun is None:
-            out[task] = merged
+            out[task, shard] = merged
             continue
         protocol = []
         if ld_run is not None:
             merged["decoders"]["leader"] = ld_run["decoders"]["leader"]
-            leader_dir = root / f"{task}.{stage}-leader"
+            leader_dir = root / f"{unit}-leader"
         if ld_rerun is not None:
             protocol.append(_protocol_rerun(stage, "leader", merged["decoders"]["leader"],
                                             ld_rerun["decoders"]["leader"]))
             merged["decoders"]["leader"] = ld_rerun["decoders"]["leader"]
             merged["leader_rerun_of_dnf"] = True
-            leader_dir = root / f"{task}.{stage}-leader-rerun"
+            leader_dir = root / f"{unit}-leader-rerun"
         if rerun is not None:
             protocol.insert(0, _protocol_rerun(stage, "claimant", merged["decoders"]["claimant"],
                                                rerun["decoders"]["claimant"]))
             merged["decoders"]["claimant"] = rerun["decoders"]["claimant"]
             merged["rerun_of_dnf"] = True
-            claimant_dir = root / f"{task}.{stage}-rerun"
+            claimant_dir = root / f"{unit}-rerun"
         if protocol:
             merged["protocol_reruns"] = protocol
         if rerun is not None or ld_run is not None or ld_rerun is not None:
@@ -670,11 +691,90 @@ def load_results(results, stage, expect=None):
             merged["paired"] = _paired(claimant_dir, leader_dir, merged, "leader")
         if is_run is not None:
             merged["decoders"]["leader_is"] = is_run["decoders"]["leader_is"]
-            merged["paired_is"] = _paired(claimant_dir, root / f"{task}.{stage}-is", merged, "leader_is")
+            merged["paired_is"] = _paired(claimant_dir, root / f"{unit}-is", merged, "leader_is")
         for key in ("paired", "paired_is"):
             if merged.get(key) is None:
                 merged.pop(key, None)
-        out[task] = merged
+        out[task, shard] = merged
+    return _by_task(out, stage, shards or {})
+
+
+def _by_task(units, stage, shards):
+    """{task: result} from {(task, shard): result}. A task with results must have every shard the plan
+    gives it, each once, on shots of its own."""
+    out = {}
+    for task in sorted({t for t, _ in units}):
+        have = sorted(k for t, k in units if t == task)
+        want = list(range(shards.get(task, 1)))
+        if have != want:
+            raise SystemExit(f"{task}, stage {stage}: the plan gives it shards {want}, and the results hold {have}: "
+                             "rerun the failed jobs. A task is never scored without all its shards.")
+        rs = [units[task, k] for k in have]
+        inputs = [json.dumps(r["arrays"], sort_keys=True) for r in rs if r.get("arrays")]
+        if len(set(inputs)) != len(inputs):
+            raise SystemExit(f"{task}, stage {stage}: two shards hold the same shots")
+        out[task] = rs[0] if len(rs) == 1 else pool_shards(rs)
+    return out
+
+
+def _pool_decoder(decs):
+    """One decoder's record over a task's shards: counts are summed. The time cap, the wall-clock and the
+    CPU are those of one real job, the shard closest to its cap. DNF on any shard is DNF on the task."""
+    def used(d):
+        return (bool(d.get("timed_out")), (d.get("wall_seconds") or 0) / (d.get("cap_seconds") or math.inf))
+    worst = max(decs, key=used)
+    bad = [(k, d) for k, d in enumerate(decs) if d["dnf"]]
+    out = {"id": decs[0]["id"], "dnf": bool(bad),
+           "error": f"shard {bad[0][0]}: {bad[0][1].get('error')}" if bad else None,
+           "timed_out": any(d.get("timed_out") for d in decs)}
+    for key in ("cap_seconds", "cap_calibration", "cpu_model", "wall_seconds", "self_reported"):
+        if key in worst:
+            out[key] = worst[key]
+    out["peak_memory_bytes"] = max((d.get("peak_memory_bytes") or 0 for d in decs), default=0) or None
+    out["bases"] = {}
+    if not bad:
+        tids = sorted({t for d in decs for t in d.get("bases", {})})
+        out["bases"] = {t: {k: sum(d["bases"][t][k] for d in decs) for k in ("failures", "shots")} for t in tids}
+        f, n = (sum(d["pooled"][k] for d in decs) for k in ("failures", "shots"))
+        out["pooled"] = {"failures": f, "shots": n, "lfr": f / n, "wilson95": stats.wilson(f, n),
+                         "cp_upper95": stats.clopper_pearson_upper(f, n) if f == 0 else None}
+    out["shards"] = decs
+    return out
+
+
+def pool_shards(rs):
+    """A task's result from the results of its shards, in shard order. Each shard's seeds, hashes, cap and
+    runner stay under ``shards``; the decoders' counts and the paired counts are summed."""
+    first = rs[0]
+    keep = ("shots_per_basis", "cap_seconds", "arrays", "all_zeros_failures", "sealed", "environment")
+    out = {k: v for k, v in first.items() if k not in ("arrays", "sealed", "paired", "paired_is", "decoders",
+                                                       "dropped", "protocol_reruns")}
+    out["shards"] = [dict({k: r[k] for k in keep if k in r}, shard=i) for i, r in enumerate(rs)]
+    for key in ("shots_per_basis", "all_zeros_failures"):
+        out[key] = sum(r[key] for r in rs)
+    out["cap_seconds"] = max(r["cap_seconds"] for r in rs)
+    for key in ("rerun_of_dnf", "leader_rerun_of_dnf"):
+        out[key] = any(r.get(key) for r in rs)
+    dropped = [dict(d, shard=i) for i, r in enumerate(rs) for d in r.get("dropped", [])]
+    if dropped:
+        out["dropped"] = dropped
+    reruns = [dict(x, shard=i) for i, r in enumerate(rs) for x in r.get("protocol_reruns", [])]
+    if reruns:
+        out["protocol_reruns"] = reruns
+    out["decoders"] = {}
+    for role in ("claimant", "leader", "leader_is"):
+        decs = [r["decoders"].get(role) for r in rs]
+        if all(decs):
+            out["decoders"][role] = _pool_decoder(decs)
+        elif role == "leader" and any(decs) and not any(d["role"] == role for d in dropped) \
+                and not any(r["decoders"]["claimant"]["dnf"] for r in rs):
+            missing = [i for i, d in enumerate(decs) if not d]
+            raise SystemExit(f"{first['task']}: the reigning record's decode is missing on shards {missing}: rerun "
+                             "the failed jobs. A task is never scored without all its shards.")
+    for key, role in (("paired", "leader"), ("paired_is", "leader_is")):
+        dnf = any(out["decoders"].get(x, {}).get("dnf", True) for x in ("claimant", role))
+        if not dnf and all(r.get(key) for r in rs):
+            out[key] = {k: sum(r[key][k] for r in rs) for k in ("wins", "losses")}
     return out
 
 
@@ -873,7 +973,8 @@ def evidence_level(env, task):
 
 def cmd_adjudicate(args):
     claim = json.loads(pathlib.Path(args.claim).read_text())
-    a = load_results(args.results, "A")
+    shards = claim.get("shards") or {}
+    a = load_results(args.results, "A", shards=shards)
     rows = stage_a(claim, a)
     s = suite()
     # Draft unless the suite is frozen: with no stage-A results (failed checks), `a` is empty.
@@ -884,7 +985,7 @@ def cmd_adjudicate(args):
     general = claim.get("training_regime") == "general"
     rows_is = stage_a(claim, a, leader="instance_specific") if general else {}
     # Stage B is loaded once, for the missing-decode check and the verdicts alike.
-    b = load_results(args.results, "B", expect=a) if args.stage != "A" else {}
+    b = load_results(args.results, "B", expect=a, shards=shards) if args.stage != "A" else {}
     if general:
         out["stage_a_instance_specific"] = rows_is
         missing = [f"{t} on seed A" for t, r in rows_is.items() if r.get("leader_missing")]
@@ -927,8 +1028,9 @@ def cmd_adjudicate(args):
     tasks = {}
     for task, r in a.items():
         cl = r["decoders"]["claimant"]
+        # A sharded task has its seeds and array hashes under "shards", one record each.
         entry = {"stage_a": {k: r[k] for k in ("shots_per_basis", "cap_seconds", "arrays", "all_zeros_failures", "sealed",
-                                               "environment", "evaluator", "label")},
+                                               "environment", "evaluator", "label", "shards") if k in r},
                  "claimant": cl, "leader": r["decoders"].get("leader")}
         if r["decoders"].get("leader_is"):
             entry["leader_is"] = r["decoders"]["leader_is"]
@@ -941,7 +1043,7 @@ def cmd_adjudicate(args):
             rounds = int(t["code"].split("-")[2])
             entry["derived"] = stats.derived(cl["pooled"]["failures"], cl["pooled"]["shots"], k, rounds)
         if task in b:
-            entry["stage_b"] = {k: b[task][k] for k in ("arrays", "sealed", "environment")}
+            entry["stage_b"] = {k: b[task][k] for k in ("arrays", "sealed", "environment", "shards") if k in b[task]}
             if "cap_seconds" in b[task]:
                 entry["stage_b"]["cap_seconds"] = b[task]["cap_seconds"]
             entry["stage_b"]["claimant"] = b[task]["decoders"].get("claimant")
@@ -1094,8 +1196,8 @@ def _check_archive(results):
     dirs = sorted(results.glob("*/result.json"))
     for p in dirs:
         r = json.loads(p.read_text())
-        if p.parent.name == f"{r['task']}.{r['stage']}":
-            base_inputs[(r["task"], r["stage"])] = r["arrays"]
+        if p.parent.name == unit_name(r["task"], r["stage"], r.get("shard", 0)):
+            base_inputs[(r["task"], r["stage"], r.get("shard", 0))] = r["arrays"]
 
     def load(d, name):
         f = d / name
@@ -1107,11 +1209,12 @@ def _check_archive(results):
     for p in dirs:
         r = json.loads(p.read_text())
         job, d, n = p.parent.name, p.parent / "arrays", r["shots_per_basis"]
-        base = base_inputs.get((r["task"], r["stage"]))
+        unit = unit_name(r["task"], r["stage"], r.get("shard", 0))
+        base = base_inputs.get((r["task"], r["stage"], r.get("shard", 0)))
         if base is None:
-            problems.append(f"{job}: no {r['task']}.{r['stage']} job to compare its inputs with")
+            problems.append(f"{job}: no {unit} job to compare its inputs with")
         elif base != r["arrays"]:
-            problems.append(f"{job}: decoded other inputs than {r['task']}.{r['stage']}")
+            problems.append(f"{job}: decoded other inputs than {unit}")
         arrays = {}
         for tid, h in r["arrays"].items():
             for kind in ("dets", "obs"):
@@ -1182,6 +1285,7 @@ def main(argv=None):
     p.add_argument("--regime", required=True, choices=["general", "instance_specific"])
     p.add_argument("--task", required=True, help="<track>.<code>; both bases run")
     p.add_argument("--stage", required=True, choices=["A", "B"])
+    p.add_argument("--shard", type=int, default=0, help="which shard of the task, from 0 (suite.json shards)")
     p.add_argument("--shots", type=int, help="shots per basis; draft only, until the suite is frozen")
     p.add_argument("--cap-seconds", type=float, help="the task's cap; draft only, until the suite is frozen")
     p.add_argument("--draft-seed", type=int, help="a fixed seed instead of a fresh one; the result is draft")
