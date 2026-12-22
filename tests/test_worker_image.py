@@ -287,7 +287,7 @@ def test_the_evaluators_commit_is_the_checkouts(tmp_path, monkeypatch):
 
 
 def test_runs_choose_the_image_through_the_script_and_never_fall_back():
-    for name in ("official.yml", "preflight.yml", "measure.yml"):
+    for name in ("official.yml", "preflight.yml", "measure.yml", "pinned-image.yml"):
         text = (WORKFLOWS / name).read_text()
         assert text.count("python3 runner/worker_image.py prepare") == 1, name
         assert "docker build" not in text, name
@@ -300,6 +300,25 @@ def test_the_checks_of_a_change_to_the_image_build_the_pull_requests_tree():
         text = (WORKFLOWS / name).read_text()
         assert "docker build -t decoder-challenge-worker:local -f container/Dockerfile ." in text, name
         assert "worker_image.py" not in text, name
+
+
+def test_the_pinned_image_is_checked_weekly_and_when_the_pin_changes():
+    text = (WORKFLOWS / "pinned-image.yml").read_text()
+    on = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert "  schedule:\n" in on and "  workflow_dispatch:\n" in on
+    assert "  push:\n    branches: [main]\n    paths: [suite/suite.json]\n" in on
+    assert "pull_request" not in on  # it checks what main pins, never a pull request's tree
+    gonogo, report = text.split("\n  gonogo:\n", 1)[1].split("\n  report:\n", 1)
+    # The check runs on the image prepare pulled, after it, and a failed pull stops the job.
+    steps = [re.sub(r"^(- )?run: ", "", line.strip()) for line in gonogo.splitlines()]
+    pull = steps.index("python3 runner/worker_image.py prepare")
+    check = steps.index(".venv/bin/python runner/gonogo.py --report gonogo-report.json --seed-canary 987654321")
+    assert pull < check
+    for way_on in ("continue-on-error", "|| true", "set +e", "--image"):
+        assert way_on not in gonogo, way_on
+    assert "write" not in gonogo  # read-only; only the report may write, and only issues
+    assert re.findall(r"^ +([a-z-]+): write", report, re.M) == ["issues"]
+    assert "needs: gonogo" in report and "always()" in report
 
 
 def test_only_a_manual_run_on_main_publishes():

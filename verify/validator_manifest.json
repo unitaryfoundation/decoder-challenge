@@ -26,6 +26,7 @@
     ".github/workflows/gonogo.yml": "811e7e639db76d84a5817338124f8763d75ffbb0e86368939f0a4ca6669d1c65",
     ".github/workflows/measure.yml": "f33d5a3e4c6fc152fa54d4b398a1cec1188f46b497137941c406cf749d5959c8",
     ".github/workflows/official.yml": "59f9424899c9f45f46c792424b62b47c93936dd1092e419e864eada860faeb96",
+    ".github/workflows/pinned-image.yml": "67b4cfa4a25c1369d9826ed75ffa5ffa50dcc2b65ee997368d99a0091fee94e7",
     ".github/workflows/pr-checks.yml": "45027170cbf20d893e86f85a321cdf663e1ea77682e6bfe2da80a82c9fe3337a",
     ".github/workflows/pr-diagnosis.yml": "7ec8cb1539267bbf7c99deb6bc69734d8f5a761c7b7e2ab3e5280e149d9eb776",
     ".github/workflows/preflight.yml": "6ce15b1ef219d33f2f2e0192e6ad6a1e9ada626a7d3bcf854c63752f8989124d",
