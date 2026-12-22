@@ -223,7 +223,9 @@ jobs:
           name: candidate
           path: candidate
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        continue-on-error: true  # the first jobs have no earlier results
+        # Only the first jobs have no earlier results. For every later job a lost download must stop the
+        # job: without a DNF rerun's result, adjudicate would read the first try as the final one.
+        continue-on-error: ${{ github.job == 'checks' || github.job == 'stage-a' }}
         with:
           pattern: results-*
           path: results
