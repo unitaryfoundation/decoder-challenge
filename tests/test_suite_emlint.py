@@ -105,6 +105,11 @@ def test_the_settings_of_each_track():
     assert s["context"]["expected_observables"] == 1 and s["context"]["expected_redundancy"] == 0
 
 
+def test_an_odd_k_needs_its_own_redundancy():
+    with pytest.raises(SystemExit, match="73-5-6"):
+        build.lint_settings({"track": "qldpc-memory", "code": "73-5-6"})
+
+
 @pytest.mark.parametrize("result, outcome", [
     ({"status": "verdict", "passed": True, "severity": "error"}, "pass"),
     ({"status": "verdict", "passed": False, "severity": "info"}, "fail (info)"),
@@ -153,3 +158,12 @@ def test_a_top_level_field_only_one_manifest_has_is_drift():
     assert build.drift(pinned, pinned) == []
     assert build.drift({**pinned, "extra": 1}, pinned) == ["drift: extra: built 1, pinned None"]
     assert build.drift({k: v for k, v in pinned.items() if k != "source"}, pinned) == ["drift: source: built None, pinned {}"]
+
+
+def test_no_lint_takes_the_whole_pinned_lint_record(monkeypatch, capsys):
+    built = json.loads((ROOT / "suite" / "tasks" / "MANIFEST.json").read_text())
+    built["emlint"] = None  # as build() leaves it without linting
+    for entry in built["tasks"].values():
+        del entry["emlint"], entry["emlint_provisional"]
+    monkeypatch.setattr(build, "build", lambda board, check_lint: built)
+    assert build.main(["--board", "unused", "--no-lint"]) == 0, capsys.readouterr().err

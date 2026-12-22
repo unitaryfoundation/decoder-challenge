@@ -4,7 +4,7 @@
     ".github/CODEOWNERS": "b151c30dcfafe3f5b46f5c68e5c592c2f69b66b14e0c99c7c2fb4637a90e43bc",
     "suite/suite.json": "dc30548160c65fe6c02c7b12e0524924fdb09c1fc5a1a56c2afb1406273b87bc",
     "suite/tasks/MANIFEST.json": "ec09cc1bfdb80a86dc0a9b6ae4a1c80ec4669ec8a3383a6d354893c6877238b2",
-    "suite/build.py": "821b0c87c7d8d0c0c82cfa45d97fbb01d7b60e4971f5e04e648412eda982670a",
+    "suite/build.py": "c6557091921c2c17482989f9c2e6210d69b1c9ce2d9ccb6f2293c3946e75d36b",
     "suite/requirements-build.in": "ff76289ede3bc402f3eb74950784d94a92cf204425fa6c96142a5aa22d3d1cbc",
     "suite/requirements-build.txt": "1dae90362b54072c1fcdcb923a6a7cb9c12bf6a81e673b4a1d5d2ebd29d36f40",
     "tests/requirements.in": "543a97dbbb696f6cc90304e2b2a3140e70ec7bb2b9545949c612578e789e0b39",

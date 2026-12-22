@@ -130,13 +130,16 @@ def lint_settings(task):
     """The emlint settings of a task, as MANIFEST.json records them.
 
     The two counts come from the code's [[n,k,d]], never from the built
-    circuit, so emlint checks the circuit against them. expected_redundancy
+    circuit, so emlint checks the circuit against them. expected_observables
+    is a minimum: emlint refuses fewer, not more. expected_redundancy
     is how many detectors are combinations of the others: the redundant
     checks of the memory basis, (checks) - (n - k)/2. A two-block code (every
     qldpc-memory code) has n/2 checks per basis, so k/2 of them; the rotated
     surface code has none. A qLDPC code of another family needs its own count.
     """
     _, k, _ = (int(x) for x in task["code"].split("-"))
+    if task["track"] == "qldpc-memory" and k % 2:
+        raise SystemExit(f"{task['code']}: a two-block code has an even k; give this family its own expected_redundancy")
     return {
         **LINT[task["track"]],
         "context": {
