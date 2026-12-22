@@ -46,6 +46,14 @@ The test requirements (`tests/requirements.in` and `tests/requirements.txt`), wh
 
 The check reads every file under a pinned directory, hidden ones included, so a stray `.DS_Store` or editor swap file there (under `runner/` or `evaluator/`, say) fails it locally: delete the file rather than re-pinning it. Compiled bytecode is skipped unless Git tracks it; a tracked `.pyc` file or `__pycache__` directory always fails. The check reads Git's index for this, so in a Git checkout where `git ls-files` cannot run it fails rather than report no bytecode.
 
+## Updates to the pinned actions
+
+Every workflow pins the actions it uses to a full commit. Once a month Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) opens one pull request with all the updates to them. Its `checks` job fails as opened, for two reasons: the workflows are pinned files, so the manifest no longer matches, and the authorship check refuses a change under `.github/` from anyone but a maintainer. Pushing a re-pin to Dependabot's branch fixes only the first, because Dependabot stays the pull request's author. So a maintainer:
+
+1. Reads the diff, and the release notes of each action it updates. Check that each new commit is the one the action's own repository tags with that version.
+2. Makes the same edits on a branch of their own, re-pins the manifest as above, and opens a pull request from it.
+3. Merges that one once its checks pass. Dependabot then closes its own pull request; close it by hand if it does not.
+
 ## The suite
 
 The tasks are defined in `suite/suite.json` and built by `suite/build.py` from the pinned commit of qldpc-challenge. Only `suite/tasks/MANIFEST.json` is committed; the circuits and models are rebuilt and must match it byte for byte. `suite/build.py --update` rewrites the manifest after a deliberate change.
