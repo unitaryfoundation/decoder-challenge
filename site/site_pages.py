@@ -443,6 +443,16 @@ def fresh_pair_note(url):
             "DNF in the first run, so the claim was rerun on fresh seeds A and B as the same attempt.</p>")
 
 
+def rescore_line(r):
+    """When the result was last re-scored from its archived arrays, flagged if that failed."""
+    when = f"{run_link(r['run_url'], 'Last re-scored')} on {esc(r['date'])}" if run_href(r["run_url"]) \
+        else f"Last re-scored on {esc(r['date'])}"
+    if r["passed"]:
+        return f"<p>{when} from its archived arrays: it matches the published result.</p>"
+    return (f"<p><span class='lvl invalid'>re-score failed</span> {when}: the published result could not be "
+            "recomputed from its archived arrays.</p>")
+
+
 def entry_page(board, sid):
     e = board["entries"][sid]
     env = e["envelope"]
@@ -470,6 +480,8 @@ def entry_page(board, sid):
             P.append(f"<p>The arrays of the attempt's {rrun} are archived <a href='{ra_href}'>here</a> "
                      f"(SHA-256 <code>{esc(str(ra.get('sha256', '')))}</code>); "
                      f"<code>rescore --run {n}</code> recomputes that run from them.</p>")
+    if e.get("rescore"):
+        P.append(rescore_line(e["rescore"]))
     checks = env.get("checks") or {}
     if checks:
         P.append("<h2>Validity checks</h2><dl class=facts>"

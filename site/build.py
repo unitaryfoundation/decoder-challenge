@@ -32,12 +32,12 @@ def write(out, rel, text, pages):
         pages.append(rel)
 
 
-def build(out, root=ROOT):
+def build(out, root=ROOT, rescore=None):
     out = pathlib.Path(out)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    board = load_board(root)
+    board = load_board(root, rescore)
     status = board["status"]
     pages = []
     write(out, "style.css", site_assets.CSS + site_assets.BOARD_CSS, pages)
@@ -68,8 +68,9 @@ def build(out, root=ROOT):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
+    ap.add_argument("--rescore", help="the last weekly re-score (evaluator/rescore_board.py --json); may be missing")
     args = ap.parse_args()
-    board = build(args.out)
+    board = build(args.out, rescore=args.rescore)
     print(f"built {len(board['entries'])} results over {len(board['tasks'])} tasks into {args.out}")
 
 

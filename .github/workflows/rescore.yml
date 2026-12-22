@@ -1,0 +1,95 @@
+name: rescore
+
+# Weekly: re-score every result on the board from its archived arrays
+# (evaluator/rescore_board.py). The outcome is uploaded as the artifact
+# `rescore`, which site.yml reads to show when each result was last re-scored.
+# If any result fails, a second job opens or updates one issue. Nothing here
+# changes the board. The job that opens archives has a read-only token; the
+# job that can write issues runs no repository code.
+on:
+  schedule:
+    - cron: "47 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rescore
+  cancel-in-progress: false
+
+jobs:
+  rescore:
+    if: github.repository == 'unitaryfoundation/decoder-challenge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      code: ${{ steps.rescore.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: pinned environment and suite
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python --require-hashes \
+            -r container/requirements.txt -r suite/requirements-build.txt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          git clone --quiet --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge "$RUNNER_TEMP/qldpc"
+          .venv/bin/python suite/build.py --board "$RUNNER_TEMP/qldpc"
+      - name: re-score every result
+        id: rescore
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/rescore"
+          python evaluator/rescore_board.py --json "$RUNNER_TEMP/rescore/rescore.json" \
+            --report "$RUNNER_TEMP/rescore/rescore.md" --run-url "$RUN_URL"
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          # 0: every result passed. 1: one did not, and the next job reports it. Anything else is an error.
+          [ "$code" = 0 ] || [ "$code" = 1 ]
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rescore
+          path: ${{ runner.temp }}/rescore
+          if-no-files-found: error
+          retention-days: 90
+
+  report:
+    needs: rescore
+    if: needs.rescore.outputs.code == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write   # the one issue
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: rescore
+          path: ${{ runner.temp }}/rescore
+      - name: open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TITLE: A board result no longer re-scores
+        run: |
+          report="$RUNNER_TEMP/rescore/rescore.md"
+          n=$(gh issue list --repo "$REPO" --state open --limit 100 --search "\"$TITLE\" in:title" \
+            --json number,title -q '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -z "$n" ]; then
+            gh issue create --repo "$REPO" --title "$TITLE" --body-file "$report"
+            exit 0
+          fi
+          before=$(gh issue view "$n" --repo "$REPO" --json body -q .body)
+          gh issue edit "$n" --repo "$REPO" --body-file "$report"
+          # An edit notifies nobody, so a change in which results fail also gets a comment.
+          marker=$(tail -n 1 "$report")
+          case "$before" in
+            *"$marker"*) ;;
+            *) gh issue comment "$n" --repo "$REPO" --body "The list of results that fail has changed. The description is up to date." ;;
+          esac
