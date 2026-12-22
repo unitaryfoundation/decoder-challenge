@@ -9,6 +9,7 @@ import sys
 
 import numpy as np
 import pytest
+import stim
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "freeze"))
@@ -220,6 +221,31 @@ def test_the_surface_task_gets_upstreams_surface_settings():
     surface = plan.PARAMS["sweep"]["variants"]["surface-memory"]
     assert "relay_surface_nconv1" in surface and "relay_nconv1" not in surface
     assert B.PDM_LDPC_DELTA == pytest.approx(2.154e-3, 1e-3)
+
+
+def test_correlated_matching_is_screened_and_timed_on_the_surface_task_only():
+    for lists in (plan.PARAMS["sweep"]["variants"], plan.PARAMS["timing"]["decoders"]):
+        assert "pymatching_correlated" in lists["surface-memory"]
+        assert "pymatching_correlated" not in lists["qldpc-memory"]
+
+
+def test_correlated_matching_uses_the_correlations_and_keeps_the_output_contract():
+    circuit = stim.Circuit.generated("surface_code:rotated_memory_x", distance=5, rounds=5,
+                                     after_clifford_depolarization=0.008, before_measure_flip_probability=0.008,
+                                     after_reset_flip_probability=0.008, before_round_data_depolarization=0.008)
+    dem = circuit.detector_error_model(decompose_errors=True)
+    dets, obs = circuit.compile_detector_sampler(seed=7).sample(20_000, separate_observables=True, bit_packed=True)
+
+    def run(decoder, d):
+        return decoder.compile_decoder_for_dem(dem=dem).decode_shots_bit_packed(bit_packed_detection_event_data=d)
+
+    pred = run(B.pymatching_correlated, dets)
+    assert pred.dtype == np.uint8 and pred.shape == obs.shape
+    assert run(B.pymatching_correlated, dets[:0]).shape == (0, obs.shape[1])
+    order = np.random.default_rng(0).permutation(len(dets))
+    assert np.array_equal(run(B.pymatching_correlated, dets[order]), pred[order])
+    plain = run(B.pymatching, dets)
+    assert np.any(pred != obs, axis=1).sum() < np.any(plain != obs, axis=1).sum()
 
 
 # ---------------------------------------------------------------- statistics and verdicts

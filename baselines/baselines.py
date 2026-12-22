@@ -7,12 +7,15 @@ PyMatching and BeliefMatching are the surface-task baselines. `bp_post(...)`
 builds other settings (order, iterations, scaling, schedule) for the freeze
 check that no retuned baseline clears the significance bar. `relay(...)` and
 `pandemonium(...)` are known stronger methods for the same check: Relay-BP
-(the relay-bp wheel) and a perturbed-prior ensemble (PanDEMonium, ported). The decoders in
+(the relay-bp wheel) and a perturbed-prior ensemble (PanDEMonium, ported).
+`pymatching_correlated` is PyMatching's own two-pass correlated matching, for
+the same check on the surface task. The decoders in
 ldpc.sinter_decoders (2.4.1) and beliefmatching (0.2.0) only implement
 decode_via_files, so the compiled path is written here.
 """
 
 import numpy as np
+import pymatching as pymatching_lib  # `pymatching` below is the pinned baseline
 import scipy.sparse as sp
 import sinter
 import relay_bp
@@ -107,6 +110,27 @@ class _BeliefMatching(sinter.Decoder):
 
 
 beliefmatching = _BeliefMatching()
+
+
+class _CompiledCorrelatedMatching(sinter.CompiledDecoder):
+    def __init__(self, dem):
+        self.no = dem.num_observables
+        self.dec = pymatching_lib.Matching.from_detector_error_model(dem, enable_correlations=True)
+
+    def decode_shots_bit_packed(self, *, bit_packed_detection_event_data):
+        out = self.dec.decode_batch(bit_packed_detection_event_data, bit_packed_shots=True,
+                                    bit_packed_predictions=True, enable_correlations=True)
+        return np.asarray(out, dtype=np.uint8).reshape(len(bit_packed_detection_event_data), (self.no + 7) // 8)
+
+
+class _CorrelatedMatching(sinter.Decoder):
+    def compile_decoder_for_dem(self, *, dem):
+        return _CompiledCorrelatedMatching(dem)
+
+
+# Two-pass correlated matching (PyMatching 2, enable_correlations): a candidate of the
+# baseline-strength check on the surface task, not a pinned baseline.
+pymatching_correlated = _CorrelatedMatching()
 
 # Variants for the freeze measurements' max_iter sweep and timing: bplsd_iter100, bposd_iter1000, ...
 SWEEP_ITERS = (30, 100, 300, 1000)
