@@ -1,7 +1,7 @@
 {
  "_comment": "Shard sizes and pinned values for the freeze measurements. freeze/plan.py turns this into a job matrix. Values are filled in phase by phase, each from the receipts of the one before: timing sets the shard sizes, the pilot pins max_iter, and the pilot LFRs size the main run (main holds the values of measure/main-1, run 50594975794). The baseline-strength check (freeze/sweep.py) has three stages. sweep: the screen, every variant on the first sweep.chunks chunks of the main run (sweep.source_run), whose merged receipts sweep.source_receipts pins by SHA-256; sweep.timing_run is the timing run whose receipts give the time ratios (a fixed run id, never the newest run). tune: Relay-BP's grid (tune.grid, else baselines.RELAY_GRID) on fresh shots of its own seed range (tune.seed_range), tune.chunks chunks of tune.chunk shots per basis, one job per task, basis, group and tune.chunks_per_job chunks; tune.groups must put each setting in exactly one group. confirm: the screen's clears and can't-tell variants plus each task's tuned Relay-BP (confirm.variants, filled from the screen and tune summaries; a pick that is not in baselines/baselines.py must still be in tune.grid, here and in the timing run), on the held-out main-run chunks confirm.chunks; confirm.screen_run and confirm.timing_run name the runs it reads.",
  "timing": {
-  "_comment": "The decoders of the latest timing run. measure/timing-4 (run 50655119400, sweep.timing_run) timed the screen's variants; this run times what it did not: each task's tuned Relay-BP pick from measure/tune-1 (run 50700391735) and the surface Relay-BP settings, each against serial BP+LSD-0 in the same job. It is confirm.timing_run. The decoder lists of earlier runs are in this file's history.",
+  "_comment": "The decoders of the latest timing run. measure/timing-4 (run 50655119400, sweep.timing_run) timed the screen's variants; this run times what it did not: each task's tuned Relay-BP pick from measure/tune-1 (run 50700391735) and the surface Relay-BP settings, each against serial BP+LSD-0 in the same job. pymatching_correlated was added to the surface list after that run and is not timed yet. It is confirm.timing_run. The decoder lists of earlier runs are in this file's history.",
   "repeats": 3,
   "decoders": {
    "qldpc-memory": [
@@ -10,6 +10,7 @@
    ],
    "surface-memory": [
     "bplsd",
+    "pymatching_correlated",
     "relay_n10_g065_bb",
     "relay_surface_nconv1",
     "relay_surface_nconv5",
@@ -77,6 +78,7 @@
     "pdm_bplsd"
    ],
    "surface-memory": [
+    "pymatching_correlated",
     "bposd_cs7",
     "bplsd_cs7",
     "bplsd_iter100",
@@ -170,7 +172,7 @@
    "qldpc-memory.72-12-6": "10:32",
    "qldpc-memory.56-6-7": "10:61",
    "qldpc-memory.48-4-7": "10:50",
-   "surface-memory.49-1-7": "20:100"
+   "surface-memory.49-1-7": "20:330"
   },
   "chunks_per_shard": {
    "default": 8,
@@ -184,7 +186,7 @@
     "pdm_relay_surface_nconv5"
    ],
    "by_task": {
-    "surface-memory.49-1-7": 20
+    "surface-memory.49-1-7": 66
    }
   }
  }
