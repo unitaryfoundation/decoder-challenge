@@ -5,6 +5,8 @@ import pathlib
 import re
 import sys
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 for d in ("site", "evaluator", "runner"):
     sys.path.insert(0, str(ROOT / d))
@@ -53,3 +55,10 @@ def test_the_footer_names_the_version_and_links_its_release_only_once_frozen():
     assert site_render.suite_line("0.1.0", True) == \
         f'<a href="{site_render.REPO_ROOT}/releases/tag/v0.1.0">Suite 0.1.0</a> ({changelog})'
     assert site_render.REPO == site_render.REPO_ROOT + "/blob/main"
+
+
+def test_a_pinned_worker_image_is_named_in_full():
+    pin = SUITE.get("worker_image")
+    if pin is None:
+        pytest.skip("no worker image is pinned")
+    assert f"`{pin['reference']}`" in CURRENT
