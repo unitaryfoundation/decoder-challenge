@@ -5,6 +5,8 @@ implementation. They are for information and never change a verdict (RULES.md, "
 Standard library only, like the rest of the site build.
 """
 
+import functools
+import math
 from statistics import NormalDist
 
 from site_data import draft_baseline, leader, task_budget, task_result
@@ -16,13 +18,47 @@ ALPHA_B = 0.05
 EFFECT_BAR = 0.05
 POWER = 0.8
 DISCORDANCE = (0.3, 1.0)
+# Up to this many expected leader failures the exact test is used. There the 5% bar adds nothing: the
+# exact test needs at least 9 net wins on seed A and 5 on seed B, and 14 is 5% of 2 x 140.
+EXACT_UP_TO = 140
+
+
+@functools.lru_cache(maxsize=None)
+def wins_needed(losses, alpha):
+    """The fewest wins at which the one-sided exact McNemar test (evaluator/stats.py) rejects at alpha."""
+    wins = losses
+    while True:
+        n = wins + losses
+        if sum(math.comb(n, k) for k in range(losses + 1)) <= alpha * 2 ** n:
+            return wins
+        wins += 1
+
+
+def poisson(mean, upto):
+    """P(0), ..., P(upto) of a Poisson variable."""
+    out = [math.exp(-mean)]
+    for k in range(1, upto + 1):
+        out.append(out[-1] * mean / k)
+    return out
+
+
+def exact_power(failures, r, delta, alpha):
+    """Probability that one seed's exact test rejects, with (r + delta)F/2 wins and (r - delta)F/2 losses
+    expected, each a Poisson count (failures are rare among the shots)."""
+    wins, losses = failures * (r + delta) / 2, failures * (r - delta) / 2
+    p_loss = poisson(losses, int(losses + 9 * losses ** 0.5 + 9))
+    p_win = poisson(wins, wins_needed(len(p_loss) - 1, alpha))
+    below = [0.0]  # below[w] = P(fewer than w wins)
+    for p in p_win:
+        below.append(below[-1] + p)
+    return sum(p * (1 - below[wins_needed(k, alpha)]) for k, p in enumerate(p_loss))
 
 
 def mde(failures, r):
     """Smallest true relative LFR reduction that becomes a significant record with probability POWER.
 
-    Normal approximation of the paired test: with F expected leader failures and r·F discordant shots,
-    the estimated reduction on one seed is about N(delta, r/F). A record needs, on seed A, the McNemar
+    Up to EXACT_UP_TO expected leader failures F, the power comes from the exact test on both seeds.
+    Above it, from a normal approximation: with r·F discordant shots, the estimated reduction on one seed is about N(delta, r/F). A record needs, on seed A, the McNemar
     z-score above z(ALPHA_A) and the estimate at least EFFECT_BAR; on seed B, the z-score above
     z(ALPHA_B); and the mean of the two estimates at least EFFECT_BAR (RULES.md, three conditions).
     At F = 5,300·r this gives about 6.3%, the figure RULES.md quotes. The relative reduction is
@@ -35,6 +71,8 @@ def mde(failures, r):
     za, zb = N.inv_cdf(1 - ALPHA_A), N.inv_cdf(1 - ALPHA_B)
 
     def power(delta):
+        if failures <= EXACT_UP_TO:
+            return exact_power(failures, r, delta, ALPHA_A) * exact_power(failures, r, delta, ALPHA_B)
         lo = max(za * sd, EFFECT_BAR)
         hi = delta + 9 * sd
         if hi <= lo:

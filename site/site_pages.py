@@ -269,7 +269,8 @@ def detection_rows(board, name, chip, card):
                 f"{POWER:.0%} probability at this shot budget (the minimum detectable effect in <a href='{REPO}/RULES.md"
                 "#shot-budgets'>RULES.md</a>). The two figures are for "
                 f"{DISCORDANCE[0]:g} and {DISCORDANCE[1]:g} shots on which exactly one of the two decoders fails, per "
-                "failure of the leader; &ldquo;none&rdquo; means no improvement of that kind reaches it. For information "
+                "failure of the leader. Two decoders that never fail on the same shot come close to 2, and need a larger "
+                "cut still. &ldquo;None&rdquo; means no improvement of that kind reaches it. For information "
                 "only: it never changes a verdict.</dd>")
     return rows
 
