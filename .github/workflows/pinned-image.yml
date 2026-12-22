@@ -1,0 +1,99 @@
+name: pinned-image
+
+# The go/no-go check on the published worker image itself. gonogo.yml builds
+# each pull request's own image, so no required check ever runs the image that
+# suite/suite.json pins. This pulls it by digest, as an official run does
+# (runner/worker_image.py prepare), and runs runner/gonogo.py on it: weekly,
+# on a push to main that changes the pin, and by hand. A pin that cannot be
+# pulled, or an image that fails the check, fails the run and opens one issue;
+# the next run that passes closes it. While no image is pinned there is nothing
+# to check, and the run says so.
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  push:
+    branches: [main]
+    paths: [suite/suite.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pinned-image
+  cancel-in-progress: false
+
+jobs:
+  gonogo:
+    if: github.repository == 'unitaryfoundation/decoder-challenge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      pinned: ${{ steps.pin.outputs.pinned }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the pinned image
+        id: pin
+        run: |
+          pinned=$(python3 -c 'import json; print("true" if json.load(open("suite/suite.json")).get("worker_image") else "false")')
+          echo "pinned=$pinned" >> "$GITHUB_OUTPUT"
+          if [ "$pinned" = false ]; then
+            echo "::notice::no worker image is pinned in suite/suite.json: nothing to check"
+          fi
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.pin.outputs.pinned == 'true'
+        with:
+          enable-cache: false
+      - name: host environment for the harness
+        if: steps.pin.outputs.pinned == 'true'
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python --require-hashes -r container/requirements.txt
+      # Pulls the pinned digest without a login, as every official run does, and fails if it cannot.
+      - name: pull the pinned image
+        if: steps.pin.outputs.pinned == 'true'
+        run: python3 runner/worker_image.py prepare
+      - name: run the go/no-go check on it
+        if: steps.pin.outputs.pinned == 'true'
+        run: .venv/bin/python runner/gonogo.py --report gonogo-report.json --seed-canary 987654321
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.pin.outputs.pinned == 'true'
+        with:
+          name: gonogo-report
+          path: gonogo-report.json
+          if-no-files-found: ignore
+
+  report:
+    needs: gonogo
+    if: always() && github.repository == 'unitaryfoundation/decoder-challenge' && needs.gonogo.result != 'cancelled' && needs.gonogo.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write   # the one issue
+    steps:
+      - name: open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RESULT: ${{ needs.gonogo.result }}
+          PINNED: ${{ needs.gonogo.outputs.pinned }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: The pinned worker image failed its check
+        run: |
+          n=$(gh issue list --repo "$REPO" --state open --limit 100 --search "\"$TITLE\" in:title" \
+            --json number,title -q '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ "$RESULT" = success ]; then
+            if [ -n "$n" ]; then
+              gh issue close "$n" --repo "$REPO" --comment "Passed in $RUN_URL (pinned: $PINNED)."
+            fi
+            exit 0
+          fi
+          body="The check of the worker image pinned in \`suite/suite.json\` failed in $RUN_URL. Either the image could not be pulled by its digest, or it did not pass \`runner/gonogo.py\`. Read the failed step. Until this is fixed, every official run fails when it pulls the image or runs on an image that no longer passes the check. \`CONTRIBUTING.md\`, \"The worker image\", says how to publish and pin a new one. This issue closes itself after the next run that passes."
+          if [ -n "$n" ]; then
+            gh issue edit "$n" --repo "$REPO" --body "$body"
+          else
+            gh issue create --repo "$REPO" --title "$TITLE" --body "$body"
+          fi

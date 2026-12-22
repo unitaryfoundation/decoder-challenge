@@ -76,6 +76,8 @@ To publish and pin an image, a maintainer:
 
 Publish and pin again after any change to those three files. That change must also set `worker_image` back to null, or `tests/test_worker_image.py` fails: until the new image is pinned, runs build from the tree. An official run in progress is not affected, because all its jobs use the commit of `main` it picked; one whose jobs used different images or commits is refused before anything is published. Never delete a published version that a result names.
 
+`.github/workflows/pinned-image.yml` runs the go/no-go check on the pinned image every week and after every push to `main` that changes `suite/suite.json`, since the required checks never run it. If the image cannot be pulled or fails the check, the run fails and opens one issue, which the next passing run closes.
+
 ## The baselines
 
 The pinned baselines are in `baselines/baselines.py`, with their settings recorded under `baselines` in `suite/suite.json`. `freeze/make_baselines.py` writes each one as an ordinary submission, `submissions/baseline-<name>/`, so it goes through the same pull request, preflight, official run and board as any other entry. Only maintainers may add a submission with `"baseline": true`.
