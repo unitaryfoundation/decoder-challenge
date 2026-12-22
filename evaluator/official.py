@@ -1,6 +1,7 @@
 """Bookkeeping for an official run: what to run before it starts, and what to record after.
 
     python evaluator/official.py prepare --candidate DIR --id ID --commit SHA --out PLAN.json [--rerun]
+    python evaluator/official.py stage-b --plan PLAN.json --stage-a stage-a.json   # prints a job matrix
     python evaluator/official.py dnf     --results DIR --stage A|B [--plan PLAN.json]   # prints a job matrix
     python evaluator/official.py leader-is --results DIR --stage A|B --plan PLAN.json   # prints a job matrix
     python evaluator/official.py archive --results DIR --out ARCHIVE.tar.gz [--commit SHA]   # prints its SHA-256
@@ -21,6 +22,7 @@
   and the submission is unchanged, the run is that protocol rerun (plan
   ``protocol_rerun``): it runs and claims only those tasks, and does not
   count as a new attempt. The attempt's settled tasks are not run again.
+  The job matrices hold one job per task and shard (plan ``shards``).
 - dnf lists the decodes that were DNF at a stage, as a job matrix for the
   rerun on the same inputs on a fresh runner: each task whose claimant was
   DNF (role claimant), and each claimed task whose reigning record was DNF
@@ -60,11 +62,13 @@ import tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "verify"))
+sys.path.insert(0, str(ROOT / "evaluator"))
 from check_result_bindings import tree_sha256  # noqa: E402  one digest for the run and the check on main
 # The candidate is checked by the trusted checkout's rules, never by code from the candidate.
 import check_submissions_format as submission_format  # noqa: E402
 from attribution import HANDLE  # noqa: E402
 from check_submission_scope import SUBMISSION_ID_RE, is_submission_file  # noqa: E402
+from shards import unit_name  # noqa: E402
 BOARD = ROOT / "board"
 SUBMISSIONS = ROOT / "submissions"
 SUITE = ROOT / "suite" / "suite.json"
@@ -229,10 +233,33 @@ def cmd_prepare(args):
             "tracks": sorted({t.split(".", 1)[0] for t in tasks}),
             "submission_commit": args.commit, "submission_tree_sha256": tree, "rerun": args.rerun,
             "leaders": leaders_of(claims)}
+    # A claimed task is decoded in the suite's shards, and so is every task of a baseline, whose rows the
+    # claims are read against. An unclaimed task is not tested for a record, so it gets one shard.
+    plan["shards"] = {t: suite["shards"] if t in claims or plan["baseline"] else 1 for t in tasks}
     if protocol:
         plan["protocol_rerun"] = protocol
     pathlib.Path(args.out).write_text(json.dumps(plan, indent=1) + "\n")
-    print(json.dumps({"include": [{"task": t} for t in tasks]}))
+    print(json.dumps({"include": shard_jobs(plan, tasks)}))
+
+
+def shard_jobs(plan, tasks):
+    """The job matrix of ``tasks``: one job per task and shard."""
+    return [{"task": t, "shard": k} for t in tasks for k in range(plan["shards"][t])]
+
+
+def cmd_stage_b(args):
+    """The seed-B job matrix: every shard of the tasks stage-a.json sends on."""
+    plan = json.loads(pathlib.Path(args.plan).read_text())
+    tasks = json.loads(pathlib.Path(args.stage_a).read_text())["seed_b_tasks"]
+    print(json.dumps({"include": shard_jobs(plan, tasks)}))
+
+
+def first_tries(results, stage):
+    """(directory, result) of each task and shard's first job at ``stage``: the claimant's own."""
+    for p in sorted(pathlib.Path(results).glob(f"*.{stage}*/result.json")):
+        r = json.loads(p.read_text())
+        if p.parent.name == unit_name(r["task"], stage, r.get("shard", 0)):
+            yield p.parent, r
 
 
 def owed_fresh_pair(ledger, sid, tree, claims, versions):
@@ -266,16 +293,16 @@ def cmd_dnf(args):
     claims = set(json.loads(pathlib.Path(args.plan).read_text())["claims"]) if args.plan else None
     results = pathlib.Path(args.results)
     out = []
-    for p in sorted(results.glob(f"*.{args.stage}/result.json")):
-        r = json.loads(p.read_text())
+    for d, r in first_tries(results, args.stage):
+        job = {"task": r["task"], "shard": r.get("shard", 0)}
         if r["decoders"]["claimant"]["dnf"]:
-            out.append({"task": r["task"], "role": "claimant"})
+            out.append(dict(job, role="claimant"))
         if claims is not None and r["task"] not in claims:
             continue
-        own = results / f"{r['task']}.{args.stage}-leader" / "result.json"
+        own = results / f"{d.name}-leader" / "result.json"
         leader = (json.loads(own.read_text()) if own.exists() else r)["decoders"].get("leader")
         if leader and leader["dnf"]:
-            out.append({"task": r["task"], "role": "leader"})
+            out.append(dict(job, role="leader"))
     print(json.dumps({"include": out}))
 
 
@@ -294,17 +321,16 @@ def cmd_leader_is(args):
     if args.stage == "B":
         sa = results / "stage-a.json"
         keep = set(json.loads(sa.read_text()).get("seed_b_leader_is_tasks", [])) if sa.exists() else set()
-    for p in sorted(results.glob(f"*.{args.stage}/result.json")):
-        r = json.loads(p.read_text())
+    for d, r in first_tries(results, args.stage):
         if r["task"] not in claims or r.get("regime") != "general" or r.get("leader_is") in (None, r.get("leader")):
             continue
         if keep is not None and r["task"] not in keep:
             continue
-        rerun = results / f"{r['task']}.{args.stage}-rerun" / "result.json"
+        rerun = results / f"{d.name}-rerun" / "result.json"
         claimant = json.loads(rerun.read_text())["decoders"]["claimant"] if rerun.exists() else r["decoders"]["claimant"]
         if claimant["dnf"]:
             continue
-        out.append({"task": r["task"]})
+        out.append({"task": r["task"], "shard": r.get("shard", 0)})
     print(json.dumps({"include": out}))
 
 
@@ -524,6 +550,9 @@ def main(argv=None):
     p.add_argument("--out", required=True)
     p.add_argument("--rerun", action="store_true",
                    help="a deliberate rerun of an id whose result is on main (a maintainer's dispatch input only)")
+    p = sub.add_parser("stage-b")
+    p.add_argument("--plan", required=True, help="the run's plan.json (prepare): its shards")
+    p.add_argument("--stage-a", required=True, help="adjudicate's stage-a.json")
     p = sub.add_parser("dnf")
     p.add_argument("--results", required=True)
     p.add_argument("--stage", required=True, choices=["A", "B"])
@@ -546,7 +575,7 @@ def main(argv=None):
     if args.cmd == "publish" and bool(args.archive_url) != bool(args.archive_sha256):
         ap.error("--archive-url and --archive-sha256 go together")
     {"prepare": cmd_prepare, "dnf": cmd_dnf, "leader-is": cmd_leader_is, "publish": cmd_publish,
-     "archive": cmd_archive}[args.cmd](args)
+     "archive": cmd_archive, "stage-b": cmd_stage_b}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -110,9 +110,16 @@ def leader_rate(board, task, regime):
     return (base[1], "freeze/main_run.json") if initial and base else (None, None)
 
 
+def expected_failures(board, task, regime="general"):
+    """The failures expected of the regime's reigning record on one seed of a claim, which pools every shard
+    of the task in both bases; or None when the budget or the record's rate is unknown."""
+    shots, _ = task_budget(board, task)
+    lfr, _ = leader_rate(board, task, regime)
+    return 2 * shots * board["suite"].get("shards", 1) * lfr if shots and lfr else None
+
+
 def limits(board, task, regime="general"):
     """The detection limit at each ratio of DISCORDANCE against the regime's reigning record, each None
     where no improvement is detectable; or None when the budget or the record's rate is unknown."""
-    shots, _ = task_budget(board, task)
-    lfr, _ = leader_rate(board, task, regime)
-    return tuple(mde(2 * shots * lfr, r) for r in DISCORDANCE) if shots and lfr else None
+    failures = expected_failures(board, task, regime)
+    return tuple(mde(failures, r) for r in DISCORDANCE) if failures else None

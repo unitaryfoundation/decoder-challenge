@@ -1,7 +1,7 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: site/site_assets.py
 #   commit: f80f39f50670e658179f6884896e9714d8677693
-#   adapted: the shared look unchanged; BOARD_CSS (the synthesis board's styles) plus regime, leader, per-basis, level, scroll-wrapper, narrow-screen, progress-chart and notes styles for the decoder board;
+#   adapted: the shared look unchanged; BOARD_CSS (the synthesis board's styles) plus regime, leader, per-basis, level, scroll-wrapper, narrow-screen, chart, notes, skip-link and challenges styles for the decoder board;
 #     upstream's badge, tag-filter and fieldnote styles not ported (this board has none of those)
 """Static assets of the site: the palette, the inline SVG marks and icons, and the shared CSS."""
 
@@ -247,7 +247,7 @@ CSS = f"""
 *{{box-sizing:border-box}}
 /* Unitary Foundation type stack: Manrope for body and page-level headings
    (H1/H2, per UF homepage), Space Grotesk for in-container display text,
-   Space Mono for code. Loaded from Google Fonts in head(). */
+   Space Mono for code. Served from the site (site_fonts.py). */
 body{{font-family:'Manrope',system-ui,-apple-system,sans-serif;
 color:var(--ink);margin:0;background:var(--bg);line-height:1.55}}
 h1,h2{{font-family:'Manrope',system-ui,sans-serif;letter-spacing:-.01em}}
@@ -1046,6 +1046,15 @@ font-variant-numeric:tabular-nums;white-space:nowrap}}
 
 # Board styles, appended to the shared look (as on the synthesis board), plus the decoder's.
 BOARD_CSS = f"""
+/* The first link of every page, shown only once it has keyboard focus. */
+.skip{{position:absolute;left:12px;top:-60px;z-index:10;background:#fff;color:{ACCENT};font-weight:700;
+ padding:10px 16px;border-radius:8px;border:2px solid {ACCENT}}}
+.skip:focus{{top:12px}}
+main:focus{{outline:none}}
+.challenges{{max-width:1080px;margin:0 auto;padding:0 24px 24px}}
+.challenges ul{{list-style:none;margin:0;padding:0;display:grid;gap:12px 24px;
+ grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}}
+.challenges a{{display:block;font-weight:700}}
 .draftbar{{background:{HILITE};color:{DARK};font-size:14px;padding:8px 0}}
 .lvl{{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;
  border:1px solid var(--line,#ddd);white-space:nowrap}}
@@ -1077,6 +1086,8 @@ dl.facts dt{{font-weight:700}}
 .chart .run{{fill:none;stroke:{ACCENT};stroke-width:2}}
 .chart .pt{{fill:{ACCENT}}}
 .chart .pt.sig{{fill:{HILITE};stroke:{DARK};stroke-width:1.5}}
+.chart .pt.baseline{{fill:#888}}
+.chart .pt.instance_specific{{fill:#fff;stroke:{ACCENT};stroke-width:2}}
 .chart text{{font-size:11px;fill:#555}}
 .chart .grid{{stroke:#eee;stroke-width:1}}
 .chart .base{{stroke:#888;stroke-width:1.2;stroke-dasharray:5 4}}
@@ -1088,6 +1099,7 @@ figure.progress svg{{width:100%;height:auto;display:block}}
 .regime{{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#555;margin:14px 0 4px}}
 .leader{{font-size:14px;margin:4px 0 8px}}
 .leader b{{background:{HILITE};color:{DARK};padding:0 4px}}
+.taskcard .note{{margin:8px 0 0}}
 .basis{{white-space:nowrap;font-size:13px;color:#555}}
 .note{{font-size:13px;color:#666}}
 table.board td.num{{white-space:nowrap}}

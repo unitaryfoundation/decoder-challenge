@@ -50,7 +50,7 @@ jobs:
             gh run download "$id" --repo "$REPO" --name rescore --dir "$RUNNER_TEMP/rescore"
           fi
       - name: build the board
-        run: python3 site/build.py --out build/site --rescore "$RUNNER_TEMP/rescore/rescore.json"
+        run: python3 site/build.py --out build/site --fonts --rescore "$RUNNER_TEMP/rescore/rescore.json"
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: build/site

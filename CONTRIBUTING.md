@@ -128,6 +128,8 @@ Every Monday, `.github/workflows/rescore.yml` re-scores each result on the board
 python3 site/build.py --out "$(mktemp -d)"
 ```
 
+That build needs no network and uses system fonts. `--fonts` also downloads the web fonts pinned in `site/site_fonts.py` and serves them with the pages, as the deploy does. They are not committed, since the repository takes no binary files.
+
 `.github/workflows/site.yml` builds it on every push to `main` and deploys it to GitHub Pages. The built site is never committed. Add or update tests in `tests/test_site.py` for every change to the board.
 
 ## Pull request descriptions

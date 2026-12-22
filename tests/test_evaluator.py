@@ -631,3 +631,54 @@ def test_the_board_derives_the_level_the_evaluator_records(tmp_path, checks, rec
     env = adjudicate(tmp_path, "final", checks=checks)
     recorded = env["tasks"][TASK].pop("evidence_level")
     assert recorded is not None and site_data.evidence_level({"envelope": env}, TASK) == recorded
+
+
+# ---------------------------------------------------------------- shards
+
+
+def shard(tmp, k, claimant_f, leader_f, wins, losses, stage="A", dnf=False, shots=1_000):
+    rec = result(TASK, stage, claimant_f, leader_f, wins, losses, shots=shots, dnf=dnf)
+    rec.update(shard=k, leader="leader", sealed={"seeds": {"x": k}})
+    for role, d in rec["decoders"].items():
+        d.update(id=role, cap_seconds=100, wall_seconds=10 + k, bases={})
+    d = tmp / evaluate.unit_name(TASK, stage, k)
+    d.mkdir(parents=True)
+    (d / "result.json").write_text(json.dumps(rec))
+
+
+def test_shards_are_pooled_into_one_test(tmp_path):
+    for k in range(3):
+        shard(tmp_path, k, 10, 20 + k, 12, 2)
+    r = evaluate.load_results(tmp_path, "A", shards={TASK: 3})[TASK]
+    assert r["shots_per_basis"] == 3_000 and [s["shard"] for s in r["shards"]] == [0, 1, 2]
+    assert r["decoders"]["claimant"]["pooled"]["failures"] == 30
+    assert r["decoders"]["leader"]["pooled"] == dict(r["decoders"]["leader"]["pooled"], failures=63, shots=6_000)
+    assert r["paired"] == {"wins": 36, "losses": 6}
+    assert r["decoders"]["claimant"]["wall_seconds"] == 12  # the shard closest to its cap
+    assert [s["sealed"]["seeds"] for s in r["shards"]] == [{"x": 0}, {"x": 1}, {"x": 2}]
+
+
+def test_one_dnf_shard_makes_the_task_dnf(tmp_path):
+    shard(tmp_path, 0, 10, 20, 12, 2)
+    shard(tmp_path, 1, 10, 20, 12, 2, dnf=True)
+    r = evaluate.load_results(tmp_path, "A", shards={TASK: 2})[TASK]
+    cl = r["decoders"]["claimant"]
+    assert cl["dnf"] and "pooled" not in cl and cl["error"].startswith("shard 1:")
+    assert "paired" not in r
+
+
+@pytest.mark.parametrize("have, want", [((0, 2), 3), ((0, 1), 3), ((1, 2), 3), ((0, 1), 1)])
+def test_a_missing_or_extra_shard_is_refused(tmp_path, have, want):
+    for k in have:
+        shard(tmp_path, k, 10, 20, 12, 2)
+    with pytest.raises(SystemExit, match="never scored without all its shards"):
+        evaluate.load_results(tmp_path, "A", shards={TASK: want})
+
+
+def test_a_repeated_shard_is_refused(tmp_path):
+    shard(tmp_path, 0, 10, 20, 12, 2)
+    d = tmp_path / f"{TASK}.A-copy"
+    d.mkdir()
+    (d / "result.json").write_text((tmp_path / f"{TASK}.A" / "result.json").read_text())
+    with pytest.raises(SystemExit, match="second result for shard 0"):
+        evaluate.load_results(tmp_path, "A", shards={TASK: 1})
