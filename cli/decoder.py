@@ -9,6 +9,7 @@
     uv run cli/decoder.py new <id> --author @you [--track T | --task T ...] [--regime R] [--method TEXT]
     uv run cli/decoder.py check [<id>] [--author LOGIN] [--base REF] [--body-file F] [--offline] [--pre-push]
     uv run cli/decoder.py preflight <id> [--task T ...] [--shots N] [--no-build]
+    uv run cli/decoder.py bench <id> [--task T ...] [--shots N] [--seed N] [--against leader|baseline] [--unsandboxed]
     uv run cli/decoder.py targets
     uv run cli/decoder.py pr <id> [--tries TEXT] [--method TEXT] [--no-ai] [--out FILE]
     uv run cli/decoder.py format <id>
@@ -23,7 +24,8 @@ with the same commands the workflows run:
 - `setup` mirrors the environment and suite steps of .github/workflows/tests.yml;
 - `check` runs verify/run_pr_checks.py as .github/workflows/pr-checks.yml does;
 - `preflight` runs evaluator/official.py prepare, then evaluator/evaluate.py
-  checks and task in the worker image, as .github/workflows/preflight.yml does.
+  checks and task in the worker image, as .github/workflows/preflight.yml does;
+- `bench` runs evaluator/evaluate.py task once per decoder, on the same draft shots.
 
 Nothing here is run by CI on a pull request, and no result it prints is
 official: the board ranks only what the trusted evaluator measures.
@@ -44,6 +46,7 @@ if __name__ == "__main__" and not sys.flags.safe_path and sys.path:
     del sys.path[0]
 
 import argparse  # noqa: E402
+import concurrent.futures  # noqa: E402
 import hashlib  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
@@ -51,6 +54,7 @@ import pathlib  # noqa: E402
 import re  # noqa: E402
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
+import tempfile  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -64,6 +68,16 @@ IMAGE = "decoder-challenge-worker:local"  # runner/sandbox.py IMAGE, the evaluat
 PREFLIGHT_SHOTS = 50
 PREFLIGHT_CAP_S = 900
 PREFLIGHT_SEED = 20261219
+# bench: draft shots of its own, apart from the preflight's. Official seeds are drawn inside the official run,
+# so no local seed can be one.
+BENCH_SHOTS = 500
+BENCH_CAP_S = 3600
+BENCH_SEED = 1
+TIMING_SHOTS = 300  # evaluator/evaluate.py CALIBRATION_MIN_SHOTS: enough to time serial BP+LSD-0
+CAP_MULTIPLIER = 10  # RULES.md, "Time cap"
+UNSANDBOXED = "none"  # runner/sandbox.py UNSANDBOXED: a plain subprocess, with no isolation
+# Below this many failures of the reigning record, or discordant shots, bench gives no chance of a record.
+CHANCE_MIN = 20
 
 sys.path.insert(0, str(ROOT / "verify"))
 sys.path.insert(0, str(ROOT / "site"))
@@ -647,6 +661,192 @@ def print_preflight(out, sm):
     out.say("preflight " + ("passed" if sm["ok"] else "FAILED"))
 
 
+# ---------------------------------------------------------------- bench
+
+
+def bench_opponent(board, task, regime, against):
+    """What `--against` names on a task: {id, name, submission, decoder, pinned}. pinned is true for code from
+    baselines/, which the integrity check pins; anything else is another entry's, and untrusted."""
+    import site_data
+
+    lead = board["leaders"][f"{task}|initial"] if against == "baseline" else site_data.leader(board, task, regime)[0]
+    return {"id": lead["id"], "name": site_data.leader_name(lead), "submission": lead["submission"],
+            "decoder": lead["decoder"], "pinned": lead["submission"] == "baselines"}
+
+
+def merged(sid):
+    """Whether submissions/<id>/ is on the base branch. None when that branch is not known here."""
+    base = default_base()
+    if git("rev-parse", "--verify", "--quiet", base) is None:
+        return None
+    return bool(git("ls-tree", base, "--", f"submissions/{sid}"))
+
+
+def unsandboxed_refusal(sid, opponents):
+    """Why `bench --unsandboxed` may not run, or None. Without the container a decoder has this user's
+    files and network, so only the user's own new entry and the pinned baselines may run that way."""
+    others = sorted({o["id"] for o in opponents.values() if not o["pinned"]})
+    if others:
+        return (f"--unsandboxed would run {', '.join(others)}, another entry's untrusted code, outside the container: "
+                "leave the option out, or pass --against baseline")
+    on_base = merged(sid)
+    if on_base is None:
+        return f"--unsandboxed needs {default_base()} to tell your new entry from a merged one; run `git fetch` first"
+    if on_base:
+        return (f"submissions/{sid}/ is already merged, so it is treated as another entry's untrusted code: "
+                "leave out --unsandboxed")
+    return None
+
+
+def record_chance(pooled, failures):
+    """The chance of a significant record if the true reduction were the one observed, and at both ends of its
+    95% interval; or None when too few shots tell the two decoders apart. failures: the reigning record's,
+    expected on one official seed."""
+    from site_limits import record_power
+
+    r, ci = pooled["discordance_ratio"], pooled["reduction_ci95"]
+    if not failures or not ci or min(pooled["opponent"]["failures"], pooled["wins"] + pooled["losses"]) < CHANCE_MIN:
+        return None
+
+    def at(delta):
+        return record_power(failures, r, min(delta, r)) if delta > 0 else 0.0
+
+    return {"low": at(ci[0]), "observed": at(pooled["reduction"]), "high": at(ci[1])}
+
+
+def cmd_bench(args, out):
+    if args.shots < 1:
+        return fail(out, "--shots must be at least 1")
+    if args.seed < 0:
+        return fail(out, "--seed must not be negative")
+    if args.out:
+        work = pathlib.Path(args.out).resolve()
+        if work.exists() and (not work.is_dir() or any(work.iterdir())):
+            return fail(out, f"--out {work} is not an empty directory")
+        work.mkdir(parents=True, exist_ok=True)
+        return run_bench(args, out, work)
+    with tempfile.TemporaryDirectory(prefix="decoder-bench-") as tmp:
+        return run_bench(args, out, pathlib.Path(tmp))
+
+
+def run_bench(args, out, work):
+    import site_data
+    from site_limits import expected_failures
+
+    sid, sub = args.id, envelope(args.id)
+    regime, s, board = sub["training_regime"], suite(), site_data.load_board(ROOT)
+    ranked = {name for name, _ in ranked_tasks(s)}
+    tasks = list(dict.fromkeys(args.task or [t.split("@", 1)[0] for t in sub["task_ids"]]))
+    bad = [t for t in tasks if t not in ranked]
+    if bad or not tasks:
+        return fail(out, f"unknown tasks {bad}; the ranked tasks are {sorted(ranked)}" if bad else "the entry names no task")
+    opponents = {t: bench_opponent(board, t, regime, args.against) for t in tasks}
+    if args.unsandboxed and (why := unsandboxed_refusal(sid, opponents)):
+        return fail(out, why)
+    py = need_venv()
+    need_suite()
+    image = UNSANDBOXED if args.unsandboxed else IMAGE
+    if not args.unsandboxed and not args.no_build:
+        if out.run([sys.executable, "runner/worker_image.py", "prepare", "--or-build", "--tag", IMAGE]) != 0:
+            return fail(out, "could not pull or build the worker image")
+    mine = work / "candidate" / sid  # only the files a submission may hold, as preflight copies them
+    mine.mkdir(parents=True)
+    for f in submission_files(sid):
+        shutil.copy2(f, mine / f.name)
+    summary = {"ok": False, "id": sid, "label": "local draft, never official", "regime": regime, "against": args.against,
+               "shots_per_basis": args.shots, "seed": args.seed, "cap_seconds": args.cap_seconds,
+               "sandboxed": not args.unsandboxed, "files_sha256": submission_digest(sid), "tasks": {}}
+
+    def decode(task, role, submission, decoder, entry_id, shots):
+        """One decoder on the task's draft shots: (its output directory, its task_summary)."""
+        res = work / role
+        out.run([py, "evaluator/evaluate.py", "task", "--submission", submission, "--submission-id", entry_id,
+                 "--decoder", decoder, "--regime", regime, "--task", task, "--stage", "A", "--shots", shots,
+                 "--cap-seconds", args.cap_seconds, "--draft-seed", args.seed, "--claimant-only", "--image", image,
+                 "--out", res])
+        d = res / f"{task}.A"
+        return d, task_summary(d / "result.json", task, s, shots, None, regime)
+
+    ok = True
+    for task in tasks:
+        opp = opponents[task]
+        jobs = [(task, "claimant", mine, sub["decoder"], sid, args.shots),
+                (task, "opponent", ROOT / opp["submission"], opp["decoder"], opp["id"], args.shots),
+                (task, "reference", ROOT / "baselines", "baselines:bplsd", "baseline-bplsd0", min(args.shots, TIMING_SHOTS))]
+        # Side by side where a core each is free: quicker, and a busy machine then slows all three alike, which
+        # keeps the time ratio fair. Each decoder has one CPU in the container either way.
+        with concurrent.futures.ThreadPoolExecutor(len(jobs) if (os.cpu_count() or 1) > len(jobs) else 1) as pool:
+            (cdir, c), (odir, o), (_, ref) = pool.map(lambda job: decode(*job), jobs)
+        row = {"opponent": {"id": opp["id"], "name": opp["name"]}, "dnf": {}, "time": {}}
+        summary["tasks"][task] = row
+        for role, t in (("claimant", c), ("opponent", o), ("reference", ref)):
+            if t["dnf"]:
+                row["dnf"][role] = t.get("error")
+            row["time"][role] = {k: t.get(k) for k in ("wall_seconds", "projected_seconds")}
+        base = ref.get("projected_seconds")
+        for role in ("claimant", "opponent"):
+            proj = row["time"][role]["projected_seconds"]
+            row["time"][role]["vs_serial_bplsd0"] = round(proj / base, 2) if proj and base else None
+        if row["dnf"]:
+            ok = False
+        if c["dnf"] or o["dnf"]:
+            continue
+        cmd = [str(py), "-P", str(ROOT / "cli" / "paired.py"), "--claimant", str(cdir), "--opponent", str(odir)]
+        p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        if p.returncode:
+            return fail(out, f"{task}: could not compare the two runs: {p.stderr.strip()[-500:]}", **summary)
+        row.update(json.loads(p.stdout))
+        if args.against == "leader":
+            row["record_chance"] = record_chance(row["pooled"], expected_failures(board, task, regime))
+    summary["ok"] = ok
+    if args.out:
+        (work / "bench.json").write_text(json.dumps(summary, indent=1) + "\n")
+    print_bench(out, summary)
+    return finish(out, summary)
+
+
+def print_bench(out, sm):
+    out.say("", f"Bench of submissions/{sm['id']}: LOCAL DRAFT, never an official result ({sm['shots_per_basis']} shots per "
+                f"basis, seed {sm['seed']}, " + ("in the worker image" if sm["sandboxed"] else "without the container") + ")")
+
+    def rate(x):
+        return f"{x['lfr']:.4f} [{x['wilson95'][0]:.4f}, {x['wilson95'][1]:.4f}] ({x['failures']})"
+
+    def pct(x):
+        return "-" if x is None else f"{x:+.1%}"
+
+    chances = False
+    for task, r in sm["tasks"].items():
+        out.say("", f"{task}  against {r['opponent']['name']}")
+        for role, why in r["dnf"].items():
+            out.say(f"  {role} did not finish: {why}")
+        for name, x in [("pooled", r["pooled"]), *r["bases"].items()] if "pooled" in r else []:
+            ci, ratio = x["reduction_ci95"], x["discordance_ratio"]
+            out.say(f"  {name:<7} LFR {rate(x['claimant'])} vs {rate(x['opponent'])} in {x['shots']} shots",
+                    f"          {x['wins']} wins, {x['losses']} losses, p = {x['p_value']:.2g}; reduction {pct(x['reduction'])}"
+                    + (f" [{pct(ci[0])}, {pct(ci[1])}]" if ci else "")
+                    + f"; r = {'-' if ratio is None else f'{ratio:.2f}'}")
+        for role in ("claimant", "opponent"):
+            t = r["time"][role]
+            if t["vs_serial_bplsd0"] is not None:
+                over = "  OVER THE CAP" if role == "claimant" and t["vs_serial_bplsd0"] > CAP_MULTIPLIER else ""
+                out.say(f"  {role:<9} {t['wall_seconds']:.1f} s here; at the full budget about {t['vs_serial_bplsd0']:.2f}x "
+                        f"serial BP+LSD-0 (the cap is {CAP_MULTIPLIER}x){over}")
+        if r.get("record_chance"):
+            c, chances = r["record_chance"], True
+            out.say(f"  chance of a significant record: {c['low']:.0%} to {c['high']:.0%} ({c['observed']:.0%} if the true "
+                    "reduction is the one observed)")
+        elif "record_chance" in r:
+            out.say(f"  chance of a significant record: not given: it needs {CHANCE_MIN} failures of the record and {CHANCE_MIN} shots that tell them apart; raise --shots")
+    out.say("")
+    if chances:
+        out.say("The chance is for one claim at the draft budget, over the 95% interval of the reduction. It is too high "
+                "if you picked this", "variant as the best of several on these shots: run it again with a new --seed.")
+    if not sm["sandboxed"]:
+        out.say("Timings without the container are rough: `preflight` or a run without --unsandboxed measures them in the image.")
+    out.say("bench " + ("finished" if sm["ok"] else "FAILED: a decoder did not finish"))
+
+
 # ---------------------------------------------------------------- targets
 
 
@@ -898,6 +1098,23 @@ def parser():
                    help=f"cap per task run (default {PREFLIGHT_CAP_S}, as in preflight.yml)")
     p.add_argument("--no-build", action="store_true", help="reuse the worker image already pulled or built")
     p.set_defaults(fn=cmd_preflight)
+
+    p = sub.add_parser("bench", parents=[common], help="compare the entry with the reigning record on the same local "
+                                                       "draft shots: failures, paired test, speed")
+    p.add_argument("id")
+    p.add_argument("--task", action="append", help="only this ranked task (repeatable; default: every declared task)")
+    p.add_argument("--shots", type=int, default=BENCH_SHOTS, help=f"shots per basis (default {BENCH_SHOTS})")
+    p.add_argument("--seed", type=int, default=BENCH_SEED,
+                   help=f"draft seed (default {BENCH_SEED}); use a new one to confirm a variant you picked")
+    p.add_argument("--against", choices=("leader", "baseline"), default="leader",
+                   help="the reigning record of the entry's regime (default), or the task's best pinned baseline")
+    p.add_argument("--cap-seconds", type=int, default=BENCH_CAP_S, help=f"cap per decoder and task (default {BENCH_CAP_S})")
+    p.add_argument("--unsandboxed", action="store_true",
+                   help="run without the container, which is quicker but gives the code your files and network: only "
+                        "for a new entry you wrote or trust, against a pinned baseline")
+    p.add_argument("--no-build", action="store_true", help="reuse the worker image already pulled or built")
+    p.add_argument("--out", help="keep the results in this new or empty directory (default: a temporary one, removed)")
+    p.set_defaults(fn=cmd_bench)
 
     p = sub.add_parser("targets", parents=[common], help="each task's reigning record, LFR, cap and MDE")
     p.set_defaults(fn=cmd_targets)

@@ -423,7 +423,7 @@ def test_the_cli_parses_on_old_python_and_says_what_it_needs():
 
 def test_makefile_targets_and_the_pinned_python():
     make = (ROOT / "Makefile").read_text()
-    for target in ("test", "preflight", "site", "setup", "check", "hooks", "targets"):
+    for target in ("test", "preflight", "bench", "site", "setup", "check", "hooks", "targets"):
         assert f"\n{target}:" in make
     assert (ROOT / ".python-version").read_text().strip() == "3.12"
     for wf in ("tests.yml", "preflight.yml"):
@@ -451,3 +451,156 @@ def test_preflight_prepares_the_worker_image_and_may_build_it_here(repo, capsys,
     calls.clear()
     assert run(capsys, "preflight", "x", "--no-build")[0] == 1
     assert calls and not any("worker_image.py" in c for cmd in calls for c in cmd)
+
+
+# ---------------------------------------------------------------- bench
+
+
+def _load_paired():
+    spec = importlib.util.spec_from_file_location("paired", ROOT / "cli" / "paired.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+BENCH_TASK = "surface-memory.49-1-7"
+
+
+@pytest.fixture
+def bench(monkeypatch):
+    """bench on an entry of this checkout, with the evaluator replaced by failure masks set per role."""
+    import hashlib
+
+    masks = {"claimant": [0, 1, 0, 0], "opponent": [1, 1, 1, 0], "reference": [1, 1, 1, 0]}
+    calls = []
+
+    def fake(self, cmd, **kw):
+        cmd = [str(c) for c in cmd]
+        calls.append(cmd)
+        if "evaluator/evaluate.py" not in cmd:
+            return 0
+        arg = {k: cmd[cmd.index(k) + 1] for k in ("--out", "--task", "--shots", "--draft-seed")}
+        d = pathlib.Path(arg["--out"]) / f"{arg['--task']}.A"
+        (d / "arrays").mkdir(parents=True)
+        mask, n = masks[d.parent.name], int(arg["--shots"])
+        rec = {"arrays": {"seed": arg["--draft-seed"]}, "decoders": {"claimant": {
+            "dnf": mask is None, "error": "exit 1" if mask is None else None, "wall_seconds": 10.0, "bases": {}}}}
+        for b in "xz" if mask else "":
+            packed = np.packbits(np.resize(np.array(mask, bool), n), bitorder="little")
+            np.save(d / "arrays" / f"{arg['--task']}-{b}-p0.002.fail-claimant.npy", packed)
+            rec["decoders"]["claimant"]["bases"][f"{arg['--task']}-{b}-p0.002"] = {
+                "shots": n, "mask_sha256": hashlib.sha256(packed.tobytes()).hexdigest()}
+        (d / "result.json").write_text(json.dumps(rec))
+        return 0
+
+    monkeypatch.setattr(cli.Out, "run", fake)
+    monkeypatch.setattr(cli, "need_venv", lambda: sys.executable)
+    monkeypatch.setattr(cli, "need_suite", lambda: None)
+    return masks, calls
+
+
+def _bench(capsys, *extra):
+    return run(capsys, "bench", "ebp-pymatching", "--task", BENCH_TASK, *extra)
+
+
+def test_bench_pairs_the_decoders_on_the_same_shots(bench, capsys):
+    code, out = _bench(capsys, "--shots", "400", "--seed", "7")
+    assert code == 0 and out["ok"] and out["sandboxed"] and "never official" in out["label"]
+    row = out["tasks"][BENCH_TASK]
+    p = row["pooled"]
+    assert (p["shots"], p["claimant"]["failures"], p["opponent"]["failures"]) == (800, 200, 600)
+    assert (p["wins"], p["losses"], p["both_fail"]) == (400, 0, 200)
+    assert p["reduction"] == pytest.approx(2 / 3) and p["discordance_ratio"] == pytest.approx(2 / 3)
+    assert p["reduction_ci95"][0] < p["reduction"] < p["reduction_ci95"][1]
+    assert set(row["bases"]) == {"X", "Z"} and row["bases"]["X"]["wins"] == 200
+    chance = row["record_chance"]
+    assert 0 <= chance["low"] <= chance["observed"] <= chance["high"] <= 1
+    runs = [c for c in bench[1] if "evaluator/evaluate.py" in c]
+    assert len(runs) == 3 and all("--claimant-only" in c and c[c.index("--draft-seed") + 1] == "7" for c in runs)
+    assert all(c[c.index("--image") + 1] == cli.IMAGE for c in runs)
+
+
+def test_bench_leaves_nothing_in_the_repository(bench, capsys, tmp_path):
+    before = cli.git("status", "--porcelain", "--ignored")
+    assert _bench(capsys, "--shots", "8")[0] == 0
+    assert cli.git("status", "--porcelain", "--ignored") == before
+    outs = {pathlib.Path(c[c.index("--out") + 1]) for c in bench[1] if "--out" in c}
+    assert outs and not any(p.exists() or ROOT in p.parents for p in outs)
+    keep = tmp_path / "kept"
+    assert _bench(capsys, "--shots", "8", "--out", str(keep))[0] == 0
+    assert json.loads((keep / "bench.json").read_text())["ok"]
+    assert "not an empty directory" in _bench(capsys, "--out", str(keep))[1]["error"]
+
+
+def test_bench_reports_a_decoder_that_did_not_finish(bench, capsys):
+    bench[0]["claimant"] = None
+    code, out = _bench(capsys, "--shots", "8")
+    row = out["tasks"][BENCH_TASK]
+    assert code == 1 and row["dnf"] == {"claimant": "exit 1"} and "pooled" not in row
+
+
+def test_bench_gives_no_chance_from_a_few_failures(bench, capsys):
+    assert _bench(capsys, "--shots", "4")[1]["tasks"][BENCH_TASK]["record_chance"] is None
+    # Against a baseline that need not be the reigning record, a chance of a record would mean nothing.
+    assert "record_chance" not in _bench(capsys, "--shots", "400", "--against", "baseline")[1]["tasks"][BENCH_TASK]
+
+
+@pytest.mark.parametrize("on_base, pinned, why", [
+    (False, True, None), (True, True, "already merged"), (None, True, "git fetch"), (False, False, "untrusted")])
+def test_bench_runs_only_your_own_entry_and_pinned_baselines_unsandboxed(bench, capsys, monkeypatch, on_base, pinned, why):
+    monkeypatch.setattr(cli, "merged", lambda sid: on_base)
+    if not pinned:
+        monkeypatch.setattr(cli, "bench_opponent", lambda *a: {
+            "id": "someone", "name": "someone", "submission": "submissions/someone", "decoder": "d:d", "pinned": False})
+    code, out = _bench(capsys, "--unsandboxed", "--shots", "8")
+    if why:
+        assert code == 1 and why in out["error"] and not bench[1]
+    else:
+        assert code == 0 and not out["sandboxed"]
+        assert all(c[c.index("--image") + 1] == "none" for c in bench[1])
+
+
+def test_bench_opponents_come_from_the_board():
+    board = {"leaders": {f"{BENCH_TASK}|initial": {"id": "baseline-pymatching", "submission": "baselines", "decoder": "b:p"},
+                         f"{BENCH_TASK}|general": {"id": "x", "submission": "submissions/x", "decoder": "d:d"}}}
+    lead = cli.bench_opponent(board, BENCH_TASK, "general", "leader")
+    assert lead["id"] == "x" and not lead["pinned"]
+    assert cli.bench_opponent(board, BENCH_TASK, "general", "baseline")["pinned"]
+    assert cli.bench_opponent(board, BENCH_TASK, "instance_specific", "leader")["id"] == "baseline-pymatching"
+
+
+def test_bench_constants_match_the_evaluator():
+    ev = (ROOT / "evaluator" / "evaluate.py").read_text()
+    assert f"\nCALIBRATION_MIN_SHOTS = {cli.TIMING_SHOTS}\n" in ev and f"\nCAP_MULTIPLIER = {cli.CAP_MULTIPLIER}\n" in ev
+    assert f'\nUNSANDBOXED = "{cli.UNSANDBOXED}"' in (ROOT / "runner" / "sandbox.py").read_text()
+
+
+def test_paired_refuses_other_shots_and_altered_masks(bench, tmp_path):
+    paired = _load_paired()
+    for name, seed in (("claimant", 1), ("opponent", 2)):
+        cli.Out(True).run(["evaluator/evaluate.py", "--out", tmp_path / name, "--task", BENCH_TASK, "--shots", 8,
+                           "--draft-seed", seed])
+    c, o = (str(tmp_path / n / f"{BENCH_TASK}.A") for n in ("claimant", "opponent"))
+    with pytest.raises(SystemExit, match="same shots"):
+        paired.main(["--claimant", c, "--opponent", o])
+    f = next(pathlib.Path(c, "arrays").glob("*.npy"))
+    np.save(f, np.load(f) ^ 1)
+    with pytest.raises(SystemExit, match="failure mask"):
+        paired.main(["--claimant", c, "--opponent", c])
+
+
+def test_identical_decoders_get_no_interval():
+    x = np.array([1, 0, 1, 0], bool)
+    same = _load_paired().compare(x, x)
+    assert same["reduction"] == 0 and same["reduction_ci95"] is None and same["p_value"] == 1
+
+
+def test_the_reduction_interval_covers_the_true_reduction():
+    paired, rng = _load_paired(), np.random.default_rng(3)
+    hits, n = 0, 400
+    for _ in range(n):  # the opponent fails 10% of 4,000 shots, the claimant 8%, often on the same ones
+        u, v = rng.random(4000), rng.random(4000)
+        o, c = u < 0.10, np.where(u < 0.10, v < 0.6, v < 0.02 / 0.9)
+        lo, hi = paired.compare(c, o)["reduction_ci95"]
+        hits += lo <= 0.2 <= hi
+    assert 0.92 <= hits / n <= 0.98

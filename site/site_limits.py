@@ -54,46 +54,50 @@ def exact_power(failures, r, delta, alpha):
     return sum(p * (1 - below[wins_needed(k, alpha)]) for k, p in enumerate(p_loss))
 
 
-def mde(failures, r):
-    """Smallest true relative LFR reduction that becomes a significant record with probability POWER.
+def record_power(failures, r, delta):
+    """Probability that a true relative LFR reduction `delta` becomes a significant record, when the leader
+    is expected to fail `failures` times on one seed and the discordance ratio is r (delta is at most r).
 
     Up to EXACT_UP_TO expected leader failures F, the power comes from the exact test on both seeds.
-    Above it, from a normal approximation: with r·F discordant shots, the estimated reduction on one seed is about N(delta, r/F). A record needs, on seed A, the McNemar
-    z-score above z(ALPHA_A) and the estimate at least EFFECT_BAR; on seed B, the z-score above
+    Above it, from a normal approximation: with r·F discordant shots, the estimated reduction on one
+    seed is about N(delta, r/F). A record needs, on seed A, the McNemar z-score above z(ALPHA_A) and the estimate at least EFFECT_BAR; on seed B, the z-score above
     z(ALPHA_B); and the mean of the two estimates at least EFFECT_BAR (RULES.md, the first
-    three conditions; the per-basis one, from 0.2, does not measurably change the power at the limit).
+    three conditions; the per-basis one, from 0.2, does not measurably change the power at the limit)."""
+    if failures <= EXACT_UP_TO:
+        return exact_power(failures, r, delta, ALPHA_A) * exact_power(failures, r, delta, ALPHA_B)
+    N = NormalDist()
+    sd = (r / failures) ** 0.5
+    za, zb = N.inv_cdf(1 - ALPHA_A), N.inv_cdf(1 - ALPHA_B)
+    lo = max(za * sd, EFFECT_BAR)
+    hi = delta + 9 * sd
+    if hi <= lo:
+        return 0.0
+    n = 400  # Simpson's rule over seed A's estimate
+    h = (hi - lo) / n
+    total = 0.0
+    for i in range(n + 1):
+        x = lo + i * h
+        w = 1 if i in (0, n) else (4 if i % 2 else 2)
+        p_b = 1 - N.cdf((max(zb * sd, 2 * EFFECT_BAR - x) - delta) / sd)
+        total += w * N.pdf((x - delta) / sd) / sd * p_b
+    return total * h / 3
+
+
+def mde(failures, r):
+    """Smallest true relative LFR reduction that becomes a significant record with probability POWER
+    (record_power).
+
     At F = 5,300·r this gives about 6.3%, the figure RULES.md quotes. The relative reduction is
     (wins - losses) / F, at most the discordance ratio r, so a larger one cannot occur: None when F is
     zero or no reduction up to r reaches the power."""
     if not failures or failures <= 0:
         return None
-    N = NormalDist()
-    sd = (r / failures) ** 0.5
-    za, zb = N.inv_cdf(1 - ALPHA_A), N.inv_cdf(1 - ALPHA_B)
-
-    def power(delta):
-        if failures <= EXACT_UP_TO:
-            return exact_power(failures, r, delta, ALPHA_A) * exact_power(failures, r, delta, ALPHA_B)
-        lo = max(za * sd, EFFECT_BAR)
-        hi = delta + 9 * sd
-        if hi <= lo:
-            return 0.0
-        n = 400  # Simpson's rule over seed A's estimate
-        h = (hi - lo) / n
-        total = 0.0
-        for i in range(n + 1):
-            x = lo + i * h
-            w = 1 if i in (0, n) else (4 if i % 2 else 2)
-            p_b = 1 - N.cdf((max(zb * sd, 2 * EFFECT_BAR - x) - delta) / sd)
-            total += w * N.pdf((x - delta) / sd) / sd * p_b
-        return total * h / 3
-
-    if power(r) < POWER:
+    if record_power(failures, r, r) < POWER:
         return None
     a, b = 0.0, r
     for _ in range(50):
         m = (a + b) / 2
-        a, b = (a, m) if power(m) >= POWER else (m, b)
+        a, b = (a, m) if record_power(failures, r, m) >= POWER else (m, b)
     return b
 
 

@@ -63,6 +63,15 @@ jobs:
           assert not c["dnf"], c["error"]
           assert cal["decode_seconds"] > 0 and cal["shots_per_basis"] == 20 and c["cap_seconds"] > 0' \
             smoke-calibrated/qldpc-memory.48-4-7.A/result.json
+      - name: contributor bench in the worker image (draft)
+        run: |
+          python cli/decoder.py --json bench lsd-class-likelihood --task qldpc-memory.48-4-7 --shots 20 --no-build > bench.json
+          python -c 'import json
+          d = json.load(open("bench.json"))
+          r = d["tasks"]["qldpc-memory.48-4-7"]
+          print(json.dumps(d, indent=1))
+          assert d["ok"] and d["sandboxed"] and r["pooled"]["shots"] == 40
+          assert r["time"]["claimant"]["vs_serial_bplsd0"] > 0'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
