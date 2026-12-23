@@ -81,16 +81,17 @@ The pinned baselines are in [`baselines/baselines.py`](baselines/baselines.py), 
 | PyMatching (`pymatching`) | PyMatching 2 on the decomposed model | `surface-memory.49-1-7` |
 | BeliefMatching (`beliefmatching`) | BeliefMatching, 20 BP iterations | `surface-memory.49-1-7` |
 | EBP+PyMatching (`ebpmatching`) | PyMatching with extrinsic BP weights, 20 BP iterations, damping 0.5 | `surface-memory.49-1-7` |
+| Relay-BP (`relaybp`) | Relay-BP, stop_nconv 30, gamma0 0.1, 80 pre-iterations, then up to 300 relay legs of 60 iterations | `qldpc-memory.72-12-6` `qldpc-memory.56-6-7` `qldpc-memory.48-4-7` |
 
 The BP iteration count is pinned at freeze; its draft value is 30. Serial BP+LSD-0 also sets each job's time cap.
 
-Each task's reigning record starts as its best pinned baseline. The draft values come from the main freeze run (`max_iter` 30, both bases pooled), recorded in [`freeze/main_run.json`](freeze/main_run.json). The surface task's come from the confirm run [51318852605](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51318852605), which pinned EBP+PyMatching on 1,320,000 held-out shots of the main run. There it failed 23.0% less often than BeliefMatching, the best baseline until then (0.46%). [`board/leaders.json`](board/leaders.json) names the initial leaders:
+Each task's reigning record starts as its best pinned baseline. The draft values, both bases pooled, are recorded in [`freeze/main_run.json`](freeze/main_run.json). They come from the confirm runs that pinned those baselines, on held-out shots of the main freeze run (`max_iter` 30). On the qLDPC tasks that is run [51353778073](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51353778073), with 16,000 shots per task. There Relay-BP failed 54.2%, 75.4% and 71.0% less often than BP+OSD-0, the best baseline until then, on `[[72,12,6]]`, `[[56,6,7]]` and `[[48,4,7]]`. On the surface task it is run [51318852605](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51318852605), which pinned EBP+PyMatching on 1,320,000 held-out shots of the main run. There it failed 23.0% less often than BeliefMatching, the best baseline until then (0.46%). [`board/leaders.json`](board/leaders.json) names the initial leaders:
 
 | Task | Best baseline (draft) | LFR (draft) |
 | --- | --- | ---: |
-| `qldpc-memory.72-12-6` | BP+OSD-0 | 4.79% |
-| `qldpc-memory.56-6-7` | BP+OSD-0 | 2.85% |
-| `qldpc-memory.48-4-7` | BP+OSD-0 | 3.19% |
+| `qldpc-memory.72-12-6` | Relay-BP | 2.21% |
+| `qldpc-memory.56-6-7` | Relay-BP | 0.68% |
+| `qldpc-memory.48-4-7` | Relay-BP | 0.89% |
 | `surface-memory.49-1-7` | EBP+PyMatching | 0.35% |
 
 The board's task tables put the reigning record first, then any earlier records, newest first. The other valid entries follow under a "Not ranked" line, by LFR.

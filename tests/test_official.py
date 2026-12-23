@@ -700,7 +700,7 @@ def test_a_fresh_pair_rerun_that_still_owes_a_pair_is_refused_at_publish(tmp_pat
                                             ("qldpc-memory.56-6-7|general", False)])  # a task it does not claim
 def test_a_verdict_against_a_record_that_has_moved_is_not_published(tmp_path, board, moved, refused):
     plan = prepare(candidate(tmp_path, ["qldpc-memory.72-12-6"]), tmp_path)
-    assert plan["leaders"]["qldpc-memory.72-12-6|initial"]["id"] == "baseline-bposd0"
+    assert plan["leaders"]["qldpc-memory.72-12-6|initial"]["id"] == "baseline-relaybp"
     doc = json.loads((board / "leaders.json").read_text())
     doc["leaders"][moved] = {"id": "other", "submission": "submissions/other", "decoder": "d:d"}
     (board / "leaders.json").write_text(json.dumps(doc))

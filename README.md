@@ -21,15 +21,15 @@ Every circuit is a memory experiment from [`unitaryfoundation/qldpc-challenge`](
 
 | Track | Code | p | Rounds | Role | Best baseline (draft) | Shots per basis (draft) |
 | --- | --- | ---: | ---: | --- | --- | ---: |
-| `qldpc-memory` | `[[72,12,6]]` bivariate bicycle | 0.004 | 6 | ranked | BP+OSD-0, 4.79% | 530 |
-| `qldpc-memory` | `[[56,6,7]]` two-block group-algebra | 0.004 | 7 | ranked | BP+OSD-0, 2.85% | 670 |
-| `qldpc-memory` | `[[48,4,7]]` generalized bicycle, one flag | 0.0035 | 7 | ranked | BP+OSD-0, 3.19% | 1,070 |
+| `qldpc-memory` | `[[72,12,6]]` bivariate bicycle | 0.004 | 6 | ranked | Relay-BP, 2.21% | 530 |
+| `qldpc-memory` | `[[56,6,7]]` two-block group-algebra | 0.004 | 7 | ranked | Relay-BP, 0.68% | 670 |
+| `qldpc-memory` | `[[48,4,7]]` generalized bicycle, one flag | 0.0035 | 7 | ranked | Relay-BP, 0.89% | 1,070 |
 | `surface-memory` | `[[49,1,7]]` rotated surface code | 0.002 | 7 | ranked, reference | EBP+PyMatching, 0.35% | 9,400 |
 | correctness gate | single-fault checks on `[[25,1,5]]`, `[[30,4,6]]` and the declared tasks, and a 20-shot `[[72,12,6]]` smoke check | | | not ranked | | |
 
-The baseline figures are the block logical failure rates of each task's best pinned baseline in the main freeze run (`max_iter` 30, both bases pooled) or, on the surface task, on the held-out shots of the confirm run that pinned it, recorded in [`freeze/main_run.json`](freeze/main_run.json). The draft time cap is 9,000 s per task. Each official job scales it to its own runner: the cap is 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, measured in the same job, on the same CPU. The minimum detectable effect of each task is published at freeze.
+The baseline figures are the block logical failure rates of each task's best pinned baseline on the held-out shots of the confirm run that pinned it (`max_iter` 30, both bases pooled), recorded in [`freeze/main_run.json`](freeze/main_run.json). The draft time cap is 9,000 s per task. Each official job scales it to its own runner: the cap is 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, measured in the same job, on the same CPU. The minimum detectable effect of each task is published at freeze.
 
-The pinned baselines are serial BP+LSD-0 and BP+OSD-0 on every task, and PyMatching, BeliefMatching and EBP+PyMatching (matching with extrinsic BP weights) on the surface task ([`baselines/baselines.py`](baselines/baselines.py)). [TRACKS.md](TRACKS.md) gives each task's circuit, noise, model size, budget and baselines in full.
+The pinned baselines are serial BP+LSD-0 and BP+OSD-0 on every task, Relay-BP on the qLDPC tasks, and PyMatching, BeliefMatching and EBP+PyMatching (matching with extrinsic BP weights) on the surface task ([`baselines/baselines.py`](baselines/baselines.py)). [TRACKS.md](TRACKS.md) gives each task's circuit, noise, model size, budget and baselines in full.
 
 ## What counts
 
@@ -97,7 +97,7 @@ Changes to the challenge itself (the evaluator, the runner, the suite, the basel
 | Path | What it is |
 | --- | --- |
 | `suite/` | the suite definition, its builder, and the manifest pinning every circuit and model by SHA-256 |
-| `baselines/` | the pinned baselines: serial BP+LSD-0 and BP+OSD-0, PyMatching, BeliefMatching and EBP+PyMatching |
+| `baselines/` | the pinned baselines: serial BP+LSD-0 and BP+OSD-0, Relay-BP, PyMatching, BeliefMatching and EBP+PyMatching |
 | `container/`, `runner/` | the worker image, the hardened sandbox, the output contract and the go/no-go check |
 | `hostile/` | decoders that misbehave, which the go/no-go check must contain |
 | `evaluator/` | the trusted evaluator: validity checks, official runs and the significance rule |
