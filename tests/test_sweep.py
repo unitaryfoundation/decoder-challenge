@@ -207,6 +207,15 @@ def test_the_screen_plan_fits_one_matrix_and_covers_both_bases():
                 assert covered == list(range(plan.PARAMS["sweep"]["chunks"][task])), (task, v, basis)
 
 
+def test_the_pinned_relay_bp_is_the_setting_the_confirm_stage_judged():
+    """The `relaybp` baseline has the settings of the name the tuning picked and the confirm run decoded."""
+    import inspect
+    import baselines as B
+    (name,) = {v for vs in plan.PARAMS["confirm"]["variants"].values() for v in vs}
+    kw = inspect.getclosurevars(B.relaybp.make).nonlocals["kw"]
+    assert {**B.RELAY, **kw} == {**B.RELAY, **sweep.tune_settings()[name]}
+
+
 def test_the_confirm_chunks_are_main_run_chunks_the_screen_did_not_use():
     assert set(plan.PARAMS["confirm"]["chunks"]) == set(plan.PARAMS["main"]["chunks"])
     for task, span in plan.PARAMS["confirm"]["chunks"].items():

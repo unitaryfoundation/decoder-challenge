@@ -1,0 +1,29 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.1.0",
+ "track_id": "qldpc-memory",
+ "task_ids": [
+  "qldpc-memory.72-12-6@0.1.0",
+  "qldpc-memory.56-6-7@0.1.0",
+  "qldpc-memory.48-4-7@0.1.0"
+ ],
+ "submission_id": "relay-bp-fallback",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "description": "Relay-BP (memory strengths, stop after one converged solution) with a serial BP+LSD-0 fallback when Relay-BP's correction does not reproduce the syndrome.",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "202ba7bb164cf5528b2b34e3ca90e7f16c9dc929b59290d0480289c87c4310c4"
+ },
+ "provenance": {
+  "source_repository": "unpublished",
+  "source_revision": "unpublished",
+  "agent_model": "DeepSeek V4.1 Flash",
+  "agent_harness": "OpenCode"
+ }
+}

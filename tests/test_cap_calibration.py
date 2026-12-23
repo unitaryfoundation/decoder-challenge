@@ -140,8 +140,8 @@ def test_cmd_task_calibrates_unless_a_cap_is_given(tmp_path, monkeypatch):
     evaluate.main(base + ["--shots", "200", "--out", str(tmp_path / "official")])
     rec = json.loads((tmp_path / "official" / f"{TASK}.A" / "result.json").read_text())
     # Without --claimant-only (development): the calibration, then the claimant and the reigning record
-    # (here BP+OSD-0) in one job, under one cap. Official runs split them (see the test below).
-    assert [c["decoder"] for c in runs[-1].calls] == ["baselines:bplsd", "d:x", "baselines:bposd"]
+    # (here Relay-BP) in one job, under one cap. Official runs split them (see the test below).
+    assert [c["decoder"] for c in runs[-1].calls] == ["baselines:bplsd", "d:x", "baselines:relaybp"]
     assert runs[-1].calls[0]["shots"] == {"x": 200, "z": 200}
     assert runs[-1].calls[1]["cap"] == runs[-1].calls[2]["cap"] == rec_cap(tmp_path)
     cal = rec["decoders"]["claimant"]["cap_calibration"]
@@ -153,7 +153,7 @@ def test_cmd_task_calibrates_unless_a_cap_is_given(tmp_path, monkeypatch):
     evaluate.main(base + ["--shots", "200", "--cap-seconds", "900", "--out", str(tmp_path / "draft")])
     rec = json.loads((tmp_path / "draft" / f"{TASK}.A" / "result.json").read_text())
     assert "cap_calibration" not in rec["decoders"]["claimant"] and rec["cap_seconds"] == 900
-    assert [c["decoder"] for c in runs[-1].calls] == ["d:x", "baselines:bposd"]
+    assert [c["decoder"] for c in runs[-1].calls] == ["d:x", "baselines:relaybp"]
 
 
 def rec_cap(tmp_path):
@@ -184,7 +184,7 @@ def test_the_claimant_and_the_leader_run_in_separate_jobs_each_under_its_own_cap
     evaluate.main(base + ["--stage", "A", "--leader-only", "--inputs-from", str(tmp_path / f"{TASK}.A"),
                           "--out", str(tmp_path)])
     assert [c["decoder"] for c in runs[0].calls] == ["baselines:bplsd", "d:x"]
-    assert [c["decoder"] for c in runs[1].calls] == ["baselines:bplsd", "baselines:bposd"]
+    assert [c["decoder"] for c in runs[1].calls] == ["baselines:bplsd", "baselines:relaybp"]
     merged = evaluate.load_results(tmp_path, "A")[TASK]
     cl, ld = merged["decoders"]["claimant"], merged["decoders"]["leader"]
     assert ld["cap_seconds"] == pytest.approx(1.8 * cl["cap_seconds"])

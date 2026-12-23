@@ -1,9 +1,9 @@
 {
- "_comment": "The reigning record of each (task, training_regime). It starts as the task's best pinned baseline (the 'initial' entry) and changes only when a significant record is accepted. The initial entries are the best baseline of each task in the draft main measurement (max_iter 30, both bases pooled) or, on the surface task, of the confirm stage of the baseline-strength check; the freeze confirms them.",
+ "_comment": "The reigning record of each (task, training_regime). It starts as the task's best pinned baseline (the 'initial' entry) and changes only when a significant record is accepted. The initial entries are the baselines the confirm stage of the baseline-strength check pinned on each task (draft, both bases pooled); the freeze confirms them.",
  "leaders": {
-  "qldpc-memory.72-12-6|initial": {"id": "baseline-bposd0", "submission": "baselines", "decoder": "baselines:bposd"},
-  "qldpc-memory.56-6-7|initial": {"id": "baseline-bposd0", "submission": "baselines", "decoder": "baselines:bposd"},
-  "qldpc-memory.48-4-7|initial": {"id": "baseline-bposd0", "submission": "baselines", "decoder": "baselines:bposd"},
+  "qldpc-memory.72-12-6|initial": {"id": "baseline-relaybp", "submission": "baselines", "decoder": "baselines:relaybp"},
+  "qldpc-memory.56-6-7|initial": {"id": "baseline-relaybp", "submission": "baselines", "decoder": "baselines:relaybp"},
+  "qldpc-memory.48-4-7|initial": {"id": "baseline-relaybp", "submission": "baselines", "decoder": "baselines:relaybp"},
   "surface-memory.49-1-7|initial": {"id": "baseline-ebpmatching", "submission": "baselines", "decoder": "baselines:ebp_pymatching"}
  }
 }
