@@ -36,7 +36,7 @@
     ".github/workflows/rescore.yml": "64f58e63060dc3eed0adfacd950ce6aa4d843ff55b48911cf37fb71358121891",
     ".github/workflows/site.yml": "1af46834e5bd524268e3673d2801ee53ab7aaf9c66b148f4121cf1cbb3e528b6",
     ".github/workflows/suite.yml": "f25a75891130b3ca8fedaf86a546a5443226c4c49632e50e220ef96c728ead8a",
-    ".github/workflows/tests.yml": "828cca6cfa7fb1c42d057f659cb2618d7f478afa9a973343ac1004c2df3b7661",
+    ".github/workflows/tests.yml": "9b5b11e412d75283a1cc50e55e53a13440e673d10e57eb04f417aa5be1b1b9c0",
     ".githooks/pre-push": "849647cb6d2bb508ced1bf38a231982f01ec2b5b2f85bdeb4cde2b990241efbc",
     "schemas/PINS.json": "3dead4714339b0986bd255d9f0da79083699ea8aa9fb07ed0db167f4471b169e",
     "schemas/submission.schema.json": "f1bc7da995a7b7f706e2f9ecb967a0bdbfddd117b31c53fee182b17eb9083079",

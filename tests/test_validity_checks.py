@@ -176,3 +176,12 @@ def test_the_gate_never_allows_less_time_per_shot_than_the_task():
         slowest = SUITE["cap_seconds"][task] * evaluate.CAP_CEILING / (2 * SUITE["shots_per_basis"][task])
         assert cap >= evaluate.GATE_CAP_S and cap >= shots * slowest
     assert evaluate.task_gate_cap({**SUITE, "shots_per_basis": {}}, QLDPC[0], shots) == evaluate.GATE_CAP_S
+
+
+def test_every_workflow_that_runs_the_checks_passes_the_declared_tasks():
+    calls = []
+    for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        text = wf.read_text().replace("\\\n", " ")
+        calls += [(wf.name, line) for line in text.splitlines() if "evaluate.py checks" in line]
+    assert {name for name, _ in calls} >= {"official.yml", "preflight.yml", "tests.yml"}
+    assert not [c for c in calls if " --tasks " not in c[1]]
