@@ -1219,6 +1219,42 @@ def test_ticks_on_the_review_cases():
         assert len(_tick_labels(svg)) >= 2, base
 
 
+def _tick_heights(svg):
+    """{label: height of its grid line}; each label is drawn 4 px below its line."""
+    rows = re.findall(r"<line class=grid x1=\d+ y1=([\d.]+) [^>]*/><text x=\d+ y=([\d.]+) text-anchor=end>([^<]+)<", svg)
+    assert all(abs(float(ty) - float(y) - 4) < 0.11 for y, ty, _ in rows)
+    return {text: float(y) for y, _, text in rows}
+
+
+def _px_per_decade(points):
+    """The slope between the first and last of (rate, height), once every point is checked to lie on that line."""
+    (r0, y0), *_, (r1, y1) = sorted(points)
+    slope = (y0 - y1) / math.log10(r1 / r0)
+    assert slope > 0 and all(abs(y0 - slope * math.log10(r / r0) - y) < 0.3 for r, y in points), points
+    return slope
+
+
+@pytest.mark.parametrize("lowest, base, below", [(0.0187, 0.0306, "0.015"), (0.0234, 0.0364, "0.02"),
+                                                 (0.0311, 0.0519, "0.03")])
+def test_a_tick_below_the_lowest_rate_sits_at_its_own_height(lowest, base, below):
+    record = site_charts.running_best_svg([("a", lowest, False, False)], [("base", base)], "x", base)
+    time = site_charts.time_svg([("a", "general", 2, lowest), ("base", "baseline", 1, base)], "x")
+    dot = float(re.search(r'<circle class="pt general" cx=[\d.]+ cy=([\d.]+) ', time).group(1))
+    for svg, y in ((record, _dot_y(record, "a")), (time, dot)):
+        ticks = _tick_heights(svg)
+        assert ticks[below] > y + 3  # SVG y grows downwards
+        _px_per_decade([(lowest, y)] + [(float(t), h) for t, h in ticks.items()])
+
+
+def test_a_zero_rate_sits_on_its_own_line_below_every_other():
+    svg = site_charts.running_best_svg([("a", 0.015, False, False), ("z", 0.0, False, False)], [("base", 0.022)], "x")
+    ticks = _tick_heights(svg)
+    zero = ticks.pop("0")
+    assert zero == _dot_y(svg, "z") and all(y < zero for y in ticks.values()) and _dot_y(svg, "a") < zero
+    _px_per_decade([(0.015, _dot_y(svg, "a")), (0.022, _base_y(svg, "base"))]
+                   + [(float(t), y) for t, y in ticks.items()])
+
+
 def test_baseline_labels_close_together_are_kept_apart():
     svg = site_charts.running_best_svg([("a", 0.003, False, False)], [("BP+OSD-0", 0.0046), ("BeliefMatching", 0.0047),
                                                                        ("Third", 0.00475)], "x")

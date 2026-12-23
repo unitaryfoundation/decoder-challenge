@@ -95,7 +95,7 @@ def _lfr_axis(values, w):
     lo, hi = lo - pad, hi + pad
 
     def sy(v):
-        y = math.log10(max(v, floor))
+        y = math.log10(v if v > 0 else floor)  # a tick can be under the lowest rate, so only zero is floored
         return PAD_T + h * (hi - y) / (hi - lo)
 
     out = [f"<line class=ax x1={PAD_L} y1={PAD_T + h} x2={PAD_L + w} y2={PAD_T + h} />",
