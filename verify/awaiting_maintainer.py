@@ -11,19 +11,22 @@ states, for an entry with no result on main:
            may be waiting for a maintainer's approval;
 - run      preflight passed, or the entry is already merged, and it has no
            official run: a maintainer starts one;
-- result   its results pull request is open: a maintainer closes and reopens
-           it, then merges it;
+- result   its results pull request is open, opened with the workflow token: a
+           maintainer closes and reopens it, then merges it;
+- merge    its results pull request is open, opened by the results App, so its
+           checks start by themselves: a maintainer merges it;
 - running  an official run is queued or in progress;
 - author   preflight failed or is still running: nothing for a maintainer.
 
-The issue is opened when an entry reaches one of the first three states,
+The issue is opened when an entry reaches one of the first four states,
 edited in place, and closed when none is left. An edit notifies nobody, so an
 entry that newly reaches one of them also gets a comment that mentions the
 maintainers (the `*` line of .github/CODEOWNERS).
 
 A pull request is untrusted data. Only its number, its head commit and the
 submission id in its file paths are used, each matched against a strict
-pattern; no title, body or branch name reaches the issue. Only an issue opened
+pattern; no title, body or branch name reaches the issue. Of a results pull
+request, whether github-actions[bot] opened it is read too. Only an issue opened
 by github-actions[bot] is read back. Standard library and the gh CLI only.
 """
 
@@ -42,7 +45,7 @@ _FILE = re.compile(rf"submissions/({ID})/submission\.json")
 _RESULTS = re.compile(rf"results/({ID})-[0-9]+")
 _RUN = re.compile(rf"official ({ID})")
 _SHA = re.compile(r"[0-9a-f]{40}")
-ACTION = ("approve", "run", "result")
+ACTION = ("approve", "run", "result", "merge")
 
 
 def gh(*args, data=None):
@@ -75,11 +78,14 @@ def source_pull(repo, sid):
 
 
 def entries(repo, root):
-    """[(id, state, pull request number or None, head commit or None)], sorted by id."""
+    """[(id, state, pull request number or None, head commit or None)], sorted by id.
+
+    A results pull request is ``result`` when the workflow token opened it, since GitHub starts no checks for
+    it, and ``merge`` when an App did."""
     done = {p.stem for p in (pathlib.Path(root) / "board" / "results").glob("*.json")}
     results, found = {}, {}
     pulls = rows(f"repos/{repo}/pulls?state=open&per_page=100",
-                 ".[] | {number, draft, head: .head.sha, branch: .head.ref, from: .head.repo.full_name}")
+                 ".[] | {number, draft, head: .head.sha, branch: .head.ref, from: .head.repo.full_name, by: .user.login}")
     active = set()
     for status in ("queued", "in_progress", "pending", "waiting"):
         for run in rows(f"repos/{repo}/actions/workflows/official.yml/runs?status={status}&per_page=100",
@@ -91,7 +97,7 @@ def entries(repo, root):
         # Only the official run pushes results/ branches here; a fork's branch of that name says nothing.
         m = _RESULTS.fullmatch(pr["branch"] or "")
         if m and pr["from"] == repo:
-            results[m.group(1)] = pr["number"]
+            results[m.group(1)] = ("result" if pr["by"] == BOT else "merge", pr["number"], None)
             continue
         if pr["draft"] or not _SHA.fullmatch(pr["head"] or ""):
             continue
@@ -107,8 +113,7 @@ def entries(repo, root):
         found[sid] = ("run", *(source_pull(repo, sid) or (None, None)))
     for sid in active & set(found):
         found[sid] = ("running", *found[sid][1:])
-    for sid, number in results.items():
-        found[sid] = ("result", number, None)
+    found.update(results)
     return [(sid, *found[sid]) for sid in sorted(found)]
 
 
@@ -119,6 +124,9 @@ def step(repo, sid, state, number, head):
                 "then approve its workflow runs if they are waiting.")
     if state == "result":
         return f"Its results pull request is #{number}. Close and reopen it, then merge it once its checks are green."
+    if state == "merge":
+        return (f"Its results pull request is #{number}. Merge it once its checks are green, and after the "
+                "submission's own pull request if its description says so.")
     if state == "running":
         return "An official run is queued or in progress. Nothing to do yet."
     if state == "author":
@@ -126,7 +134,9 @@ def step(repo, sid, state, number, head):
     if number is None:
         return "Merged with no official run, and its pull request was not found. Start the run by hand."
     return (f"No official run yet (#{number}). Start it:\n\n  ```sh\n  gh workflow run official.yml --repo {repo} --ref main \\\n"
-            f"    -f pr_number={number} -f commit_sha={head} -f submission_id={sid}\n  ```")
+            f"    -f pr_number={number} -f commit_sha={head} -f submission_id={sid}\n  ```\n\n"
+            "  If the entry claims no task and is not a baseline, add `-f unclaimed=true`: the run then does not "
+            "wait for the claiming runs.")
 
 
 def keys(found):
