@@ -28,7 +28,7 @@ def _finite(v):
 
 
 def _rate(v):
-    return "0" if v == 0 else f"{v:.3g}"
+    return "0" if v == 0 else f"{100 * v:.3g}%"
 
 
 LABEL_GAP = 12  # px between two baseline labels
@@ -101,7 +101,7 @@ def _lfr_axis(values, w):
     out = [f"<line class=ax x1={PAD_L} y1={PAD_T + h} x2={PAD_L + w} y2={PAD_T + h} />",
            f"<line class=ax x1={PAD_L} y1={PAD_T} x2={PAD_L} y2={PAD_T + h} />"]
     zero = min(values) == 0
-    ticks = [(t, f"{t:.3g}") for t in _ticks(lo, hi) if not zero or t > floor * 1.5]
+    ticks = [(t, _rate(t)) for t in _ticks(lo, hi) if not zero or t > floor * 1.5]
     for tick, text in ticks + ([(floor, "0")] if zero else []):
         y = sy(tick)
         out.append(f"<line class=grid x1={PAD_L} y1={y:.1f} x2={PAD_L + w} y2={y:.1f} />"

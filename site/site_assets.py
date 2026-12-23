@@ -1,7 +1,7 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: site/site_assets.py
 #   commit: f80f39f50670e658179f6884896e9714d8677693
-#   adapted: the shared look unchanged; BOARD_CSS (the synthesis board's styles) plus regime, leader, per-basis, level, scroll-wrapper, narrow-screen, chart, notes, skip-link and challenges styles for the decoder board;
+#   adapted: the shared look unchanged; BOARD_CSS (the synthesis board's styles) plus regime, leader, per-basis, level, scroll-wrapper, narrow-screen, chart, chart-key, current-page, notes, skip-link and challenges styles for the decoder board;
 #     upstream's badge, tag-filter and fieldnote styles not ported (this board has none of those)
 """Static assets of the site: the palette, the inline SVG marks and icons, and the shared CSS."""
 
@@ -1106,6 +1106,13 @@ figure.progress svg{{width:100%;height:auto;display:block}}
 table.board td.num{{white-space:nowrap}}
 /* Wide boards scroll sideways inside their wrapper; nothing on the board is
    clickable but its links, so no pointer cursor on headers or rows. */
+.topnav a[aria-current]{{color:{HILITE};border-color:{HILITE}}}
+.chartkey{{display:flex;flex-wrap:wrap;gap:4px 18px;list-style:none;margin:0 0 6px;padding:0}}
+.chartkey li{{display:inline-flex;align-items:center;gap:6px}}
+figure.progress .chartkey svg{{width:22px;height:14px;flex:none}}
+.more{{margin:6px 0}}
+.more summary{{cursor:pointer;font-weight:700}}
+.more p{{margin:6px 0}}
 .boardwrap{{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:12px 0}}
 .board th,.board tbody tr{{cursor:auto}}
 /* The shared narrow-screen card layout (each cell labelled by data-label):
@@ -1116,5 +1123,10 @@ table.board td.num{{white-space:normal}}
 table.board td:first-child{{min-width:0}}
 .board tr.divider td{{display:block;text-align:left}}
 .board tr.divider td::before{{content:none}}
+}}
+@media(max-width:560px){{
+dl.facts{{grid-template-columns:minmax(0,1fr);gap:0}}
+dl.facts dt{{margin-top:8px}}
+dl.facts dd{{margin:0;overflow-wrap:anywhere}}
 }}
 """

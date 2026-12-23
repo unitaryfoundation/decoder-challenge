@@ -20,6 +20,8 @@ TRACKS = {
     "surface-memory": "The rotated surface code, a ranked reference. Its initial reigning record is "
                       "EBP+PyMatching, which failed 23.0% less often than BeliefMatching on 1,320,000 held-out shots.",
 }
+# The tracks' names on the pages; the ids stay in the exports and the submissions.
+TRACK_TITLES = {"qldpc-memory": "qLDPC memory", "surface-memory": "Surface-code memory"}
 
 
 CODE_TEXT = {
@@ -336,6 +338,14 @@ def is_valid(entry, task):
 
 def is_record(entry, task):
     return bool(((entry["envelope"].get("verdicts") or {}).get(task) or {}).get("significant_record"))
+
+
+def claimed_no_record(entry, task):
+    """True when the entry's official run says it did not claim a record on ``task``, so the paired test
+    against the reigning record was never run (RULES.md, Significant records). False when it did claim
+    one, and when the result does not say."""
+    row = (entry["envelope"].get("stage_a") or {}).get(task)
+    return isinstance(row, dict) and row.get("claimed") is False
 
 
 EVIDENCE_LEVELS = ("structurally_valid", "correctness_checked", "statistically_validated", "reproduced")

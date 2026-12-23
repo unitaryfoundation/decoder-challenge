@@ -19,6 +19,7 @@ import build  # noqa: E402
 import site_data  # noqa: E402
 import site_exports  # noqa: E402
 import site_limits  # noqa: E402
+import site_pages  # noqa: E402
 import site_refs  # noqa: E402
 
 
@@ -58,7 +59,7 @@ def test_one_valid_entry(tmp_path):
          "significant_records": [task], "run_url": "https://example.org/r"}]}))
     build.build(tmp_path / "out", root=root)
     task = (tmp_path / "out" / "tasks" / f"{task}.html").read_text()
-    assert "6.00e-03" in task and "X 5.00e-03" in task and "1 attempt<" in task
+    assert "0.600%" in task and "X 0.500%" in task and "1 attempt<" in task
     assert (tmp_path / "out" / "entries" / "e1.html").exists()
     assert "e1" in (tmp_path / "out" / "significant-records.html").read_text()
 
@@ -245,7 +246,7 @@ def test_instance_specific_cards_and_tables(tmp_path):
     index = read(tmp_path, "index.html")
     card = index[index.index(f"tasks/{QL}.html"):].split("</dl>")[0]
     assert "<dt>Leader, instance-specific</dt><dd>inst1</dd>" in card
-    assert "<dt>Best LFR, instance-specific</dt><dd>0.50%</dd>" in card
+    assert "<dt>Best LFR, instance-specific</dt><dd>0.500%</dd>" in card
     assert "<dt>Leader, general</dt><dd>BP+OSD-0 (baseline)</dd>" in card
     assert "<dt>Best LFR, general</dt><dd>-</dd>" in card
     assert "<dd>1 (0 general, 1 instance-specific)</dd>" in card
@@ -260,8 +261,8 @@ def test_zero_failures_show_the_clopper_pearson_bound(tmp_path):
     root = tree(tmp_path)
     add_entry(root, "zero", {SURF: task_result(SURF, pooled(0, cp=1.5e-3))})
     build.build(tmp_path / "out", root=root)
-    assert "&le; 1.50e-03" in read(tmp_path, f"tasks/{SURF}.html")
-    assert "&le; 1.50e-03" in read(tmp_path, "entries/zero.html")
+    assert "&le; 0.150%" in read(tmp_path, f"tasks/{SURF}.html")
+    assert "&le; 0.150%" in read(tmp_path, "entries/zero.html")
     assert json.loads(read(tmp_path, "leaderboard.json"))["entries"][0]["cp_upper95"] == 1.5e-3
 
 
@@ -295,8 +296,8 @@ def test_entry_page_shows_measured_derived_and_both_seeds(tmp_path):
     assert "<dt>Peak memory</dt><dd>128 MB" in entry
     assert "8.60e-04" in entry and "1,163" in entry and "of 10<sup>6</sup>" in entry
     assert "31 wins, 3 losses; p = 1.20e-06" in entry
-    assert "<dt>Seed B, claimant</dt><dd>7.00e-03 (14 / 2,000)</dd>" in entry
-    assert "<dt>Seed B, reigning record</dt><dd>1.50e-02 (30 / 2,000)</dd>" in entry
+    assert "<dt>Seed B, claimant</dt><dd>0.700% (14 / 2,000)</dd>" in entry
+    assert "<dt>Seed B, reigning record</dt><dd>1.50% (30 / 2,000)</dd>" in entry
     assert "<dt>Seed B p-value</dt><dd>3.40e-03</dd>" in entry and "<dd>significant record</dd>" in entry
     assert "href='https://example.org/r'>this official run</a>" in entry
 
@@ -391,7 +392,7 @@ def test_a_general_record_that_replaced_the_instance_specific_leader_is_shown_un
     build.build(tmp_path / "out", root=root)
     index = read(tmp_path, "index.html")
     card = index[index.index(f"tasks/{QL}.html"):].split("</dl>")[0]
-    assert "<dt>Best LFR, instance-specific</dt><dd>0.50%</dd>" in card
+    assert "<dt>Best LFR, instance-specific</dt><dd>0.500%</dd>" in card
     assert "<dd>1 (1 general, 1 instance-specific)</dd>" in card
     task = read(tmp_path, f"tasks/{QL}.html")
     general, inst = task.split("<div class=regime>instance-specific</div>")
@@ -415,7 +416,7 @@ def test_entry_page_shows_the_held_out_codes_and_the_board_does_not(tmp_path):
     build.build(tmp_path / "out", root=root)
     page = read(tmp_path, "entries/gen.html")
     assert "<h2>Held-out codes</h2>" in page and "never ranked" in page
-    assert "5.00e-02 (30 / 600)" in page and "6.67e-02 (40 / 600)" in page and "13 / 3" in page
+    assert "5.00% (30 / 600)" in page and "6.67% (40 / 600)" in page and "13 / 3" in page
     assert "DNF: timed out &lt;b&gt;" in page and "DNF: slow" in page
     assert "Held-out codes" not in read(tmp_path, "entries/old.html")
     assert "48-8-6-b" not in read(tmp_path, "index.html")
@@ -791,7 +792,7 @@ def test_a_draft_best_lfr_on_a_card_is_labelled_draft(tmp_path):
     add_entry(root, "draft1", {QL: task_result(QL, pooled(12))}, extra_env={"label": "draft"})
     build.build(tmp_path / "out", root=root)
     ql = card(read(tmp_path, "index.html"), QL)
-    assert "<dt>Best LFR on the board</dt><dd>0.60% <span class='lvl draft'>draft</span><br>" in ql
+    assert "<dt>Best LFR on the board</dt><dd>0.600% <span class='lvl draft'>draft</span><br>" in ql
 
 
 SHOTS_NOTE = "Rates come from different shots. Only a paired test on the same shots replaces the leader."
@@ -833,11 +834,14 @@ def test_cards_and_task_pages_show_the_freeze_runs_baselines_as_draft(tmp_path):
     build.build(tmp_path / "out", root=root)
     index = read(tmp_path, "index.html")
     chip = "<span class='lvl draft'>draft</span>"
-    assert f"<dt>Best baseline</dt><dd>BP+OSD-0, LFR 4.79% (main freeze run) {chip}</dd>" in card(index, QL)
-    assert f"<dt>Best baseline</dt><dd>EBP+PyMatching, LFR 0.35% (confirm run) {chip}</dd>" in card(index, SURF)
-    assert f"<dt>Shots per basis</dt><dd>530 {chip}</dd>" in card(index, QL)
-    assert f"<dt>Time cap</dt><dd>9,000 s (2.5 h) {chip}</dd>" in card(index, QL)
+    assert "<dt>Best baseline</dt><dd>BP+OSD-0, LFR 4.79% (main freeze run)</dd>" in card(index, QL)
+    assert "<dt>Best baseline</dt><dd>EBP+PyMatching, LFR 0.35% (confirm run)</dd>" in card(index, SURF)
+    assert "<dt>Shots per basis</dt><dd>530</dd>" in card(index, QL)
+    assert "<dt>Time cap</dt><dd>9,000 s (2.5 h)</dd>" in card(index, QL)
+    # The banner says the figures are draft; a card has no chip for them, and the task page labels each.
+    assert "Draft." in index and chip not in card(index, QL) + card(index, SURF)
     task = read(tmp_path, f"tasks/{QL}.html")
+    assert f"main freeze run</a>) {chip}</dd>" in task and f"<dt>Shots per basis</dt><dd>530 {chip}</dd>" in task
     assert "BP+OSD-0, LFR 4.79%" in task and "/actions/runs/50594975794'" in task
     assert "/actions/runs/51318852605'>confirm run</a>" in read(tmp_path, f"tasks/{SURF}.html")
     assert "minimum detectable effect" in task and "Smallest detectable improvement" in task
@@ -859,8 +863,9 @@ def test_cards_and_task_pages_show_the_improvement_the_budget_can_detect(tmp_pat
     chip = "<span class='lvl draft'>draft</span>"
     for task in (QL, SURF):
         near, far = site_limits.limits(board, task)
-        text = f"{near:.0%} for a decoder that fails much like the leader, {far:.0%} for one that fails very differently {chip}</dd>"
-        assert text in card(read(tmp_path, "index.html"), task) and text in read(tmp_path, f"tasks/{task}.html")
+        text = f"{near:.0%} for a decoder that fails much like the leader, {far:.0%} for one that fails very differently"
+        assert f"{text}</dd>" in card(read(tmp_path, "index.html"), task)
+        assert f"{text} {chip}</dd>" in read(tmp_path, f"tasks/{task}.html")
     suite = json.loads((root / "suite" / "suite.json").read_text())
     suite["shards"] = 1
     suite["shots_per_basis"][small] = 600  # too few for any reduction up to 30%
@@ -871,6 +876,66 @@ def test_cards_and_task_pages_show_the_improvement_the_budget_can_detect(tmp_pat
     (root / "suite" / "suite.json").write_text(json.dumps(suite))
     build.build(tmp_path / "out", root=root)
     assert "<dd>29% for a decoder that fails much like" in card(read(tmp_path, "index.html"), small)
+
+
+@pytest.mark.parametrize("rate, text", [
+    (None, "-"), (0, "0%"), (0.0519, "5.19%"), (0.00359, "0.359%"), (0.00354, "0.354%"), (0.123456, "12.35%"),
+    (0.01, "1.00%"), (0.0000123, "0.00123%"), (1.0, "100.00%")])
+def test_an_lfr_is_a_percentage_with_at_least_three_digits(rate, text):
+    assert site_pages.lfr_pct(rate) == text
+
+
+def test_an_entry_that_claimed_no_record_says_so_instead_of_seeming_to_fail_the_test(tmp_path):
+    root = tree(tmp_path)
+    add_baseline(root, "baseline-bposd0", QL, 44)
+    add_entry(root, "quiet", {QL: task_result(QL, pooled(20))}, extra_env={"stage_a": {QL: {"claimed": False, "p": 1.0}}})
+    add_entry(root, "tried", {QL: task_result(QL, pooled(30))}, extra_env={"stage_a": {QL: {"claimed": True, "p": 0.4}}})
+    add_entry(root, "older", {QL: task_result(QL, pooled(35))})  # its result does not say
+    build.build(tmp_path / "out", root=root)
+    rows = {sid: row for row in read(tmp_path, f"tasks/{QL}.html").split("<tr>")
+            for sid in ("baseline-bposd0", "quiet", "tried", "older") if f"entries/{sid}.html'>{sid}</a></td>" in row}
+    assert len(rows) == 4 and [s for s, row in rows.items() if "<span class=note>no record claimed</span>" in row] == ["quiet"]
+    assert "was not put to the paired test" in read(tmp_path, f"tasks/{QL}.html")
+    assert "was not put to the paired test" not in read(tmp_path, f"tasks/{SURF}.html")
+    assert "quiet</a>, which claimed no record</dd>" in task_card(tmp_path, QL)
+    why = "not a significant record: no record was claimed on this task, so the paired test was not run</dd>"
+    assert why in read(tmp_path, "entries/quiet.html")
+    for sid in ("tried", "older"):
+        assert "<dd>not a significant record</dd>" in read(tmp_path, f"entries/{sid}.html")
+
+
+def test_an_empty_instance_specific_regime_with_the_same_leader_is_one_line(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "gen", {QL: task_result(QL, pooled(30))})
+    build.build(tmp_path / "out", root=root)
+    inst = read(tmp_path, f"tasks/{QL}.html").split("<div class=regime>instance-specific</div>")[1]
+    assert inst.startswith("<p class=note>No instance-specific entries yet. The reigning record is the same as for "
+                           "general entries: BP+OSD-0 (baseline).</p>")
+    assert "class=leader" not in inst and "<table" not in inst
+    # With a leader of its own, the regime keeps its leader line.
+    leaders = json.loads((root / "board" / "leaders.json").read_text())
+    leaders["leaders"][f"{QL}|instance_specific"] = {"id": "other"}
+    (root / "board" / "leaders.json").write_text(json.dumps(leaders))
+    build.build(tmp_path / "out", root=root)
+    inst = read(tmp_path, f"tasks/{QL}.html").split("<div class=regime>instance-specific</div>")[1]
+    assert inst.startswith("<p class=leader>Reigning record: <b>other</b>")
+
+
+def test_the_navigation_marks_the_page_it_is_on(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "gen", {QL: task_result(QL, pooled(30))})
+    build.build(tmp_path / "out", root=root)
+    for page in ("index", "significant-records", "attempts", "rules", "faq", "references"):
+        assert re.findall(r'<a href="([^"]+)" aria-current=page>', read(tmp_path, f"{page}.html")) == [f"{page}.html"]
+    for page in ("404.html", f"tasks/{QL}.html", "entries/gen.html"):
+        assert "aria-current" not in read(tmp_path, page)
+
+
+def test_every_track_has_a_title(tmp_path):
+    assert set(site_data.TRACK_TITLES) == set(site_data.TRACKS)
+    build.build(tmp_path / "out", root=tree(tmp_path))
+    assert "<h2>qLDPC memory</h2>" in read(tmp_path, "index.html")
+    assert "<dd>qLDPC memory (<code>qldpc-memory</code>)</dd>" in read(tmp_path, f"tasks/{QL}.html")
 
 
 def test_the_detectable_improvement_pools_every_shard_of_a_claim(tmp_path):
@@ -1070,7 +1135,7 @@ def test_a_fresh_seed_pair_run_is_shown_on_the_task_it_settled(tmp_path):
     assert "https://example.org/r2" not in surf.split("<h3>", 1)[0]
     assert "rescore --run 1" in page and "https://example.org/a2.tar.gz" in page
     assert EVIDENCE.findall(page) == ["reproduced", "reproduced"]
-    assert "1.00e-02" in read(tmp_path, f"tasks/{QL}.html")  # 20 / 2000, from the fresh-pair run
+    assert "1.00%" in read(tmp_path, f"tasks/{QL}.html")  # 20 / 2000, from the fresh-pair run
     rows = {r["task"]: r for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"]}
     assert rows[QL]["run_url"] == "https://example.org/r2" and rows[QL]["significant_record"] and rows[QL]["failures"] == 20
     assert rows[SURF]["run_url"] == "https://example.org/r" and rows[SURF]["significant_record"]
@@ -1124,7 +1189,7 @@ def test_task_pages_chart_the_reigning_record_per_regime_with_records_and_baseli
     page = read(tmp_path, f"tasks/{QL}.html")
     general, specific = charts(page)
     assert general.count("<circle") == 3 and general.count('class="pt sig"') == 1
-    assert "a2: LFR 0.015 &middot; significant record" in general
+    assert "a2: LFR 1.5% &middot; significant record" in general
     assert general.count("<line class=base") == 2 and "BP+LSD-0" in general and "BP+OSD-0" in general
     assert 'aria-label="Reigning record pooled LFR on qldpc-memory.72-12-6, general, after each result: it starts ' \
         'at the initial reigning record and moves only at a significant record that is not a draft' in general
@@ -1134,8 +1199,13 @@ def test_task_pages_chart_the_reigning_record_per_regime_with_records_and_baseli
     assert ys[0] == _base_y(general, "BP+OSD-0") < _base_y(general, "BP+LSD-0")  # SVG y grows downwards
     assert len(set(ys)) == 2 and ys[-1] == _dot_y(general, "a2")
     assert specific.count("<circle") == 1 and "z0: LFR 0<" in specific and "text-anchor=end>0</text>" in specific
-    assert "starts at the initial reigning record, BP+OSD-0 (baseline), and steps only at a significant record that is " \
-        "not a draft" in page and "The dashed lines are the pinned baselines" in page
+    assert "starts at the initial reigning record, BP+OSD-0 (baseline), and moves only at a significant record that is " \
+        "not a draft" in page
+    # Each chart's key names only the marks it draws: the instance-specific one has no significant record.
+    keys = re.findall(r"<ul class=chartkey>.*?</ul>", page)
+    assert [re.findall(r"</svg>([^<]+)</li>", k) for k in keys] == [
+        ["reigning record", "significant record", "entry", "pinned baseline"],
+        ["reigning record", "entry", "pinned baseline"]]
     # A task with an entry but no baseline on the board falls back to the freeze run's draft baseline, if any.
     assert len(charts(read(tmp_path, f"tasks/{SURF}.html"))) == 1
     # Before any non-baseline entry is valid, there is no chart.
@@ -1162,7 +1232,7 @@ def test_a_draft_significant_record_does_not_move_the_line(tmp_path):
     build.build(tmp_path / "out", root=root)
     [svg] = charts(read(tmp_path, f"tasks/{QL}.html"))
     assert set(_line_ys(svg)) == {_base_y(svg, "BP+OSD-0")}
-    assert "draftrec: LFR 0.015 &middot; significant record (draft)" in svg and 'class="pt sig"' not in svg
+    assert "draftrec: LFR 1.5% &middot; significant record (draft)" in svg and 'class="pt sig"' not in svg
 
 
 def test_the_line_when_the_initial_leader_has_no_board_result(tmp_path):
@@ -1193,7 +1263,7 @@ def test_an_initial_baseline_is_not_said_to_have_beaten_the_instance_specific_le
     add_baseline(root, "baseline-bposd0", QL, 44)
     build.build(tmp_path / "out", root=root)
     page = read(tmp_path, f"tasks/{QL}.html")
-    assert page.count("the best pinned baseline, provisional until freeze") == 2
+    assert page.count("the best pinned baseline, provisional until freeze") == 1
     assert "also beat the instance-specific leader" not in page
 
 
@@ -1238,6 +1308,11 @@ def test_ticks_on_the_review_cases():
         assert len(_tick_labels(svg)) >= 2, base
 
 
+def _tick_rate(text):
+    assert text.endswith("%"), text
+    return float(text[:-1]) / 100
+
+
 def _tick_heights(svg):
     """{label: height of its grid line}; each label is drawn 4 px below its line."""
     rows = re.findall(r"<line class=grid x1=\d+ y1=([\d.]+) [^>]*/><text x=\d+ y=([\d.]+) text-anchor=end>([^<]+)<", svg)
@@ -1253,8 +1328,8 @@ def _px_per_decade(points):
     return slope
 
 
-@pytest.mark.parametrize("lowest, base, below", [(0.0187, 0.0306, "0.015"), (0.0234, 0.0364, "0.02"),
-                                                 (0.0311, 0.0519, "0.03")])
+@pytest.mark.parametrize("lowest, base, below", [(0.0187, 0.0306, "1.5%"), (0.0234, 0.0364, "2%"),
+                                                 (0.0311, 0.0519, "3%")])
 def test_a_tick_below_the_lowest_rate_sits_at_its_own_height(lowest, base, below):
     record = site_charts.running_best_svg([("a", lowest, False, False)], [("base", base)], "x", base)
     time = site_charts.time_svg([("a", "general", 2, lowest), ("base", "baseline", 1, base)], "x")
@@ -1262,7 +1337,7 @@ def test_a_tick_below_the_lowest_rate_sits_at_its_own_height(lowest, base, below
     for svg, y in ((record, _dot_y(record, "a")), (time, dot)):
         ticks = _tick_heights(svg)
         assert ticks[below] > y + 3  # SVG y grows downwards
-        _px_per_decade([(lowest, y)] + [(float(t), h) for t, h in ticks.items()])
+        _px_per_decade([(lowest, y)] + [(_tick_rate(t), h) for t, h in ticks.items()])
 
 
 def test_a_zero_rate_sits_on_its_own_line_below_every_other():
@@ -1271,7 +1346,7 @@ def test_a_zero_rate_sits_on_its_own_line_below_every_other():
     zero = ticks.pop("0")
     assert zero == _dot_y(svg, "z") and all(y < zero for y in ticks.values()) and _dot_y(svg, "a") < zero
     _px_per_decade([(0.015, _dot_y(svg, "a")), (0.022, _base_y(svg, "base"))]
-                   + [(float(t), y) for t, y in ticks.items()])
+                   + [(_tick_rate(t), y) for t, y in ticks.items()])
 
 
 def test_baseline_labels_close_together_are_kept_apart():
@@ -1490,8 +1565,8 @@ def test_task_pages_chart_lfr_against_time_for_the_valid_timed_entries(tmp_path)
     assert "Reported, not ranked." in section
     svg, = charts(section)
     assert svg.count("<circle") == 3 and "untimed" not in svg and "bad:" not in svg
-    for kind, title in (("general", "gen: LFR 0.006, 2&times;"), ("instance_specific", "inst: LFR 0.005, 4&times;"),
-                        ("baseline", "BP+LSD-0: LFR 0.02, 1&times;")):
+    for kind, title in (("general", "gen: LFR 0.6%, 2&times;"), ("instance_specific", "inst: LFR 0.5%, 4&times;"),
+                        ("baseline", "BP+LSD-0: LFR 2%, 1&times;")):
         assert re.search(rf'<circle class="pt {kind}"[^>]*><title>{re.escape(title)} serial BP', svg), title
         assert f".pt.{kind}" in read(tmp_path, "style.css") or kind == "general"
     assert "Accuracy against decoding time" not in read(tmp_path, f"tasks/{SURF}.html")
