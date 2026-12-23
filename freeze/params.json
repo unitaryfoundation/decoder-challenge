@@ -100,7 +100,7 @@
     "relay_n10_g065_bb"
    ]
   },
-  "_run_only": "The variants the next screen run decodes. The others ran before: in measure/sweep-2 (run 50707839498), measure/sweep-3 (run 51218802698) and measure/sweep-4 (run 51269507273). relay_n10_g065_bb is tune-1's surface pick, compared with ebpmatching from the two runs' failure masks on the same shots. Without this list the screen decodes all of sweep.variants.",
+  "_run_only": "The variants the last screen run decoded, measure/sweep-5 (run 51331951617): tune-1's surface pick, which fails more often than ebp_pymatching on the same shots. The others ran before: in measure/sweep-2 (run 50707839498), measure/sweep-3 (run 51218802698) and measure/sweep-4 (run 51269507273). Change this list before another screen run. Without it the screen decodes all of sweep.variants.",
   "run_only": {
    "surface-memory": [
     "relay_n10_g065_bb"
@@ -260,7 +260,7 @@
   }
  },
  "confirm": {
-  "_comment": "The surface task alone, and only the two candidates that cost little: about 1.4 runner-hours together. The strongest candidate is confirmed first. ebp_pymatching met the record rule in measure/confirm-1 (run 51318852605), so the other candidates would have to beat it, not BeliefMatching. Every variant screened on this task has more failures than ebp_pymatching on the screen's own shots, with the whole 95% interval below zero, so none of them is decoded here (about 100 runner-hours). relay_n10_g065_bb, tune-1's surface pick, has not been screened. The qLDPC tasks wait for the Relay-BP grid of issue #3, and their run replaces this list. screen_run names the best pinned baseline of each task, and timing_run timed both candidates.",
+  "_comment": "The surface task alone, and only the two candidates that cost little: about 1.4 runner-hours together. The strongest candidate is confirmed first. ebp_pymatching met the record rule in measure/confirm-1 (run 51318852605), so the other candidates would have to beat it, not BeliefMatching. Every variant screened on this task has more failures than ebp_pymatching on the screen's own shots, with the whole 95% interval below zero, so none of them is decoded here (about 100 runner-hours). That includes relay_n10_g065_bb, tune-1's surface pick, screened last in measure/sweep-5 (run 51331951617). The qLDPC tasks wait for the Relay-BP grid of issue #3, and their run replaces this list. screen_run names the best pinned baseline of each task, and timing_run timed both candidates.",
   "screen_run": 51269507273,
   "timing_run": 51269507030,
   "variants": {
