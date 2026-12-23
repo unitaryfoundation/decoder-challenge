@@ -90,7 +90,7 @@ def rescale(circuit, p):
 
 # The rates every recipe but the uniform one names, each a multiple of the task's p. A gate's rate is its
 # total error probability. idle is for a live qubit no operation touches between two TICKs, and
-# idle_readout replaces it where another qubit is measured or reset in that time.
+# idle_readout is a second error, on top of it, where another qubit is measured or reset in that time.
 RATES = {"gate1", "gate2", "reset", "measure", "idle", "idle_readout"}
 RECIPES = {"si1000": set(), "biased": {"bias"}, "heralded_erasure": {"erasure_fraction"}}  # what each adds
 ANNOTATIONS = {"DETECTOR", "OBSERVABLE_INCLUDE", "QUBIT_COORDS", "TICK"}
@@ -163,8 +163,8 @@ def noisy(circuit, p, noise):
     is put on every operation by its kind, so a recipe can tell a gate from an idle qubit, which the
     reference channels do not. {"model": ..., "rates": {...}} gives RATES; the models are:
 
-    si1000            depolarizing gates and idling, and flips on resets and measurements. The published
-                      SI1000 has gate1 0.1, gate2 1, reset 2, measure 5, idle 0.1 and idle_readout 2. The
+    si1000            depolarizing gates and idling, and flips on resets and measurements. SI1000 as
+                      published (arXiv:2108.10457) has gate1 0.1, gate2 1, reset 2, measure 5, idle 0.1 and idle_readout 2. The
                       circuit is not recompiled to SI1000's own gates (CZ and Z-basis readout): a CX counts
                       as one two-qubit gate, and an X-basis reset or measurement as one operation.
     biased            the same places, with Z errors favoured on gates and idling: `bias` is the ratio of the
@@ -224,7 +224,8 @@ def noisy(circuit, p, noise):
                 add(_channels(noise, rate[f"gate{width}"], width), qubits)
         idle = sorted((touched & after[i]) - busy)
         if busy and idle:
-            add(_channels(noise, rate["idle_readout" if readout else "idle"], 1), idle)
+            for kind in ("idle", "idle_readout") if readout else ("idle",):
+                add(_channels(noise, rate[kind], 1), idle)
         touched |= busy
     for h in heralds:
         out.append("DETECTOR", [stim.target_rec(h - n)])

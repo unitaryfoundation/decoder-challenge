@@ -151,13 +151,13 @@ def test_si1000_puts_each_rate_on_its_own_kind_of_operation():
                    "X_ERROR": {(0.002,)}, "Z_ERROR": {(0.002,)}}
 
 
-def test_only_live_qubits_idle_and_readout_has_its_own_rate():
+def test_only_live_qubits_idle_and_readout_adds_its_own_error():
     circuit = stim.Circuit("R 0 1 2\nTICK\nH 0\nTICK\nCX 0 1\nTICK\nM 1\nTICK\nR 1\nTICK\nCX 0 1\nTICK\nM 0 1")
     noise = {"model": "si1000", "rates": {**EVEN, "gate1": 0, "gate2": 0, "reset": 0, "measure": 0, "idle_readout": 2}}
     # Qubit 2 is never used again. Qubit 1 is dead between its measurement and its reset.
     assert build.noisy(circuit, 0.001, noise) == stim.Circuit(
-        "R 0 1 2\nTICK\nH 0\nDEPOLARIZE1(0.001) 1\nTICK\nCX 0 1\nTICK\nM 1\nDEPOLARIZE1(0.002) 0\nTICK\n"
-        "R 1\nDEPOLARIZE1(0.002) 0\nTICK\nCX 0 1\nTICK\nM 0 1")
+        "R 0 1 2\nTICK\nH 0\nDEPOLARIZE1(0.001) 1\nTICK\nCX 0 1\nTICK\nM 1\nDEPOLARIZE1(0.001) 0\nDEPOLARIZE1(0.002) 0\nTICK\n"
+        "R 1\nDEPOLARIZE1(0.001) 0\nDEPOLARIZE1(0.002) 0\nTICK\nCX 0 1\nTICK\nM 0 1")
 
 
 def test_bias_is_the_ratio_of_dephasing_to_every_other_error():
