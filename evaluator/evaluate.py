@@ -34,7 +34,8 @@ makes the task DNF: partial results are never scored.
   bar, and writes the result envelope with its SHA-256. The envelope lists
   every protocol rerun (protocol_reruns), and the claimed tasks whose
   reigning record stayed DNF, which are owed a fresh seed pair
-  (fresh_seed_pair_tasks; see official.py prepare).
+  (fresh_seed_pair_tasks; see official.py prepare). It refuses to go on when
+  a task that passed seed A has no seed-B result.
 
 rescore recomputes a published result from the run's archived arrays (see
 evaluator/official.py archive), with no new shots and no decoder run. A
@@ -889,7 +890,8 @@ def seed_b(ra, rb, fresh_pair=True):
     `fresh_pair`: a DNF leader owes the claim a fresh seed pair (the reigning record; not the
     instance_specific leader, which can only fail to be replaced)."""
     if ra is None or rb is None:
-        return {"significant_record": False, "reason": "seed B missing"}
+        # cmd_adjudicate refuses to go on before this: a missing seed is a lost job, never a verdict.
+        raise ValueError("the replication test needs a result on both seeds")
     cl, ld = rb["decoders"].get("claimant"), rb["decoders"].get("leader")
     if not cl or cl["dnf"]:
         return {"significant_record": False, "reason": "the claimant was DNF on seed B"}
@@ -996,6 +998,11 @@ def cmd_adjudicate(args):
         if missing:
             raise SystemExit(f"{LEADER_IS_MISSING} for {', '.join(missing)}: rerun the failed is-a or is-b job, "
                              "then this one. A missing decode is never read as a loss.")
+    if args.stage != "A":
+        lost = [t for t, r in rows.items() if r["to_seed_b"] and t not in b]
+        if lost:
+            raise SystemExit(f"seed B is missing for {', '.join(lost)}, which passed seed A: run the stage-b jobs, "
+                             "then this one. A missing seed B is never read as a loss.")
     if args.stage == "A":
         out["seed_b_tasks"] = [t for t, r in rows.items() if r["to_seed_b"]]
         # Seed-B tasks on which the instance_specific leader, a different entry, needs its own decode.
