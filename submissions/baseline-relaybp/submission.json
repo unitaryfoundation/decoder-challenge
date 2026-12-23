@@ -1,0 +1,29 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.1.0",
+ "track_id": "qldpc-memory",
+ "task_ids": [
+  "qldpc-memory.72-12-6@0.1.0",
+  "qldpc-memory.56-6-7@0.1.0",
+  "qldpc-memory.48-4-7@0.1.0"
+ ],
+ "submission_id": "baseline-relaybp",
+ "authors": [
+  "@MathysRennela",
+  "@vprusso"
+ ],
+ "baseline": true,
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "description": "Pinned baseline: Relay-BP, stop_nconv 30, gamma0 0.1, up to 300 relay legs of 60 iterations.",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "33d388df1859902002aa183c618830f20d185ef92db27f7666f130c40a41adbb"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/decoder-challenge",
+  "source_revision": "cea95a7d82dc3a23d7ae21889cfcd422a69813f4"
+ }
+}
