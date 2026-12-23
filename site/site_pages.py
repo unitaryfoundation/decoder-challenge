@@ -179,7 +179,7 @@ def leader_line(board, task, regime, rel=""):
     e = board["entries"].get(lead["id"])
     if e:
         name = f"<a href='{entry_href(lead['id'], rel)}'>{name}</a>"
-    cross = bool(e and e["training_regime"] != regime)
+    cross = bool(not initial and e and e["training_regime"] != regime)
     pending = not (e and is_valid(e, task))
     return (f"<p class=leader>Reigning record: <b>{name}</b>"
             f"{' &middot; the best pinned baseline, provisional until freeze' if initial else ''}"
@@ -208,42 +208,57 @@ def _pooled_lfr(e, task):
 
 
 def progress_points(board, task, regime):
-    """The chart's data: (points, baselines) for one task and regime.
+    """The chart's data: (points, baselines, start) for one task and regime.
 
     Points are the valid non-baseline entries of the regime, in the order their results reached main:
     (id, pooled LFR, significant record, draft). Baselines are every valid pinned baseline on the task,
-    whatever its regime, as (method name, pooled LFR); before any is on the board, the freeze run's best
-    baseline stands in, as it does in the task's facts.
+    whatever its regime, as (method name, pooled LFR). Start is the pooled LFR of the initial reigning
+    record, the one the regime began with, or None. Until the suite is frozen, the freeze run's best baseline
+    is added, marked as a draft, when no baseline is on the board or when it is the initial reigning record
+    and has no valid result there; in the second case its rate is the start.
     """
-    points, baselines = [], []
+    points, baselines, start = [], [], None
+    initial = (board["leaders"].get(f"{task}|initial") or {}).get("id")
     for sid in board["order"]:
         e = board["entries"][sid]
         if not is_valid(e, task):
             continue
         lfr = _pooled_lfr(e, task)
+        if sid == initial:
+            start = lfr
         if e.get("baseline"):
             baselines.append((method_name(sid) or sid, lfr))
         elif in_regime(e, task, regime):
             points.append((sid, lfr, is_record(e, task), is_draft(e, task)))
-    if not baselines and board["status"] != "frozen":
-        draft = draft_baseline(board, task)
-        if draft:
+    draft = draft_baseline(board, task) if board["status"] != "frozen" else None
+    if draft:
+        stands_in = start is None and draft[0] == method_name(initial)
+        if stands_in:
+            start = draft[1]
+        if stands_in or not baselines:
             baselines.append((f"{draft[0]} (draft)", draft[1]))
-    return points, baselines
+    return points, baselines, start
 
 
 def progress_chart(board, task, regime):
     """The record chart of one task and regime, with its caption, or "" before any entry is valid."""
-    points, baselines = progress_points(board, task, regime)
+    points, baselines, start = progress_points(board, task, regime)
+    first = "initial reigning record" if start is not None else "first significant record"
     svg = running_best_svg(points, baselines, f"Reigning record pooled LFR on {task}, {regime}, after each "
-                                              "result: it starts at the best baseline and moves only at a "
-                                              "significant record; each entry's own LFR is a dot")
+                                              f"result: it starts at the {first} and moves only "
+                                              "at a significant record that is not a draft; each entry's own "
+                                              "LFR is a dot", start)
     if not svg:
         return ""
+    initial = esc(leader_name(board["leaders"].get(f"{task}|initial")) or "none")
+    begins = (f"starts at the initial reigning record, {initial}," if start is not None else
+              f"starts at the first significant record, because the initial one, {initial}, has no valid result "
+              "on the board,")
     return ("<figure class=progress>" + svg + "<figcaption class=note>The reigning record after each result "
-            "reached main, on a log scale. The solid line starts at the best pinned baseline and steps only at a "
-            "significant record (a highlighted dot); every other dot is one entry's own pooled LFR, which a lower "
-            "draw can put under the line without beating the record in the paired test. The dashed lines are the "
+            f"reached main, on a log scale. The solid line {begins} and steps only at a significant record that is "
+            "not a draft (a highlighted dot). Every other dot is one entry's own pooled LFR. It can lie under the "
+            "line without replacing the record: a lower draw is not a win in the paired test, and a draft "
+            "significant record replaces no leader. The dashed lines are the "
             "pinned baselines. The chart ranks nothing that the table does not.</figcaption></figure>")
 
 

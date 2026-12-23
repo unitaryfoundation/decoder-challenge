@@ -2,17 +2,18 @@
 #   path: site/site_charts.py
 #   commit: f80f39f50670e658179f6884896e9714d8677693
 #   adapted: the reigning record of a task's pooled LFR on a log axis, one chart per regime: the line starts at the
-#     best pinned baseline and steps only at significant records, every entry is a dot, and each pinned baseline's
-#     LFR is a dashed reference line with labels kept apart; a zero LFR sits on the axis floor; round-rate ticks
+#     initial reigning record and steps only at non-draft significant records, every entry is a dot, and each pinned
+#     baseline's LFR is a dashed reference line with labels kept apart; a zero LFR sits on the axis floor; round-rate ticks
 #     with a finer fallback and the range's ends labelled when they still give fewer than two; the chart of LFR
 #     against decoding time is this board's own
 """Two small inline SVG charts: a task's reigning record after each result, and LFR against decoding time.
 
-The record chart's line starts at the best pinned baseline and steps only at a significant
-record, so a lucky point estimate that did not pass the paired test never moves
-it; every entry is a dot at its own pooled LFR. The chart is a view of the same
-official results as the tables; it ranks nothing. Every label is escaped, and every coordinate is a number this module
-formats itself, so nothing from a result file reaches the SVG unescaped.
+The record chart's line starts at the initial reigning record and steps only at a significant
+record that is not a draft, so neither a lucky point estimate that did not pass the paired test
+nor a draft record, which replaces no leader (RULES.md), moves it; every entry is a dot at its
+own pooled LFR. The chart is a view of the same official results as the tables; it ranks nothing.
+Every label is escaped, and every coordinate is a number this module formats itself, so nothing
+from a result file reaches the SVG unescaped.
 """
 
 import html
@@ -108,27 +109,31 @@ def _lfr_axis(values, w):
     return sy, out
 
 
-def running_best_svg(points, baselines, label):
+def running_best_svg(points, baselines, label, start=None):
     """An SVG of the reigning record, or "" when there is no point to draw.
 
     `points` lists (submission id, pooled LFR, significant record, draft) in
     the order the results reached main; `baselines` lists (method name, pooled
-    LFR) drawn as dashed reference lines. The record line starts from the best
-    baseline (or, with none, at the first significant record) and steps to a
-    significant record's LFR at that record, and nowhere else; every point is
-    a dot. `label` names the chart for screen readers.
+    LFR) drawn as dashed reference lines. `start` is the pooled LFR of the
+    initial reigning record, or None when it is unknown. The record line starts
+    there (or, with None, at the first record) and steps to a significant
+    record's LFR at that record, unless it is a draft, and nowhere else; every
+    point is a dot, and only those the line steps to are highlighted. `label`
+    names the chart for screen readers.
     """
     points = [(str(s), float(v), bool(sig), bool(draft)) for s, v, sig, draft in points if _finite(v)]
     baselines = [(str(n), float(v)) for n, v in baselines if _finite(v)]
     if not points:
         return ""
+    record = float(start) if _finite(start) else None
     w = WIDTH - PAD_L - PAD_R
     n = len(points)
 
     def sx(i):
         return PAD_L + w * i / n
 
-    sy, axis = _lfr_axis([v for _, v, _, _ in points] + [v for _, v in baselines], w)
+    sy, axis = _lfr_axis([v for _, v, _, _ in points] + [v for _, v in baselines]
+                         + ([] if record is None else [record]), w)
     out = _open_svg(label) + axis
     out.append(f"<text x={PAD_L} y={HEIGHT - 8}>{'baselines' if baselines else 'start'}</text>"
                f"<text x={PAD_L + w} y={HEIGHT - 8} text-anchor=end>result {n}</text>")
@@ -138,10 +143,9 @@ def running_best_svg(points, baselines, label):
         out.append(f"<line class=base x1={PAD_L} y1={y:.1f} x2={PAD_L + w} y2={y:.1f}>"
                    f"<title>{html.escape(name)}: LFR {_rate(v)}</title></line>"
                    f"<text class=basel x={PAD_L + w + 6} y={ly + 4:.1f}>{html.escape(name[:18])}</text>")
-    record = min((v for _, v in baselines), default=None)
     path = [] if record is None else [f"M{sx(0):.1f},{sy(record):.1f}"]
-    for i, (_, v, sig, _) in enumerate(points, start=1):
-        if not sig:
+    for i, (_, v, sig, draft) in enumerate(points, start=1):
+        if not sig or draft:
             continue
         if record is None:
             path.append(f"M{sx(i):.1f},{sy(v):.1f}")
@@ -153,7 +157,8 @@ def running_best_svg(points, baselines, label):
         out.append(f'<path class=run d="{" ".join(path)}" />')
     for i, (sid, v, sig, draft) in enumerate(points, start=1):
         what = (" &middot; significant record" + (" (draft)" if draft else "")) if sig else ""
-        out.append(f'<circle class="pt{" sig" if sig else ""}" cx={sx(i):.1f} cy={sy(v):.1f} r={6 if sig else 4}>'
+        moved = sig and not draft
+        out.append(f'<circle class="pt{" sig" if moved else ""}" cx={sx(i):.1f} cy={sy(v):.1f} r={6 if moved else 4}>'
                    f"<title>{html.escape(sid)}: LFR {_rate(v)}{what}</title></circle>")
     out.append("</svg>")
     return "".join(out)

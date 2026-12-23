@@ -1108,14 +1108,15 @@ def test_task_pages_chart_the_reigning_record_per_regime_with_records_and_baseli
     assert "a2: LFR 0.015 &middot; significant record" in general
     assert general.count("<line class=base") == 2 and "BP+LSD-0" in general and "BP+OSD-0" in general
     assert 'aria-label="Reigning record pooled LFR on qldpc-memory.72-12-6, general, after each result: it starts ' \
-        'at the best baseline and moves only at a significant record' in general
+        'at the initial reigning record and moves only at a significant record that is not a draft' in general
     assert "Best pooled LFR" not in page
-    # The line starts at the best baseline and steps once, at a2's record (SVG y grows downwards).
-    d = re.search(r'class=run d="([^"]+)"', general).group(1)
-    ys = [float(y) for y in re.findall(r"[ML][\d.]+,([\d.]+)", d)]
-    assert len(set(ys)) == 2 and ys[-1] > ys[0]
+    # The line starts at the initial leader, BP+OSD-0, though BP+LSD-0 has the lower LFR, and steps once, at a2's record.
+    ys = _line_ys(general)
+    assert ys[0] == _base_y(general, "BP+OSD-0") < _base_y(general, "BP+LSD-0")  # SVG y grows downwards
+    assert len(set(ys)) == 2 and ys[-1] == _dot_y(general, "a2")
     assert specific.count("<circle") == 1 and "z0: LFR 0<" in specific and "text-anchor=end>0</text>" in specific
-    assert "steps only at a significant record" in page and "The dashed lines are the pinned baselines" in page
+    assert "starts at the initial reigning record, BP+OSD-0 (baseline), and steps only at a significant record that is " \
+        "not a draft" in page and "The dashed lines are the pinned baselines" in page
     # A task with an entry but no baseline on the board falls back to the freeze run's draft baseline, if any.
     assert len(charts(read(tmp_path, f"tasks/{SURF}.html"))) == 1
     # Before any non-baseline entry is valid, there is no chart.
@@ -1127,20 +1128,66 @@ def _line_ys(svg):
     return [float(y) for y in re.findall(r"[ML][\d.]+,([\d.]+)", d)]
 
 
+def _base_y(svg, name):
+    return float(re.search(rf"<line class=base x1=\d+ y1=([\d.]+) [^>]*><title>{re.escape(name)}:", svg).group(1))
+
+
 def _dot_y(svg, sid):
     return float(re.search(rf'cy=([\d.]+) r=\d+><title>{sid}:', svg).group(1))
 
 
-def test_the_line_steps_only_at_significant_records():
-    # a's lucky draw is under the baseline but not a record: it is a dot, and the line stays at the baseline.
-    svg = site_charts.running_best_svg([("a", 0.01, False, False), ("b", 0.015, True, True), ("c", 0.005, False, False),
-                                        ("d", 0.012, True, False)], [("base", 0.025), ("other", 0.03)], "x")
+def test_a_draft_significant_record_does_not_move_the_line(tmp_path):
+    root = tree(tmp_path)
+    add_baseline(root, "baseline-bposd0", QL, 44)
+    add_entry(root, "draftrec", {QL: task_result(QL, pooled(30))}, record=[QL], extra_env={"label": "draft"})
+    build.build(tmp_path / "out", root=root)
+    [svg] = charts(read(tmp_path, f"tasks/{QL}.html"))
+    assert set(_line_ys(svg)) == {_base_y(svg, "BP+OSD-0")}
+    assert "draftrec: LFR 0.015 &middot; significant record (draft)" in svg and 'class="pt sig"' not in svg
+
+
+def test_the_line_when_the_initial_leader_has_no_board_result(tmp_path):
+    root = freeze_tree(tmp_path)
+    add_baseline(root, "baseline-bplsd0", QL, 40)
+    add_entry(root, "a1", {QL: task_result(QL, pooled(42))})
+    add_entry(root, "a2", {QL: task_result(QL, pooled(30))}, record=[QL])
+
+    def chart():
+        build.build(tmp_path / "out", root=root)
+        page = read(tmp_path, f"tasks/{QL}.html")
+        return charts(page)[0], page
+
+    # While the suite is a draft, the freeze run's rate stands in, with a dashed line of its own.
+    svg, page = chart()
     ys = _line_ys(svg)
-    assert ys[0] == ys[1] and ys[1] < _dot_y(svg, "a")  # flat from the best baseline past a
-    assert sorted(set(ys)) == sorted({ys[0], _dot_y(svg, "b"), _dot_y(svg, "d")})
+    assert ys[0] == _base_y(svg, "BP+OSD-0 (draft)") and ys[-1] == _dot_y(svg, "a2")
+    assert "starts at the initial reigning record, BP+OSD-0 (baseline)," in page
+    # Without that rate no other baseline takes its place: the line starts at the first record.
+    (root / "freeze" / "main_run.json").unlink()
+    svg, page = chart()
+    assert set(_line_ys(svg)) == {_dot_y(svg, "a2")} and "BP+LSD-0" in svg and "(draft)" not in svg
+    assert "the initial one, BP+OSD-0 (baseline), has no valid result on the board," in page
+
+
+def test_an_initial_baseline_is_not_said_to_have_beaten_the_instance_specific_leader(tmp_path):
+    root = tree(tmp_path)
+    add_baseline(root, "baseline-bposd0", QL, 44)
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, f"tasks/{QL}.html")
+    assert page.count("the best pinned baseline, provisional until freeze") == 2
+    assert "also beat the instance-specific leader" not in page
+
+
+def test_the_line_steps_only_at_significant_records_that_are_not_drafts():
+    # a's lucky draw is under the start but not a record, and b's record is a draft: the line stays at the start.
+    svg = site_charts.running_best_svg([("a", 0.01, False, False), ("b", 0.015, True, True), ("c", 0.005, False, False),
+                                        ("d", 0.012, True, False)], [("base", 0.025), ("other", 0.03)], "x", 0.03)
+    ys = _line_ys(svg)
+    assert ys[0] == ys[1] and ys[1] < _dot_y(svg, "a")  # flat from the start past a
+    assert ys[0] == _base_y(svg, "other") and set(ys) == {ys[0], _dot_y(svg, "d")}
     assert ys[-1] == _dot_y(svg, "d") and _dot_y(svg, "c") > ys[-1]  # c, lower still, does not move it
     assert svg.count("<circle") == 4 and "significant record (draft)" in svg
-    # With no baseline and no record there is no line, only dots; with no baseline it starts at the first record.
+    # With no start and no record there is no line, only dots; with no start it begins at the first record.
     assert "class=run" not in site_charts.running_best_svg([("a", 0.01, False, False)], [], "x")
     ys = _line_ys(site_charts.running_best_svg([("a", 0.02, False, False), ("b", 0.01, True, False)], [], "x"))
     assert len(set(ys)) == 1
