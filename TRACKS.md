@@ -7,7 +7,7 @@ Two tracks group the v0.1 tasks, and a correctness gate checks every entry befor
 ## The tracks
 
 - **`qldpc-memory`:** curated qLDPC codes under circuit-level noise, the flagship ranked track. Three tasks.
-- **`surface-memory`:** the `[[49,1,7]]` rotated surface code, a ranked reference. Correlated matching is close to optimal here, so significant records are expected to be rare. It is one of the 4 ranked tasks of the significance test, and its role in `suite/suite.json` is `reference`.
+- **`surface-memory`:** the `[[49,1,7]]` rotated surface code, a ranked reference. Its initial reigning record is EBP+PyMatching, which failed 23.0% less often than BeliefMatching on 1,320,000 held-out shots ([Baselines](#baselines)). It is one of the 4 ranked tasks of the significance test, and its role in `suite/suite.json` is `reference`.
 
 A submission names one track in `track_id`, or `all`, and lists its tasks in `task_ids`.
 
@@ -91,7 +91,7 @@ Each task's reigning record starts as its best pinned baseline. The draft values
 | `qldpc-memory.48-4-7` | BP+OSD-0 | 3.19% |
 | `surface-memory.49-1-7` | EBP+PyMatching | 0.35% |
 
-The board can order the two BP baselines differently. This paragraph describes their board records of 20 December 2026, `baseline-bplsd0` from official run [50668619108](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/50668619108) and `baseline-bposd0` from official run [50673526764](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/50673526764); a rerun replaces a record, and the freeze reruns every baseline. The two entries, [`submissions/baseline-bplsd0/`](submissions/baseline-bplsd0/) and [`submissions/baseline-bposd0/`](submissions/baseline-bposd0/), ran on the small draft shot budgets above, each on fresh shots of its own, and there BP+LSD-0 comes out ahead on `[[56,6,7]]` (36 failures of 1,340 shots, 2.69%, against 41, 3.06%) and on `[[48,4,7]]` (69 of 2,140, 3.22%, against 78, 3.64%). That gap is the draw of shots and nothing else. Each record also scores the reigning record on the same shots as the entry, and when `baseline-bposd0` ran, the reigning record on every qLDPC task was `baseline-bplsd0`, the initial leader until `board/leaders.json` moved the qLDPC tasks to BP+OSD-0, the main freeze run's best baseline, on 21 December. So [`board/results/baseline-bposd0.json`](board/results/baseline-bposd0.json) scores both decoders on the same shots, and on every qLDPC task they fail the same number of them: 55 and 55 on `[[72,12,6]]`, 41 and 41 on `[[56,6,7]]`, 78 and 78 on `[[48,4,7]]`. The record's `claimant` and `leader` under each task in `envelope.tasks` hold these counts in `pooled.failures`, and their per-basis `mask_sha256`, the digest of which shots failed, are equal too: the two decoders fail on exactly the same shots. The order of their rows on the board is not informative. The reigning record is the one this table and `board/leaders.json` name, until the freeze measures it again.
+The board's task tables put the reigning record first, then any earlier records, newest first. The other valid entries follow under a "Not ranked" line, by LFR.
 
 Before freeze, the freeze measurements check that no retuned baseline, Relay-BP, PanDEMonium or (on the surface task) correlated matching or matching with extrinsic BP weights clears the 5% significance bar within the cap ([`RULES.md`](RULES.md), "Baselines").
 

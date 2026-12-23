@@ -628,6 +628,127 @@ def test_cards_name_the_leader_by_method_and_share_one_row_when_the_regimes_agre
     assert "Reigning record: <b>BP+OSD-0 (baseline)</b>" in task
 
 
+def set_leader(root, task, regime, sid):
+    path = root / "board" / "leaders.json"
+    leaders = json.loads(path.read_text())
+    leaders["leaders"][f"{task}|{regime}"] = {"id": sid, "submission": f"submissions/{sid}", "decoder": "m:d"}
+    path.write_text(json.dumps(leaders))
+
+
+def board_rows(page, regime="general"):
+    """The regime's table on a task page: its entry ids in order, with "|" for the "Not ranked" divider."""
+    part = page.split(f"<div class=regime>{regime}</div>")[1].split("<div class=regime>")[0].split("</table>")[0]
+    return ["|" if d else sid for d, sid in re.findall(r"<tr class=(divider)>|<tr><td[^>]*><a href='[^']*'>([^<]*)</a>", part)]
+
+
+NO_RESULT = "no valid official result on the board yet"
+
+
+def test_a_task_table_puts_the_initial_baseline_above_entries_with_a_lower_lfr(tmp_path):
+    root = tree(tmp_path)
+    add_baseline(root, "baseline-bposd0", QL, 44)
+    add_baseline(root, "baseline-bplsd0", QL, 40)
+    add_entry(root, "lucky", {QL: task_result(QL, pooled(30))})
+    # A draft significant record replaces no leader, so it is not among the records.
+    add_entry(root, "draftrec", {QL: task_result(QL, pooled(35))}, record=[QL], extra_env={"label": "draft"})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, f"tasks/{QL}.html")
+    assert board_rows(page) == ["baseline-bposd0", "|", "lucky", "draftrec", "baseline-bplsd0"]
+    assert page.count("<b>Not ranked.</b>") == 1 and NO_RESULT not in page
+    # The card's best LFR is still the lowest one, not the first row's.
+    assert "<dd>1.50%<br>by <a href='entries/lucky.html'>lucky</a>, not a record</dd>" in task_card(tmp_path, QL)
+
+
+def test_a_task_table_lists_the_reigning_record_then_earlier_ones_newest_first(tmp_path):
+    root = tree(tmp_path)
+    add_baseline(root, "baseline-bposd0", QL, 44)
+    # Without a git history the results count as reaching main in the order of their names.
+    for sid, failures in (("r1", 20), ("r2", 26), ("r3", 24)):
+        add_entry(root, sid, {QL: task_result(QL, pooled(failures))}, record=[QL])
+    add_entry(root, "lucky", {QL: task_result(QL, pooled(10))})
+    set_leader(root, QL, "general", "r3")
+    build.build(tmp_path / "out", root=root)
+    assert board_rows(read(tmp_path, f"tasks/{QL}.html")) == ["r3", "r2", "r1", "|", "lucky", "baseline-bposd0"]
+
+
+def test_a_task_table_whose_leader_has_no_valid_result_says_so_and_ranks_no_row(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, f"tasks/{SURF}.html")
+    assert board_rows(page) == ["|", "e1"] and NO_RESULT in page
+    # A leader whose own result did not finish has no row either.
+    add_entry(root, "baseline-ebpmatching", {SURF: task_result(SURF, pooled(12), dnf=True)})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, f"tasks/{SURF}.html")
+    assert board_rows(page) == ["|", "e1"] and NO_RESULT in page
+
+
+def test_a_lone_reigning_record_needs_no_divider(tmp_path):
+    root = tree(tmp_path)
+    add_baseline(root, "baseline-bposd0", QL, 44)
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, f"tasks/{QL}.html")
+    assert board_rows(page) == ["baseline-bposd0"] and "Not ranked." not in page
+
+
+def freeze_tree(tmp_path):
+    root = tree(tmp_path)
+    (root / "freeze").mkdir()
+    for name in ("main_run.json", "params.json"):
+        shutil.copy(ROOT / "freeze" / name, root / "freeze" / name)
+    return root
+
+
+def test_the_freeze_runs_shot_counts():
+    board = site_data.load_board(ROOT)
+    assert {t: site_data.freeze_shots(board, t) for t in board["tasks"]} == {
+        QL: 168_000, "qldpc-memory.56-6-7": 284_000, "qldpc-memory.48-4-7": 240_000, SURF: 1_320_000}
+    assert "failures in 1,320,000 on the surface task" in board["main_run"]["_comment"]
+    assert re.search(rf"^CHUNK = {site_data.FREEZE_CHUNK:_}$", (ROOT / "freeze" / "d1.py").read_text(), re.M)
+
+
+@pytest.mark.parametrize("task, sid, freeze_lfr, freeze_shots", [
+    (QL, "baseline-bposd0", 0.0479, 168_000), (SURF, "baseline-ebpmatching", 0.0035, 1_320_000)])
+def test_an_initial_leaders_draft_rate_comes_from_whichever_run_has_more_shots(tmp_path, task, sid, freeze_lfr,
+                                                                               freeze_shots):
+    root = freeze_tree(tmp_path)
+    frozen_file, official = (freeze_lfr, "freeze/main_run.json"), f"board/results/{sid}.json"
+
+    def rate(shots=None):
+        if shots:
+            add_entry(root, sid, {task: task_result(task, pooled(shots // 100, shots=shots))})
+        return site_limits.leader_rate(site_data.load_board(root), task, "general")
+
+    assert rate() == frozen_file
+    assert rate(freeze_shots - 2_000) == frozen_file
+    assert rate(freeze_shots) == (0.01, official) and rate(freeze_shots + 2_000) == (0.01, official)
+    # Once the suite is frozen the official result counts, however small.
+    suite = json.loads((root / "suite" / "suite.json").read_text())
+    (root / "suite" / "suite.json").write_text(json.dumps(dict(suite, frozen=True)))
+    assert rate(2_000) == (0.01, official)
+    # Without the run sizes there is no count to compare, so the official result stands.
+    (root / "suite" / "suite.json").write_text(json.dumps(suite))
+    assert rate(2_000) == frozen_file
+    (root / "freeze" / "params.json").unlink()
+    assert rate(2_000) == (0.01, official)
+
+
+def test_the_freeze_runs_rate_is_used_for_no_other_leader(tmp_path):
+    root = freeze_tree(tmp_path)
+    add_entry(root, "rec", {QL: task_result(QL, pooled(20))}, record=[QL])
+    set_leader(root, QL, "general", "rec")
+    board = site_data.load_board(root)
+    assert site_limits.leader_rate(board, QL, "general") == (0.01, "board/results/rec.json")
+    assert site_limits.leader_rate(board, QL, "instance_specific") == (0.0479, "freeze/main_run.json")
+    # An initial leader the freeze file does not name has no rate there.
+    path = root / "board" / "leaders.json"
+    leaders = json.loads(path.read_text())
+    leaders["leaders"][f"{QL}|initial"]["id"] = "baseline-bplsd0"
+    path.write_text(json.dumps(leaders))
+    assert site_limits.leader_rate(site_data.load_board(root), QL, "instance_specific") == (None, None)
+
+
 def test_a_draft_best_lfr_on_a_card_is_labelled_draft(tmp_path):
     root = tree(tmp_path)
     add_entry(root, "draft1", {QL: task_result(QL, pooled(12))}, extra_env={"label": "draft"})

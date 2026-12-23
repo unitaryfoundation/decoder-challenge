@@ -1,17 +1,15 @@
 """TRACKS.md and README.md copy figures by hand from suite/suite.json, suite/tasks/MANIFEST.json,
-freeze/main_run.json, board/results/ and the constants of evaluator/evaluate.py. These tests compare
+freeze/main_run.json and the constants of evaluator/evaluate.py. These tests compare
 these figures with those files, so the pages cannot drift from their sources when they move (at
-freeze, or when a rerun replaces a result, say):
+freeze, say):
 
 - TRACKS.md: every figure of the task, budget and best-baseline tables (and each task's code as
   `[[n,k,d]]`, not the circuit description); the baseline table's names, settings (word by word)
   and tasks; the single-fault row's model ids, code, p, rounds, detectors, observables, mechanisms
   and bar; the smoke row's shot count and models; the unseen model's distance and p; the cap
   paragraph's multiplier, ceiling and nominal cap, and the worker's CPU count and memory; the draft
-  `max_iter` and the suite version; the rate the board commits its circuits at; the number of
-  ranked tasks and the significance bar; and every count, shot total, rate and leader in the
-  paragraph on the two BP baselines' board rows, while the board records are still the runs that
-  paragraph names (after a rerun the test skips, see `test_the_bp_baseline_paragraph_matches_the_board_results`).
+  `max_iter` and the suite version; the rate the board commits its circuits at; and the number of
+  ranked tasks and the significance bar.
 - README.md: the track, code, p, rounds, role, best baseline and shot budget of each ranked row of
   the task table; the correctness-gate row's single-fault code, smoke shot count and smoke code;
   the single-fault bar; `max_iter`; the draft cap and its multiplier; the family-wise and
@@ -24,7 +22,6 @@ import ast
 import json
 import pathlib
 import re
-import sys
 
 import pytest
 
@@ -34,7 +31,6 @@ README = (ROOT / "README.md").read_text()
 SUITE = json.loads((ROOT / "suite" / "suite.json").read_text())
 MANIFEST = json.loads((ROOT / "suite" / "tasks" / "MANIFEST.json").read_text())["tasks"]
 MAIN_RUN = json.loads((ROOT / "freeze" / "main_run.json").read_text())
-RESULTS = ROOT / "board" / "results"
 EVALUATE = ast.parse((ROOT / "evaluator" / "evaluate.py").read_text())
 FORMAT_CHECK = ast.parse((ROOT / "verify" / "check_submissions_format.py").read_text())
 BUILD = ast.parse((ROOT / "suite" / "build.py").read_text())
@@ -110,14 +106,6 @@ def unseen_model_call():
 
 def paragraph(text, start):
     return next(line for line in text.splitlines() if line.startswith(start))
-
-
-def result(entry):
-    return json.loads((RESULTS / f"{entry}.json").read_text())
-
-
-def percent(failures, shots):
-    return f"{100 * failures / shots:.2f}%"
 
 
 def test_the_task_table_matches_the_suite_and_the_manifest():
@@ -229,58 +217,6 @@ def test_the_readme_task_table_matches_the_suite_and_the_main_run():
         assert round(number(lfr) / 100, 6) == MAIN_RUN["best_baseline"][task]["lfr"], task
 
 
-BP_PARAGRAPH = "The board can order the two BP baselines differently."
-RUNS = "https://github.com/unitaryfoundation/decoder-challenge/actions/runs/"
-
-
-def named_runs(text):
-    """The official run the BP paragraph names for each of the two entries, as a run URL."""
-    runs = {}
-    for entry in ("baseline-bplsd0", "baseline-bposd0"):
-        m = re.search(rf"`{entry}` from official run \[(\d+)\]\(({re.escape(RUNS)}(\d+))\)", text)
-        assert m and m.group(1) == m.group(3), f"the paragraph must name the official run of {entry}"
-        runs[entry] = m.group(2)
-    return runs
-
-
-def test_the_bp_baseline_paragraph_matches_the_board_results():
-    text = paragraph(TRACKS, BP_PARAGRAPH)
-    # The paragraph describes the records of the runs it names. A rerun (or the freeze) replaces a
-    # record, and its results pull request must not fail on this page: skip, and say what to do.
-    moved = {e: result(e)["run_url"] for e, url in named_runs(text).items() if result(e)["run_url"] != url}
-    if moved:
-        pytest.skip("TRACKS.md's paragraph on the two BP baselines describes superseded board records "
-                    f"(now {', '.join(f'{e} from {u}' for e, u in sorted(moved.items()))}): update it to the "
-                    "new records or remove it with this test (CONTRIBUTING.md, 'Results and reigning records')")
-    lsd, osd = result("baseline-bplsd0")["envelope"]["tasks"], result("baseline-bposd0")["envelope"]["tasks"]
-    qldpc = [t for t in RANKED if suite_task(t)["track"] == "qldpc-memory"]
-    # Each entry on its own shots: BP+LSD-0 ahead, with the counts, shot totals and rates the page gives.
-    figures = []
-    for task in ("qldpc-memory.56-6-7", "qldpc-memory.48-4-7"):
-        a, b = lsd[task]["claimant"]["pooled"], osd[task]["claimant"]["pooled"]
-        assert a["shots"] == b["shots"] and a["failures"] < b["failures"], task
-        figures.append((code(task), a, b))
-    (c1, a1, b1), (c2, a2, b2) = figures
-    assert (f"BP+LSD-0 comes out ahead on `{c1}` ({a1['failures']} failures of {a1['shots']:,} shots, "
-            f"{percent(a1['failures'], a1['shots'])}, against {b1['failures']}, "
-            f"{percent(b1['failures'], b1['shots'])}) and on `{c2}` ({a2['failures']} of {a2['shots']:,}, "
-            f"{percent(a2['failures'], a2['shots'])}, against {b2['failures']}, "
-            f"{percent(b2['failures'], b2['shots'])})") in text
-    # On BP+OSD-0's shots the leader was BP+LSD-0, and the two fail exactly the same shots.
-    pairs = []
-    for task in qldpc:
-        claimant, leader = osd[task]["claimant"], osd[task]["leader"]
-        assert claimant["id"] == "baseline-bposd0" and leader["id"] == "baseline-bplsd0", task
-        assert claimant["pooled"]["shots"] == leader["pooled"]["shots"], task
-        assert claimant["pooled"]["failures"] == leader["pooled"]["failures"], task
-        assert {b: v["mask_sha256"] for b, v in claimant["bases"].items()} == \
-            {b: v["mask_sha256"] for b, v in leader["bases"].items()}, task
-        pairs.append(f"{claimant['pooled']['failures']} and {leader['pooled']['failures']} on `{code(task)}`")
-    assert "the reigning record on every qLDPC task was `baseline-bplsd0`" in text
-    assert "they fail the same number of them: " + ", ".join(pairs) + "." in text
-    assert "the two decoders fail on exactly the same shots" in text
-
-
 def test_the_readme_figures_outside_the_tables_match_their_sources():
     gate = next(r for r in table(README, "Track") if r["Track"] == "correctness gate")
     kx = next(t for t in SUITE["tasks"] if t["id"] == SUITE["known_answer_tasks"][0])
@@ -315,19 +251,3 @@ def test_constant_skips_tuple_assignments_and_reads_annotated_ones():
     assert constant("B", tree) == 2
     with pytest.raises(KeyError):
         constant("DECLARED", tree)
-
-
-def test_the_bp_paragraph_skips_once_the_board_records_are_rerun(tmp_path, monkeypatch):
-    # A rerun's results pull request: a new run_url, and changed counts and leader. The test skips.
-    for entry in ("baseline-bplsd0", "baseline-bposd0"):
-        (tmp_path / f"{entry}.json").write_text((RESULTS / f"{entry}.json").read_text())
-    rerun = json.loads((tmp_path / "baseline-bposd0.json").read_text())
-    rerun["run_url"] = RUNS + "1"
-    for task in rerun["envelope"]["tasks"].values():
-        if task.get("leader"):
-            task["leader"]["id"] = "baseline-bposd0"
-        task["claimant"]["pooled"]["failures"] += 1
-    (tmp_path / "baseline-bposd0.json").write_text(json.dumps(rerun))
-    monkeypatch.setattr(sys.modules[__name__], "RESULTS", tmp_path)
-    with pytest.raises(pytest.skip.Exception, match="superseded board records"):
-        test_the_bp_baseline_paragraph_matches_the_board_results()

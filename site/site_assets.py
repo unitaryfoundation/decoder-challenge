@@ -1070,6 +1070,7 @@ table.board{{width:100%;border-collapse:collapse;font-size:14px;table-layout:aut
 table.board td:first-child{{word-break:break-all;min-width:14ch}}
 table.board td{{overflow:visible;white-space:normal}}
 table.board th,table.board td{{padding:6px 8px;border-bottom:1px solid #e5e5e5;text-align:left}}
+table.board tr.divider td{{background:#fafafa;font-size:13px;color:#666;word-break:normal}}
 table.board td.num,table.board th.num{{text-align:right;font-variant-numeric:tabular-nums}}
 dl.facts{{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;font-size:14px}}
 dl.facts dt{{font-weight:700}}
@@ -1113,5 +1114,7 @@ table.board td.num{{white-space:nowrap}}
 table.board th,table.board td{{padding:3px 0;border:0}}
 table.board td.num{{white-space:normal}}
 table.board td:first-child{{min-width:0}}
+.board tr.divider td{{display:block;text-align:left}}
+.board tr.divider td::before{{content:none}}
 }}
 """

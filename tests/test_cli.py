@@ -26,6 +26,7 @@ spec.loader.exec_module(cli)
 import check_submissions_format as fmt  # noqa: E402  (verify/ is on the path, see conftest.py)
 
 sys.path.insert(0, str(ROOT / "site"))
+import site_data  # noqa: E402
 import site_limits  # noqa: E402
 
 
@@ -273,6 +274,7 @@ def test_targets_reads_the_board(capsys):
     assert code == 0
     s = json.loads((ROOT / "suite" / "suite.json").read_text())
     leaders = json.loads((ROOT / "board" / "leaders.json").read_text())["leaders"]
+    board = site_data.load_board(ROOT)
     assert [t["task"] for t in out["tasks"]] == [n for n, _ in cli.ranked_tasks(s)]
     for t in out["tasks"]:
         assert t["shots_per_basis"] == s["shots_per_basis"][t["task"]]
@@ -282,6 +284,10 @@ def test_targets_reads_the_board(capsys):
             assert lead["id"] == want["id"]
             assert 0 < lead["lfr"] < 1 and lead["lfr_source"]
             assert lead["expected_failures"] == pytest.approx(2 * t["shots_per_basis"] * t["shards"] * lead["lfr"], abs=0.1)
+            if lead["lfr_source"] != "freeze/main_run.json" and lead["initial"] and s.get("frozen") is not True:
+                # A draft baseline's small official run never stands in for the larger freeze run.
+                pooled = json.loads((ROOT / lead["lfr_source"]).read_text())["envelope"]["tasks"][t["task"]]["claimant"]["pooled"]
+                assert pooled["shots"] >= (site_data.freeze_shots(board, t["task"]) or 0)
             assert set(lead["mde"]) == {"r=0.3", "r=1"}
             m03, m1 = lead["mde"]["r=0.3"], lead["mde"]["r=1"]
             assert m03 is None or m1 is None or m03 < m1
