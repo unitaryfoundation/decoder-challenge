@@ -39,7 +39,7 @@ A decoder must give the same predictions for the same shots, whatever their orde
 
 ## 2. Test it locally
 
-The contributor CLI, [`cli/decoder.py`](cli/decoder.py), runs locally what the pull-request workflows run. It needs [uv](https://docs.astral.sh/uv/), git and, for `preflight`, Docker. Every command takes `--json`, which prints one JSON document on stdout for an agent to read.
+The contributor CLI, [`cli/decoder.py`](cli/decoder.py), runs locally what the pull-request workflows run. It needs [uv](https://docs.astral.sh/uv/), git and, for `preflight` and `bench`, Docker. Every command takes `--json`, which prints one JSON document on stdout for an agent to read.
 
 ```sh
 uv run cli/decoder.py setup                          # .venv, the board at the pinned commit, the suite
@@ -49,6 +49,7 @@ uv run cli/decoder.py new my-decoder --author @your-github-handle \
                                                      # --agent-model and --agent-harness if AI helped
 # ... write the decoder in the new entry's decoder.py ...
 uv run cli/decoder.py format my-decoder              # refresh artifact.sha256, canonical submission.json
+uv run cli/decoder.py bench my-decoder --task qldpc-memory.48-4-7  # against the reigning record, on local shots
 uv run cli/decoder.py preflight my-decoder           # the validity checks and a draft run in the worker image
 uv run cli/decoder.py pr my-decoder --tries "..."     # draft the pull-request description
 git add submissions/my-decoder && git commit -m "Add my-decoder"
@@ -57,13 +58,19 @@ uv run cli/decoder.py check my-decoder               # the pull-request checks, 
 
 - **`setup`** creates `.venv` from the hash-locked requirements, clones qldpc-challenge into a gitignored working folder (or uses `--board PATH`) at the commit pinned in `suite/suite.json`, and builds the suite, which fails on any difference from `suite/tasks/MANIFEST.json`.
 - **`new <id>`** writes `decoder.py`, a working serial BP+LSD-0 `sinter.Decoder` to replace with your method, and a `submission.json` in canonical form that passes `verify/check_submissions_format.py`. It enters every `qldpc-memory` task by default; `--track`, `--task`, `--claim`, `--regime`, `--agent-model` and `--agent-harness` set the other fields.
+- **`bench <id>`** is for trying ideas before a pull request. It samples development shots on your machine, decodes them with your entry and with the task's reigning record, one at a time in the worker container, and compares the two shot by shot. Everything it prints is local draft data: no workflow reads it, and it is never a result.
+  - **Options:** `--task` (repeatable; default: every declared task), `--shots` per basis (default 200), `--seed` (default 0) picks the shots, and `--against` takes `leader` or a baseline from `suite/suite.json`, such as `bplsd0`. `--no-build` reuses the worker image you have. The seeds lie outside the ranges the evaluator and the freeze measurements draw from. Shots you tune on flatter the result, so confirm an improvement on another `--seed`.
+  - **Accuracy:** each decoder's LFR, pooled and per basis, with 95% Wilson intervals; the wins (shots only the opponent fails), the losses and the one-sided McNemar p-value; the relative reduction and the discordance ratio r.
+  - **Chance of a significant record:** the probability of clearing the bar at the official budget if the observed reduction and r were the true ones, and the same at both ends of the reduction's 95% interval, which is wide at small shot counts. It is left out, with the reason, against a baseline that is not the reigning record, when the reigning record fails on no shot, and below 9 discordant shots, where the test cannot reject.
+  - **Time:** compile and decode time, and the time projected to the official budget as a multiple of serial BP+LSD-0's on your machine, which the cap holds to 10×. The multiple is noisy below 300 shots per basis or on a busy machine. A decoder still running after 10× serial BP+LSD-0's time on these shots (at least 10 minutes) is stopped and gets no failure rate.
+  - **`--unsandboxed`** skips the container for a faster start. Your decoder then runs with your account's full permissions and is not held to one CPU, so use it only for code you wrote, and take its times as indicative. An entry already on `main` is refused, and a reigning record that someone contributed stays in the container.
 - **`preflight <id>`** pulls the worker image pinned in `suite/suite.json`, or builds it from `container/` while none is pinned (or if it cannot be pulled, or on a machine that is not x86-64), then runs `evaluator/official.py prepare`, `evaluator/evaluate.py checks` and `evaluator/evaluate.py task` on every declared task, as `.github/workflows/preflight.yml` does: 50 shots per basis, seed 20261219, a 900 s cap. `--task` and `--shots` narrow or widen it. It prints the validity gates, each task's pooled LFR with its 95% interval next to the reigning record, and the time scaled to the task's full shot budget against its draft cap. The figures are draft and never reach the board.
 - **`targets`** reads the reigning records from `board/leaders.json`, their LFR from `board/results/` or `freeze/main_run.json`, and the budgets from `suite/suite.json`. The MDE is the smallest relative reduction that becomes a significant record with 80% probability at that budget, for a discordance ratio r of 0.3 and of 1 ([RULES.md](RULES.md), "Shot budgets"), and "-" where no reduction up to r, the most that can occur, gets there. At the draft budgets a significant record needs roughly a 20–60% reduction of the reigning record's LFR, depending on the task and on r.
 - **`pr <id>`** fills `.github/pull_request_template.md` from `submission.json`, the format check, which it runs, and the last preflight, if that preflight ran the files now in `submissions/<id>/`, and writes it to `build/cli/pr-body-<id>.md` for `gh pr create --body-file`. The AI assistance field names the model and tool from `provenance`; when `provenance` names neither, it keeps its placeholder unless you pass `--no-ai` to state that no AI helped.
 - **`check [<id>]`** runs `verify/run_pr_checks.py` on your committed branch against `origin/main`, with the description `pr` wrote (or a fresh draft) and the first author as the pull request's author unless you pass `--body-file` and `--author`. `--offline` skips the authorship and prose checks.
 - **`hooks`** makes git run `.githooks/pre-push`, which runs `check --offline` on each commit a push sends, before the push, and lets a branch deletion through.
 
-The `Makefile` wraps the same commands: `make setup`, `make preflight ID=<id>`, `make check ID=<id>`, `make targets`, `make test`, `make site`.
+The `Makefile` wraps the same commands: `make setup`, `make bench ID=<id>`, `make preflight ID=<id>`, `make check ID=<id>`, `make targets`, `make test`, `make site`.
 
 What the CLI runs, by hand. `uv pip` and `uv run` use an active virtual or conda environment before the checkout's `.venv`, so deactivate any other environment first (`deactivate`, `conda deactivate`), or clear it for this shell as the first line does, with `UV_PYTHON` and `UV_SYSTEM_PYTHON`, which point uv at another interpreter. A cleared environment's interpreter can stay first on `PATH`, so the commands that need its packages use `uv run python`, never a bare `python`:
 

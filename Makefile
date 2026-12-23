@@ -5,11 +5,12 @@
 #   make test                      the unit tests (the Docker-backed ones need the worker image)
 #   make check [ID=<id>]           the pull-request checks on this branch, as CI runs them
 #   make preflight ID=<id>         the evaluator's checks and a short draft run in the worker image
+#   make bench ID=<id>             the entry against the reigning record on local development shots
 #   make targets                   each task's reigning record, LFR, cap and MDE
 #   make hooks                     run .githooks/pre-push before every push
 #   make site                      build the board into build/site
 
-.PHONY: setup test check preflight targets hooks site
+.PHONY: setup test check preflight bench targets hooks site
 
 CLI := uv run --quiet cli/decoder.py
 PY := .venv/bin/python
@@ -27,6 +28,10 @@ check:
 preflight:
 	@test -n "$(ID)" || { echo "usage: make preflight ID=<submission id> [TASK=<track>.<code>] [SHOTS=<n>]"; exit 2; }
 	$(CLI) preflight $(ID) $(if $(TASK),--task $(TASK),) $(if $(SHOTS),--shots $(SHOTS),)
+
+bench:
+	@test -n "$(ID)" || { echo "usage: make bench ID=<submission id> [TASK=<track>.<code>] [SHOTS=<n>] [SEED=<n>] [AGAINST=leader|<baseline>]"; exit 2; }
+	$(CLI) bench $(ID) $(if $(TASK),--task $(TASK),) $(if $(SHOTS),--shots $(SHOTS),) $(if $(SEED),--seed $(SEED),) $(if $(AGAINST),--against $(AGAINST),)
 
 targets:
 	$(CLI) targets

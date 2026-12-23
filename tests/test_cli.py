@@ -423,7 +423,7 @@ def test_the_cli_parses_on_old_python_and_says_what_it_needs():
 
 def test_makefile_targets_and_the_pinned_python():
     make = (ROOT / "Makefile").read_text()
-    for target in ("test", "preflight", "site", "setup", "check", "hooks", "targets"):
+    for target in ("test", "preflight", "bench", "site", "setup", "check", "hooks", "targets"):
         assert f"\n{target}:" in make
     assert (ROOT / ".python-version").read_text().strip() == "3.12"
     for wf in ("tests.yml", "preflight.yml"):
@@ -451,3 +451,274 @@ def test_preflight_prepares_the_worker_image_and_may_build_it_here(repo, capsys,
     calls.clear()
     assert run(capsys, "preflight", "x", "--no-build")[0] == 1
     assert calls and not any("worker_image.py" in c for cmd in calls for c in cmd)
+
+
+# ---------------------------------------------------------------- bench
+
+sys.path.insert(0, str(ROOT / "evaluator"))
+import evaluate  # noqa: E402
+
+TASK = "qldpc-memory.72-12-6"
+CONTRIBUTED = {"id": "someone-else", "submission": str(ROOT / "submissions" / "someone-else"), "decoder": "decoder:decoder"}
+
+
+@pytest.fixture
+def bench(tmp_path, monkeypatch, capsys):
+    """`bench mine` with every decode replaced: `fails` maps an entry id to the shots it fails in (X, Z),
+    or to an error result. Records which decoder ran in which image."""
+    entry = tmp_path / "mine"
+    entry.mkdir()
+    (entry / "decoder.py").write_text("raise SystemExit('never imported here')\n")
+    (entry / "submission.json").write_text(json.dumps({
+        "task_ids": [f"{TASK}@0.1.0"], "decoder": "decoder:decoder", "training_regime": "general"}))
+    monkeypatch.setattr(cli, "sub_dir", lambda sid: entry)
+    monkeypatch.setattr(cli, "need_venv", lambda: sys.executable)
+    monkeypatch.setattr(cli, "in_venv", lambda: True)
+    monkeypatch.setattr(cli.signal, "signal", lambda *a: None)  # the tests' own handlers stay
+    monkeypatch.setattr(cli, "refuse_unsandboxed", lambda sid: None)
+
+    class Bench:
+        fails, ran, commands, wall = {}, [], [], {}
+
+    def sample(tid, shots, seed):
+        return np.zeros((shots, 1), np.uint8), np.zeros((shots, 1), np.uint8), 1
+
+    def decode_entry(run, who, tids, dets, cap):
+        Bench.ran.append((who["id"], run.image, len(dets[tids[0]]), cap))
+        f = Bench.fails.get(who["id"], ((), ()))
+        wall = Bench.wall.get(who["id"], 10.0)
+        base = {"status": "exited", "error": None, "wall_seconds": wall, "peak_memory_bytes": None,
+                "self_reported": {"x_compile_seconds": 1, "z_compile_seconds": 1, "x_decode_seconds": (wall - 4) / 2,
+                                  "z_decode_seconds": (wall - 4) / 2}}
+        if isinstance(f, dict):
+            return {**base, "preds": None, "self_reported": None, **f}
+        preds = {}
+        for tid, shots in zip(tids, f):
+            p = np.zeros((len(dets[tid]), 1), bool)
+            p[[i for i in shots if i < len(p)]] = True
+            preds[tid.split("-")[-2]] = p
+        return {**base, "preds": preds}
+    monkeypatch.setattr(evaluate, "sample", sample)
+    monkeypatch.setattr(evaluate, "decode_entry", decode_entry)
+    monkeypatch.setattr(cli.Out, "run", lambda self, cmd, **kw: Bench.commands.append([str(c) for c in cmd]) or 0)
+    Bench.fails, Bench.ran, Bench.commands, Bench.wall = {}, [], [], {}
+
+    def go(*argv):
+        code = cli.main(["--json", "bench", "mine", *argv])
+        cap = capsys.readouterr()
+        return code, json.loads(cap.out), cap.err
+    Bench.go = staticmethod(go)
+    return Bench
+
+
+def test_bench_reports_the_evaluators_statistics(bench):
+    # Opponent: 60 failures in X and 40 in Z. The entry shares 40 and 30 of them, and fails 5 and 5 others.
+    bench.fails = {"baseline-bposd0": (range(60), range(40)),
+                   "mine": ([*range(40), *range(100, 105)], [*range(30), *range(100, 105)])}
+    code, out, text = bench.go("--shots", "500")
+    row = out["tasks"][TASK]
+    assert code == 0 and out["ok"] and out["label"] == "draft" and out["official"] is False
+    assert "not an official result" in out["notice"] and "local draft data" in text
+    stats, own, pair = evaluate.stats, row["entry_result"], row["paired"]
+    assert (own["pooled"]["failures"], own["pooled"]["shots"]) == (80, 1000)
+    assert own["pooled"]["wilson95"] == pytest.approx(stats.wilson(80, 1000))
+    assert own["bases"]["X"]["wilson95"] == pytest.approx(stats.wilson(45, 500))
+    assert (pair["wins"], pair["losses"], pair["both_fail"]) == (30, 10, 70)
+    assert pair["p_value"] == stats.mcnemar_one_sided(30, 10)
+    assert pair["relative_reduction"] == pytest.approx(0.2) and pair["discordance_ratio"] == pytest.approx(0.4)
+    lo, hi = pair["relative_reduction_ci95"]
+    assert lo < 0.2 < hi <= 0.4
+    assert [(row["paired_bases"][b]["wins"], row["paired_bases"][b]["losses"]) for b in "XZ"] == [(20, 5), (10, 5)]
+    # The projection is site_limits' power at the official budget, not at the bench's shots.
+    failures = site_limits.expected_failures(site_data.load_board(ROOT), TASK)
+    pr = row["projection"]
+    assert pr["expected_failures"] == failures
+    assert pr["chance"] == site_limits.record_power(failures, 0.4, pair["relative_reduction"])
+    assert pr["chance_range"] == [site_limits.record_power(failures, 0.4, d) if d > 0 else 0.0 for d in (lo, hi)]
+    assert pr["mde"] == site_limits.mde(failures, pair["discordance_ratio"])
+
+
+def test_the_projected_chance_at_the_mde_is_80_percent():
+    m = site_limits.mde(800, 0.4)
+    pair = {"wins": 50, "losses": 20, "discordance_ratio": 0.4, "relative_reduction": m, "relative_reduction_ci95": [-0.1, m]}
+    pr = cli.bench_projection(pair, {"reigning_record": True}, 800)
+    assert pr["chance"] == pytest.approx(site_limits.POWER, abs=1e-6)
+    assert pr["chance_range"] == [0.0, pr["chance"]]
+
+
+def test_bench_projects_the_time_against_serial_bplsd0(bench):
+    # 2 s fixed, 2 s compile, and decoding: 6 s for the reference's 300 shots, 60 s for the entry's 400.
+    bench.fails = {"baseline-bposd0": (range(20), ())}
+    bench.wall = {"mine": 64.0}
+    _, out, text = bench.go("--shots", "400")
+    t = out["tasks"][TASK]["timing"]
+    full = cli.suite()["shots_per_basis"][TASK]
+    assert t["serial_shots_per_basis"] == 300 and t["budget_shots_per_basis"] == full
+    assert t["serial_projected_seconds"] == pytest.approx(4 + 6 / 300 * full)
+    assert t["projected_seconds"] == pytest.approx(4 + 60 / 400 * full)
+    assert t["ratio_to_serial"] == pytest.approx(t["projected_seconds"] / t["serial_projected_seconds"])
+    assert t["within_cap"] and t["cap_ratio"] == evaluate.CAP_MULTIPLIER and "OVER THE CAP" not in text
+    bench.wall = {"mine": 400.0}
+    _, out, text = bench.go("--shots", "400")
+    assert not out["tasks"][TASK]["timing"]["within_cap"] and "OVER THE CAP" in text
+
+
+def test_bench_zero_failures_give_no_reduction_and_no_chance(bench):
+    bench.fails = {"mine": ([3], ())}
+    code, out, text = bench.go("--shots", "100")
+    row = out["tasks"][TASK]
+    assert code == 0 and row["opponent_result"]["pooled"]["cp_upper95"] == evaluate.stats.clopper_pearson_upper(0, 200)
+    assert row["paired"]["relative_reduction"] is None and row["paired"]["discordance_ratio"] is None
+    assert row["projection"]["chance"] is None and "failed on none" in row["projection"]["reason"]
+    assert "not projected" in text and "no failures: rate below" in text
+    # Neither fails: the same, with a p-value of 1.
+    bench.fails = {}
+    row = bench.go("--shots", "100")[1]["tasks"][TASK]
+    assert row["paired"]["p_value"] == 1.0 and row["projection"]["chance"] is None
+
+
+def test_bench_too_few_discordant_shots_give_no_chance(bench):
+    # Eight wins and no loss cannot reject at 0.0025, whatever the reduction; nine can.
+    for wins, projected in ((8, False), (9, True)):
+        bench.fails = {"baseline-bposd0": (range(10), ()), "mine": (range(wins, 10), ())}
+        pr = bench.go("--shots", "100")[1]["tasks"][TASK]["projection"]
+        assert (pr["chance"] is not None) == projected
+        assert projected or "8 discordant" in pr["reason"] and "fewer than 9" in pr["reason"]
+    # An opponent that fails the very same shots leaves nothing to compare.
+    bench.fails = {"baseline-bposd0": (range(10), ()), "mine": (range(10), ())}
+    row = bench.go("--shots", "100")[1]["tasks"][TASK]
+    assert row["paired"]["discordance_ratio"] == 0 and row["paired"]["relative_reduction_ci95"] is None
+    assert row["projection"]["chance"] is None
+
+
+@pytest.mark.parametrize("result, timed_out", [
+    ({"status": "timeout", "error": "no result within the 600 s cap"}, True),
+    ({"status": "exited", "error": "exit 1: boom"}, False)])
+def test_bench_without_a_result_reports_no_rate(bench, result, timed_out):
+    bench.fails = {"mine": result}
+    code, out, text = bench.go("--shots", "100")
+    row = out["tasks"][TASK]
+    assert code == 1 and not out["ok"]
+    assert row["entry_result"]["dnf"] and row["entry_result"]["timed_out"] == timed_out
+    assert "pooled" not in row["entry_result"]
+    assert row["paired"] is None and row["projection"] is None and row["timing"] is None
+    assert "baseline-bposd0" not in [r[0] for r in bench.ran]  # nothing to compare with: not run
+    assert "no result, so no failure rate" in text and result["error"] in text
+    assert ("the local time limit" in text) == timed_out
+
+
+def test_bench_opponent_without_a_result(bench):
+    bench.fails = {"mine": (range(5), ()), "baseline-bposd0": {"status": "timeout", "error": "no result"}}
+    code, out, _ = bench.go("--shots", "100")
+    row = out["tasks"][TASK]
+    assert code == 1 and row["paired"] is None and row["entry_result"]["pooled"]["failures"] == 5
+    assert row["timing"] and row["no_comparison"] == "the opponent gave no result"
+
+
+def test_bench_stops_when_the_time_reference_fails(bench):
+    bench.fails = {"baseline-bplsd0": {"status": "exited", "error": "exit 1"}}
+    code, out, _ = bench.go("--shots", "100")
+    assert code == 1 and "time reference" in out["error"] and len(bench.ran) == 1
+
+
+def test_bench_against_a_baseline_projects_no_record(bench):
+    bench.fails = {"baseline-bplsd0": (range(40), range(40)), "mine": (range(10), range(10))}
+    _, out, _ = bench.go("--shots", "400", "--against", "bplsd0")
+    row = out["tasks"][TASK]
+    assert row["paired"]["wins"] == 60 and not row["opponent"]["reigning_record"]
+    assert row["projection"]["chance"] is None and "reigning record" in row["projection"]["reason"]
+    # The reference is the opponent here: it runs once, on every shot.
+    assert [(r[0], r[2]) for r in bench.ran] == [("baseline-bplsd0", 400), ("mine", 400)]
+    # Named by its id, the reigning record is still the reigning record.
+    assert bench.go("--shots", "100", "--against", "baseline-bposd0")[1]["tasks"][TASK]["opponent"]["reigning_record"]
+    code, out, _ = bench.go("--against", "pymatching")  # not a baseline of this track
+    assert code == 1 and "bplsd0, bposd0" in out["error"]
+
+
+def test_bench_runs_in_the_container_by_default(bench):
+    code, out, _ = bench.go("--shots", "50")
+    assert code == 0 and {image for _, image, _, _ in bench.ran} == {cli.IMAGE}
+    assert bench.commands == [[sys.executable, "runner/worker_image.py", "prepare", "--or-build", "--tag", cli.IMAGE]]
+    bench.commands.clear()
+    bench.go("--shots", "50", "--no-build")
+    assert bench.commands == []
+
+
+def test_bench_unsandboxed_runs_only_the_entry_and_pinned_baselines_outside(bench, monkeypatch):
+    none = evaluate.sandbox.UNSANDBOXED
+    _, out, text = bench.go("--shots", "50", "--unsandboxed")
+    assert {image for _, image, _, _ in bench.ran} == {none} and bench.commands == []
+    assert "outside the container" in text and not out["tasks"][TASK]["entry_result"]["sandboxed"]
+    # A reigning record that someone contributed stays in the container.
+    monkeypatch.setattr(evaluate, "leader_for", lambda task, regime: dict(CONTRIBUTED))
+    bench.ran.clear()
+    _, out, text = bench.go("--shots", "50", "--unsandboxed")
+    assert {who: image for who, image, _, _ in bench.ran} == {
+        "baseline-bplsd0": none, "mine": none, "someone-else": cli.IMAGE}
+    assert "someone-else is a contributed entry, so it stays in the container" in text
+    assert out["tasks"][TASK]["opponent_result"]["sandboxed"]
+    # Without the worker image, the command refuses rather than run it here.
+    monkeypatch.setattr(cli.Out, "run", lambda self, cmd, **kw: 1)
+    bench.ran.clear()
+    code, out, _ = bench.go("--shots", "50", "--unsandboxed")
+    assert code == 1 and "contributed entry, which runs only in the container" in out["error"] and bench.ran == []
+
+
+@pytest.mark.parametrize("entry", [
+    CONTRIBUTED, {**CONTRIBUTED, "decoder": "baselines:bposd"},
+    {"id": "x", "submission": str(ROOT / "baselines"), "decoder": "other:decoder"}])
+def test_only_pinned_baselines_are_trusted(monkeypatch, entry):
+    monkeypatch.setattr(evaluate, "leader_for", lambda task, regime: dict(entry))
+    assert not cli.bench_opponent(evaluate, cli.suite(), TASK, "general", "leader")["trusted"]
+    assert cli.bench_opponent(evaluate, cli.suite(), TASK, "general", "bposd0")["trusted"]
+
+
+def test_bench_refuses_to_run_a_merged_entry_outside_the_container(monkeypatch, capsys):
+    # The entry is read from the base branch, so --unsandboxed never runs another author's merged decoder.
+    monkeypatch.setattr(cli, "default_base", lambda: "HEAD")
+    monkeypatch.setattr(evaluate, "decode_entry", lambda *a: pytest.fail("a decoder ran"))
+    code, out = run(capsys, "bench", "ebp-pymatching", "--unsandboxed")
+    assert code == 1 and "untrusted and runs only in the worker container" in out["error"]
+    assert cli.refuse_unsandboxed("a-new-draft") is None
+    # With no base branch to tell, it refuses as well.
+    monkeypatch.setattr(cli, "default_base", lambda: "origin/no-such-branch")
+    assert "git fetch" in cli.refuse_unsandboxed("a-new-draft")
+    # A path is not an id: it would name a merged entry the base branch check does not see.
+    assert "not a submission id" in run(capsys, "bench", "./ebp-pymatching", "--unsandboxed")[1]["error"]
+
+
+def test_bench_seeds_are_apart_from_the_evaluators_and_the_freezes(monkeypatch):
+    sys.path.insert(0, str(ROOT / "freeze"))
+    import common
+    drawn = []
+    monkeypatch.setattr(evaluate.secrets, "randbits", lambda bits: drawn.append(bits) or 0)
+    evaluate.fresh_seed()
+    top = max(common.SEED_RANGES.values()) + (2 ** 32 + 1) * 10_000_000  # seed_for: 32 hashed bits x 10^7 + chunk
+    seeds = {cli.bench_seed(t["id"], n) for t in cli.suite()["tasks"] for n in range(50)}
+    assert len(seeds) == 50 * len(cli.suite()["tasks"])  # no two tasks, bases or --seed values share one
+    assert min(seeds) >= cli.BENCH_SEED_BASE >= 2 ** drawn[0] > top
+    assert max(seeds) < 2 ** 64  # what Stim accepts
+
+
+def test_bench_reruns_itself_under_the_venv(monkeypatch):
+    # The CLI runs with the standard library alone; bench needs .venv's stim and scipy.
+    calls = []
+
+    def execv(path, cmd):
+        calls.append((path, cmd))
+        raise SystemExit(3)  # the real one never returns
+    monkeypatch.setattr(cli.os, "execv", execv)
+    monkeypatch.setattr(cli, "need_venv", lambda: "/venv/python")
+    monkeypatch.setattr(cli, "need_suite", lambda: None)
+    monkeypatch.setattr(cli, "in_venv", lambda: False)
+    argv = ["--json", "bench", "ebp-pymatching", "--shots", "5"]
+    with pytest.raises(SystemExit) as e:
+        cli.main(argv)
+    assert e.value.code == 3
+    assert calls == [("/venv/python", ["/venv/python", str(ROOT / "cli" / "decoder.py"), *argv])]
+
+
+@pytest.mark.parametrize("argv", [["--shots", "0"], ["--seed", "-1"], ["--shots", "x"]])
+def test_bench_refuses_bad_numbers(capsys, argv):
+    code, out = run(capsys, "bench", "x", *argv)
+    assert code == 2 and argv[0] in out["error"]

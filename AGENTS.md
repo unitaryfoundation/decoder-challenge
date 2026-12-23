@@ -27,6 +27,7 @@ uv run cli/decoder.py --json targets                 # reigning records, their L
 uv run cli/decoder.py --json new <id> --author @<login> --method "<one sentence>" \
   --agent-model <model> --agent-harness <tool>       # scaffold submissions/<id>/
 uv run cli/decoder.py --json format <id>             # after editing decoder.py: refresh artifact.sha256
+uv run cli/decoder.py --json bench <id> --task <task>  # while iterating: against the reigning record on development shots
 uv run cli/decoder.py --json preflight <id>          # the validity gates and a draft run in the worker image
 uv run cli/decoder.py --json pr <id> --tries "<the idea>"  # the pull-request body, from the template and the preflight
 uv run cli/decoder.py --json check <id>              # after committing: verify/run_pr_checks.py, as CI runs it
@@ -55,7 +56,7 @@ An agent always passes `--agent-model` and `--agent-harness` to `new`, naming it
    python3 verify/check_submissions_format.py --files submissions/<id>
    ```
 
-5. **Check it is worth filing.** Compare the local LFR with the reigning record on the board (`cli/decoder.py targets`, and the preflight prints both). A decoder that is not better is still a valid entry if it passes the checks, but a claim on it wastes an attempt.
+5. **Check it is worth filing.** Compare the local LFR with the reigning record on the board (`cli/decoder.py targets`, and the preflight prints both). `cli/decoder.py bench <id>` compares the two on the same local shots and projects the chance of a significant record. Its figures are draft: confirm them on a `--seed` you did not tune on, and never cite them as a result. `--unsandboxed` is only for a decoder you or the person you work for wrote. A decoder that is not better is still a valid entry if it passes the checks, but a claim on it wastes an attempt.
 6. **Run the pull-request checks locally.** Commit, write the pull request description to a file (`cli/decoder.py pr <id>` drafts it), and run `cli/decoder.py check <id> --author <login> --body-file <pr-body.md>`, or:
 
    ```sh
