@@ -9,7 +9,7 @@ import functools
 import math
 from statistics import NormalDist
 
-from site_data import draft_baseline, leader, task_budget, task_result
+from site_data import draft_baseline, freeze_shots, leader, method_name, task_budget, task_result
 
 # The significance rule (RULES.md, "Significant records"): one claimed task in the Holm family of 4
 # at family-wise 0.01, the 5% effect-size bar on seed A and on A and B pooled, and seed B at 0.05.
@@ -98,17 +98,23 @@ def mde(failures, r):
 
 
 def leader_rate(board, task, regime):
-    """(pooled LFR, source file) of the task's reigning record: its official result, or the freeze run's
-    draft figure while the initial leader has none. (None, None) when neither exists."""
+    """(pooled LFR, source file) of the task's reigning record, or (None, None) when no rate is known.
+
+    It is the record's official result. For an initial baseline the freeze run measured too, the freeze
+    run's figure stands in while there is no official result and, until the suite is frozen, whenever it
+    rests on more shots than that result."""
     lead, initial = leader(board, task, regime)
     if not lead:
         return None, None
     entry = board["entries"].get(lead.get("id"))
     result = task_result(entry, task) if entry else None
-    if result and (result.get("claimant") or {}).get("pooled"):
-        return result["claimant"]["pooled"]["lfr"], f"board/results/{lead['id']}.json"
-    base = draft_baseline(board, task)
-    return (base[1], "freeze/main_run.json") if initial and base else (None, None)
+    pooled = ((result or {}).get("claimant") or {}).get("pooled")
+    base = draft_baseline(board, task) if initial else None
+    if base and base[0] == method_name(lead.get("id")):
+        more_shots = board["status"] != "frozen" and pooled and (freeze_shots(board, task) or 0) > pooled["shots"]
+        if not pooled or more_shots:
+            return base[1], "freeze/main_run.json"
+    return (pooled["lfr"], f"board/results/{lead['id']}.json") if pooled else (None, None)
 
 
 def expected_failures(board, task, regime="general"):

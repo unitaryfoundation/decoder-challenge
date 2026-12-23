@@ -17,8 +17,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 REGIMES = ("general", "instance_specific")
 TRACKS = {
     "qldpc-memory": "Curated qLDPC codes under circuit-level noise. The flagship ranked track.",
-    "surface-memory": "The rotated surface code, a ranked reference: correlated matching is close to optimal "
-                      "here, so significant records are expected to be rare.",
+    "surface-memory": "The rotated surface code, a ranked reference. Its initial reigning record is "
+                      "EBP+PyMatching, which failed 23.0% less often than BeliefMatching on 1,320,000 held-out shots.",
 }
 
 
@@ -240,8 +240,10 @@ def load_board(root=ROOT, rescore=None):
     # Draft figures from the main freeze run: each task's best baseline and its pooled LFR.
     main_run = _json(root / "freeze" / "main_run.json", {})
     main_run = main_run if isinstance(main_run, dict) else {}
+    freeze_params = _json(root / "freeze" / "params.json", {})
     return {"suite": suite, "tasks": tasks, "entries": entries, "order": order, "leaders": leaders,
-            "attempts": attempts, "main_run": main_run, "status": "frozen" if suite.get("frozen") else "draft"}
+            "attempts": attempts, "main_run": main_run, "freeze_params": freeze_params,
+            "status": "frozen" if suite.get("frozen") else "draft"}
 
 
 def task_budget(board, task):
@@ -260,6 +262,26 @@ def draft_baseline(board, task):
     if not isinstance(rec, dict) or not isinstance(rec.get("lfr"), (int, float)):
         return None
     return method_name(rec.get("baseline")) or str(rec.get("baseline", "-")), rec["lfr"]
+
+
+# Shots in one chunk of the freeze runs (freeze/d1.py, CHUNK).
+FREEZE_CHUNK = 2_000
+
+
+def freeze_shots(board, task):
+    """The shots, over both bases, behind the task's rate in freeze/main_run.json, or None when unknown.
+
+    The file records rates only, so the count comes from the run sizes in freeze/params.json: every chunk
+    of the main run, less the ones the screen used for a baseline the confirm stage pinned (its record
+    names a run of its own)."""
+    rec = ((board.get("main_run") or {}).get("best_baseline") or {}).get(task) or {}
+    try:
+        chunks = board["freeze_params"]["main"]["chunks"][task]
+        if "run" in rec:
+            chunks -= board["freeze_params"]["sweep"]["chunks"][task]
+        return 2 * FREEZE_CHUNK * chunks
+    except (KeyError, TypeError):
+        return None
 
 
 def task_result(entry, task):
@@ -369,6 +391,22 @@ def valid_rows(board, task, regime):
     rows = [(e, task_result(e, task)) for s, e in ((s, board["entries"][s]) for s in board["order"])
             if in_regime(e, task, regime) and is_valid(e, task)]
     return sorted(rows, key=lambda er: er[1]["claimant"]["pooled"]["lfr"])
+
+
+def table_rows(board, task, regime):
+    """The task table's rows in two groups, each a list of (entry, result): (records, unranked).
+
+    The records are the reigning one, then the earlier ones, newest first: each replaced the one below it
+    in a paired test. Every other valid entry is unranked, by pooled LFR. That includes a draft
+    significant record, which replaces no leader (RULES.md). A reigning record with no valid result in
+    this regime, such as a baseline not run yet, has no row."""
+    lead_id = (leader(board, task, regime)[0] or {}).get("id")
+    rows = valid_rows(board, task, regime)
+    newest = {sid: -i for i, sid in enumerate(board["order"])}
+    records = [er for er in rows if er[0]["submission_id"] == lead_id
+               or (is_record(er[0], task) and not is_draft(er[0], task))]
+    records.sort(key=lambda er: (er[0]["submission_id"] != lead_id, newest[er[0]["submission_id"]]))
+    return records, [er for er in rows if er not in records]
 
 
 def leader(board, task, regime):
