@@ -14,7 +14,7 @@
     "board/leaders.json": "ac3789f07987050fd8b85856781e8bba3a611753c3e181c19a6093f0020cea39",
     "freeze/main_run.json": "f8318931a5d6a2c9ab19ec5d42ad64963bafdb77995c5ae3d7b76224268b380b",
     "refs.bib": "8a615b25fa93e96f0f78ee8acb664430e10f3fe09bf706b5a8d8034f41754d51",
-    "Makefile": "ee36246fb5d49d388ab129afaa31d006136fe5f521cc4f6c6ef37dd50c85a845",
+    "Makefile": "3cdc5be7fc526139ded82e9b2e5589cc95dab4dcd2b9c9f02cf1b376bb085f53",
     ".github/ISSUE_TEMPLATE/1-result-question.yml": "81d8d8d76d03523a68020e9464e9b44fbea869a141cd39053baf8e8cdfd9abcb",
     ".github/ISSUE_TEMPLATE/2-bug.yml": "b59c9177a76265331cb30dc52b35350daa887bb43bf56895c0464a81875f6a21",
     ".github/ISSUE_TEMPLATE/3-proposal.yml": "e68358db439b92a3667dc2b1b0845ee09d2027d7e2b01d766069dea0f3405d2a",
@@ -36,7 +36,7 @@
     ".github/workflows/rescore.yml": "64f58e63060dc3eed0adfacd950ce6aa4d843ff55b48911cf37fb71358121891",
     ".github/workflows/site.yml": "1af46834e5bd524268e3673d2801ee53ab7aaf9c66b148f4121cf1cbb3e528b6",
     ".github/workflows/suite.yml": "f25a75891130b3ca8fedaf86a546a5443226c4c49632e50e220ef96c728ead8a",
-    ".github/workflows/tests.yml": "9b5b11e412d75283a1cc50e55e53a13440e673d10e57eb04f417aa5be1b1b9c0",
+    ".github/workflows/tests.yml": "866da6ffbe6c060f2f4c3b9a0ae289b5c3c3c0697cb182da95b7d6aa9fd0833f",
     ".githooks/pre-push": "849647cb6d2bb508ced1bf38a231982f01ec2b5b2f85bdeb4cde2b990241efbc",
     "schemas/PINS.json": "3dead4714339b0986bd255d9f0da79083699ea8aa9fb07ed0db167f4471b169e",
     "schemas/submission.schema.json": "f1bc7da995a7b7f706e2f9ecb967a0bdbfddd117b31c53fee182b17eb9083079",
@@ -82,7 +82,7 @@
     "site/site_data.py": "26f8c3f1eb1ed33d7e212c4a1babca047e197f62a532baa77da5ac2cd8991ad3",
     "site/site_exports.py": "f27948aaf409df0ee945a4ec8d7b0e5ce783d8f9ad4782b55cda81d6dcfa8480",
     "site/site_fonts.py": "3273f0d5c2f76b7cf24671ccb0752bb0da4a0a0c8271254d003e54e10b2c3da3",
-    "site/site_limits.py": "1dcafb3e84cb01caabe156faa873e56f4a93ac4c087c0a02504d491d513b1d65",
+    "site/site_limits.py": "5a7077a1281d33c85558e23206ca919fc94a0a59ea8f9f67cad81a5dc82f78ea",
     "site/site_og_image.py": "d46321b77d27dd30c639f9c53b918efc6a2e28172686180b8d034b5b0bf0b29a",
     "site/site_pages.py": "9c56fbc46cde98381d54571227daea9689cd3e894629b956ccc50d3151dda03f",
     "site/site_refs.py": "ca4cb685e6b415311bab956a08e849b009a8fd1852f694bd6909353d89fdd83a",
@@ -96,6 +96,7 @@
     "freeze/sweep.py": "abaa92d982c7a03cc80a6766d1aa2fbcf27f6198edcd2ebbc9a9615cc276a6ea",
     "freeze/timing.py": "84b49c996dacaa8791e10b1a11380c1bf836596705251feef547aaf06a23ae34",
     "freeze/timing_summary.py": "513f4219105c6fecfb5d0fbef6ac8bac8af2907497a028a197570139be914ea0",
-    "cli/decoder.py": "5c7203f4846cc968690d89eedc3cef6ebaca41085d6348cfcf09b669611a9883"
+    "cli/decoder.py": "d17e26db05ab252ccb3fbe0bd06989d05299c8945a374607b8242ac2ca78f9fe",
+    "cli/paired.py": "81ff179ab42aa1991f74266023b6f57d2107354e19dfe53d2e98c2d7f1279d28"
   }
 }
