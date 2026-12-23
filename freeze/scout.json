@@ -1,0 +1,24 @@
+{
+ "_comment": "The v0.2 scouting runs (issues #186, #135 and #27, item 3), run by freeze/scout.py and the scout workflow. Nothing here is official and nothing in v0.1 reads it. pilot: `decoder` on every rate of every code, with serial BP+LSD-0 on the first reference_shots shots of each chunk for the time ratio. scout: all three decoders on the same shots, at the rates `scout.rates` names, picked from the pilot so that relay_nconv1 fails on 2% to 5% of shots (0.0035 is interpolated, between two rates the pilot ran); an empty list plans no job for that code. 104-30-8 waits, at 0.0025, for the other codes' measured cost. chunks_per_job sizes the jobs. redundancy is each code's (checks) - (n - k)/2 in each basis. The budget for both stages is about 150 core-hours.",
+ "seed_range": "v02_scout",
+ "reference": "bplsd0",
+ "decoders": {
+  "bplsd0": "bplsd",
+  "relay_nconv1": "relay_nconv1",
+  "relay_n30_g010_bb": "relay_n30_g010_bb"
+ },
+ "pilot": {"decoder": "relay_nconv1", "chunk": 250, "chunks": 2, "reference_shots": 50},
+ "scout": {
+  "chunk": 250,
+  "chunks": 8,
+  "chunks_per_job": 1,
+  "rates": {"102-8-6": [0.0035], "128-8-6": [0.003], "104-30-8": [], "130-14-6": [0.003], "90-4-9": [0.004]}
+ },
+ "codes": {
+  "102-8-6": {"family": "open boundary, planar", "rates": [0.002, 0.003, 0.004], "redundancy": {"X": 0, "Z": 0}},
+  "128-8-6": {"family": "open boundary, planar", "rates": [0.002, 0.003, 0.004], "redundancy": {"X": 0, "Z": 0}},
+  "104-30-8": {"family": "check weight 8, k > 12", "rates": [0.002, 0.003, 0.004], "redundancy": {"X": 2, "Z": 2}},
+  "130-14-6": {"family": "lifted product", "rates": [0.002, 0.003, 0.004], "redundancy": {"X": 2, "Z": 2}},
+  "90-4-9": {"family": "check weight 5", "rates": [0.003, 0.004, 0.005], "redundancy": {"X": 2, "Z": 2}}
+ }
+}
