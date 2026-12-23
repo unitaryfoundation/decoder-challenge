@@ -652,6 +652,17 @@ def runner_facts(r):
             f"<dt>Runner CPU</dt><dd>{esc(str(cpu))}</dd>"]
 
 
+def basis_facts(v):
+    """The per-basis condition of a verdict, as one fact-list row; none for a result judged before 0.2."""
+    pb = v.get("per_basis")
+    if not pb:
+        return ""
+    each = " &middot; ".join(f"{esc(b)} {_pct(x['reduction'])}{'' if x['holds'] else ' (too much worse)'}"
+                             for b, x in sorted(pb["bases"].items()))
+    return (f"<dt>Reduction per basis, seeds A+B</dt><dd>{each}; {'holds up' if pb['met'] else 'does not hold up'} in "
+            f"both bases (at most {pb['margin']:.0%} worse than the leader in each)</dd>")
+
+
 def result_facts(env, task, r):
     """The fact list of one task result: measured, derived, seed A, seed B and the verdict."""
     cl = r["claimant"]
@@ -694,6 +705,7 @@ def result_facts(env, task, r):
         F.append(f"<dt>Seed B p-value</dt><dd>{v['p_seed_b']:.2e}</dd>")
     if v.get("reduction_pooled") is not None:
         F.append(f"<dt>Reduction, seeds A+B</dt><dd>{_pct(v['reduction_pooled'])}</dd>")
+    F.append(basis_facts(v))
     if v:
         why = v.get("reason") or v.get("note")
         F.append(f"<dt>Verdict</dt><dd>{'significant record' if v.get('significant_record') else 'not a significant record'}"
@@ -707,6 +719,8 @@ def result_facts(env, task, r):
                     if v["replaces_instance_specific"] else "not replaced")
                  + (f" (seeds A+B reduction {_pct(vi['reduction_pooled'])})" if vi.get("reduction_pooled") is not None else "")
                  + (f": {esc(why)}" if why else "") + "</dd>")
+        if vi.get("per_basis") and vi["per_basis"] != v.get("per_basis"):
+            F.append(basis_facts(vi).replace("<dt>Reduction per basis", "<dt>Instance-specific leader, reduction per basis"))
     F.append("</dl>")
     return "".join(F)
 
@@ -730,7 +744,8 @@ def rules_page(board):
              "pooled, and the result replicates on seed B at one-sided &alpha; = 0.05. Each author has at most three "
              "attempts per task and task version. A <code>general</code> record also replaces the "
              "<code>instance_specific</code> leader if it passes the same rule against that leader on the same "
-             "shots.</p>")
+             "shots. From suite version 0.2, a record must also hold up in each memory basis: on seeds A and B "
+             "pooled, it may fail at most 5% more often than the leader in either.</p>")
     P.append("<h2>Reported, never ranked</h2><p>Wall-clock, also as a multiple of serial BP+LSD-0's in "
              "the same job, and peak memory, both measured by the evaluator; the "
              "compile and decode split, self-reported; the per-round failure rate and the memory quop proxy.</p>")
@@ -815,6 +830,10 @@ FAQ = [
      "separately. v0.1 checks the declaration with a code review and a smoke check on an unseen model. A "
      "<code>general</code> record also replaces the instance-specific leader if it beats that leader under the "
      "same rule; an instance-specific record never replaces the general leader."),
+    ("Can a decoder use compiled code?",
+     "Only through the packages in the shared image. Entries are pure Python, and submitted native code and custom "
+     "images are not accepted. Anyone can ask for a public compiled package to be added, and approved ones can join "
+     f"the image from v0.2 (<a href='{REPO}/RULES.md'>RULES.md</a>, \"Compiled packages\")."),
     ("Why does a record need a significance test?",
      "Each entry is scored on its own fresh shots, and the LFR of a few hundred or a few thousand shots varies by "
      "chance. A lower point estimate is therefore not enough to replace the reigning record. A significant record "

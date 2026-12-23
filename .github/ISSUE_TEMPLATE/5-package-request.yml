@@ -1,0 +1,77 @@
+name: Package request
+description: Ask for a public compiled package to be added to the worker image.
+title: "Package: "
+labels: ["enhancement", "evaluator"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Decoders are pure Python and run in one shared image. If your method needs a compiled package the
+        image does not have, ask for it here. RULES.md ("Compiled packages") says what a package needs, and
+        CONTRIBUTING.md ("Adding a package to the worker image") what the maintainers check. Packages asked
+        for now can join the image from v0.2. The image never takes code or images you build yourself.
+  - type: input
+    id: package
+    attributes:
+      label: Package and version
+      description: The exact public release, as pip would install it.
+      placeholder: relay-bp==0.3.0
+    validations:
+      required: true
+  - type: input
+    id: release
+    attributes:
+      label: Release
+      description: The link to that release on PyPI, with its wheels.
+      placeholder: https://pypi.org/project/relay-bp/0.3.0/#files
+    validations:
+      required: true
+  - type: input
+    id: licence
+    attributes:
+      label: Licence
+      description: The SPDX identifier, and where the release states it.
+      placeholder: Apache-2.0
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source repository
+      description: The link to the public source of that release, at its tag or commit.
+    validations:
+      required: true
+  - type: textarea
+    id: method
+    attributes:
+      label: Method
+      description: >-
+        The decoding method you need it for, with its paper if there is one, the tasks it fits, and why the
+        packages already in `container/requirements.txt` are not enough.
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and size
+      description: >-
+        The packages it pulls in that the image does not have yet, the size of the wheels, and whether it
+        needs another version of a package the image already pins.
+    validations:
+      required: true
+  - type: textarea
+    id: interest
+    attributes:
+      label: Your link to the package
+      description: Say if you wrote or maintain it, or plan to enter a decoder that uses it. Neither counts against it.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you ask
+      options:
+        - label: The release has a wheel for CPython 3.12 on x86-64 Linux (manylinux, glibc 2.28 or older).
+          required: true
+        - label: It runs on one CPU, without a GPU and without network access.
+          required: true

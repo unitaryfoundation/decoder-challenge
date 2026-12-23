@@ -14,7 +14,7 @@ Every circuit is a memory experiment from [`unitaryfoundation/qldpc-challenge`](
 
 Surface-code models have their errors decomposed into edges, so matching decoders apply. qLDPC models are not decomposed.
 
-**Both memory bases.** Every task runs in the X and the Z memory basis, with the shots split equally between them. The ranked number pools the two bases, and the board also shows each basis's rate. Pooling protects pooled accuracy only. An entry can be a significant record while worse than the leader in one basis, and the per-basis rates make that visible.
+**Both memory bases.** Every task runs in the X and the Z memory basis, with the shots split equally between them. The ranked number pools the two bases, and the board also shows each basis's rate. Pooling protects pooled accuracy only. In v0.1 an entry can be a significant record while worse than the leader in one basis, and the per-basis rates make that visible. From v0.2 a record must also hold up in each basis ("Significant records", below).
 
 ## What a submission is
 
@@ -25,6 +25,16 @@ A directory `submissions/<id>/` with:
 - `submission.json`, which names the decoder, its authors and its training regime (below).
 
 The decoder runs in one pinned image, built from [`container/`](container/). The image holds Python 3.12 and hash-locked `stim`, `sinter`, `pymatching`, `ldpc`, `beliefmatching`, `numpy`, `scipy`, `networkx`, `numba`, `safetensors` and `relay-bp`. When [`suite/suite.json`](suite/suite.json) pins a published build of it, official runs pull that exact digest and record it in the result. Custom images, native builds and GPUs are out of scope for v0.1.
+
+**Compiled packages.** Submitted native code and custom images stay out in v0.2 too. From v0.2, a method that needs compiled code can use a public package added to the shared image, as `relay-bp` was. Anyone can ask for one with the [package request form](https://github.com/unitaryfoundation/decoder-challenge/issues/new?template=5-package-request.yml), before or after v0.2 starts. An entry that uses one runs under the same CPU, time cap and ranking as every other. A package needs:
+
+- a public release on PyPI, with a wheel for the image's Python and platform (CPython 3.12, x86-64 Linux, glibc 2.28 or older), so that it can be hash-locked with everything it depends on. The image never builds a package from source;
+- a licence that allows this use: running it in official runs and redistributing it in the public image;
+- public, readable source for that exact release;
+- to run on one CPU, with no GPU and no network;
+- to leave every package already in the image at its pinned version.
+
+A maintainer who neither asked for the package nor wrote it decides, and records the answer and its reasons on the request. [`CONTRIBUTING.md`](CONTRIBUTING.md) ("Adding a package to the worker image") lists what they check. A new image must not change the results already on the board. An image that only adds packages, and gives the same per-shot failures as before for the reigning records and the pinned baselines, keeps the suite version. Any other change to the image needs a new suite version.
 
 **Training regime.** Every submission declares `general` (it works from the detector error model alone) or `instance_specific` (it was tuned or trained on these tasks). The two are labelled and ranked separately. v0.1 checks the declaration with a code review and a small smoke check on an unseen model, and makes no other claim about generalization.
 
@@ -96,6 +106,8 @@ A valid entry is a **significant record** on a task when all three hold:
 2. **Effect size.** The estimated relative LFR reduction is at least 5%, both on seed A and on seeds A and B pooled (*provisional until freeze*). Only entries that pass seed A reach seed B, so the seed-A estimate is biased upward. The pooled bar stops a small true effect that passed seed A by luck.
 3. **Replication.** On an independent rerun with a second fresh seed (seed B), the same paired test against the same reigning record rejects at one-sided α = 0.05.
 
+**From v0.2, both bases.** A record must also meet a fourth condition: on seeds A and B pooled, the entry's failure rate in each memory basis is at most 5% above the reigning record's on the same shots. If the reigning record has no failures in a basis, the entry may have none there either. The ranking and the paired tests stay pooled over the bases. The condition reads the estimates and is not a second test, because each basis has half the shots and a test per basis would detect less. It applies in the same way against the `instance_specific` leader, and to a method in the confirm stage of the baseline check ("Baselines", below). The result records each basis's counts, reduction and outcome, and the entry page shows them. A result published under v0.1 is never judged by it, including when it is re-scored later ([issue #136](https://github.com/unitaryfoundation/decoder-challenge/issues/136) has the reasons).
+
 **Attempts.** Every official significant-record claim goes in a public attempt ledger with its outcome. Each author has at most three official attempts per task and task version, shared across both training regimes, failed attempts included. A task's version is its own `version` in [`suite/suite.json`](suite/suite.json) when it has one, and the suite's otherwise, so a later change to one task resets the attempt counts on that task alone. One official run counts as one attempt on every task it claims. So a decoder no better than the leader passes both stages with probability at most 0.01 × 0.05 = 5 × 10⁻⁴ per attempt, and at most 1.5 × 10⁻³ per author and task version. The board shows the attempt count next to every significant record.
 
 Claims on one `(task, training_regime)` are judged one at a time. No official run starts while another claim on it is pending, and each is judged against the leader when its run starts. The claimed tasks are declared before the run and cannot change afterwards. Reruns the protocol requires (to confirm a DNF, or a fresh seed pair after the leader is DNF) belong to the same attempt. When the reigning record of a claimed task is still DNF after its rerun, on seed A or seed B, and the claimant finished, the run is not a significant record on that task, and its verdict says the claim is owed a fresh seed pair. The next official run of the same submission, unchanged and on the same task version, is that rerun: it claims only the owed tasks, draws fresh seeds A and B for them, and does not count as a new attempt. An attempt gets one fresh seed pair: if the reigning record is DNF again in that rerun, after its own rerun on the same inputs, the claim on that task fails, and nothing more is owed. That rerun runs only the owed tasks. The attempt's other tasks keep the first run's result, and the result file keeps the first run's envelope unchanged and adds the rerun after it, with its own envelope and archive. Every protocol rerun is recorded in the result envelope and in the attempt's row of the ledger. A run of a changed submission is a new attempt.
@@ -133,7 +145,7 @@ Before freeze, the freeze measurements check that no retuned baseline clears the
 
 ## Out of scope for v0.1
 
-- Custom images, native code and GPUs.
+- Custom images, native code and GPUs. For v0.2, see "Compiled packages" above.
 - Latency ranking, streaming and real-time decoding, and lattice surgery.
 - Biased, SI1000 and erasure noise.
 - Held-out codes, which are a v0.2 commitment.
