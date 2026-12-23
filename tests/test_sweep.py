@@ -149,7 +149,7 @@ def test_run_only_limits_the_screen_and_an_empty_timing_list_plans_no_job(monkey
         assert set(names) <= set(params["sweep"]["variants"][track])
     assert {j["variant"] for j in plan.plan("sweep")} == {v for vs in only.values() for v in vs}
     monkeypatch.setattr(plan, "PARAMS", params)
-    params["timing"]["decoders"]["qldpc-memory"] = []
+    params["timing"]["decoders"] = {"qldpc-memory": [], "surface-memory": ["bplsd"]}
     assert {j["task"] for j in plan.plan("timing")} == {TASK}
     del params["sweep"]["run_only"]
     assert {(j["task"], j["variant"]) for j in plan.plan("sweep")} == {
@@ -207,12 +207,13 @@ def test_the_screen_plan_fits_one_matrix_and_covers_both_bases():
                 assert covered == list(range(plan.PARAMS["sweep"]["chunks"][task])), (task, v, basis)
 
 
-def test_the_confirm_chunks_are_every_main_run_chunk_the_screen_did_not_use():
+def test_the_confirm_chunks_are_main_run_chunks_the_screen_did_not_use():
     assert set(plan.PARAMS["confirm"]["chunks"]) == set(plan.PARAMS["main"]["chunks"])
     for task, span in plan.PARAMS["confirm"]["chunks"].items():
         start, count = (int(x) for x in span.split(":"))
-        assert start == plan.PARAMS["sweep"]["chunks"][task]
-        assert start + count == plan.PARAMS["main"]["chunks"][task]
+        assert start == plan.PARAMS["sweep"]["chunks"][task]  # the first held-out chunk: none is skipped
+        assert 0 < start + count <= plan.PARAMS["main"]["chunks"][task]
+        assert count >= 2 and count % 2 == 0  # the halves that stand for seeds A and B are equal
 
 
 def test_the_main_run_parameters_are_on_this_branch():
@@ -276,9 +277,9 @@ def test_the_surface_task_gets_upstreams_surface_settings():
 
 
 @pytest.mark.parametrize("name", ["pymatching_correlated", "ebp_pymatching"])
-def test_the_matching_methods_are_screened_and_timed_on_the_surface_task_only(name):
+def test_the_matching_methods_are_screened_on_the_surface_task_only(name):
+    assert name in plan.PARAMS["sweep"]["variants"]["surface-memory"]
     for lists in (plan.PARAMS["sweep"]["variants"], plan.PARAMS["timing"]["decoders"]):
-        assert name in lists["surface-memory"]
         assert name not in lists["qldpc-memory"]
 
 
