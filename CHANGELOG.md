@@ -16,6 +16,10 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 
 
 - Public compiled packages can be added to the worker image on request, if they meet the conditions in RULES.md. Submitted native code and custom images stay out ([#150](https://github.com/unitaryfoundation/decoder-challenge/issues/150)).
 
+### Held-out codes
+
+- Each official run of a `general` entry also scores it on codes drawn at random from a public pool, `suite/held_out.json`, next to serial BP+LSD-0 on the same shots. The results are reported and never ranked ([#138](https://github.com/unitaryfoundation/decoder-challenge/issues/138)).
+
 ## 0.1.0-draft
 
 Not frozen, and not tagged. Every value here can still change, and every result under it is labelled draft. [RULES.md](RULES.md) is binding where this file differs.
