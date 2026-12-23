@@ -91,6 +91,8 @@ uv run python evaluator/evaluate.py task --submission submissions/my-decoder \
   --shots 2000 --cap-seconds 3600 --draft-seed 1 --out "$out/check"
 ```
 
+From v0.2, an official run also times your decoder one shot at a time ([RULES.md](RULES.md), "Single-shot times"). Add `--shot-times` to the last command to see those figures, in `result.json`. It can take 22 minutes more.
+
 From v0.2, an official run also scores a `general` entry on a few codes drawn from the public pool in [`suite/held_out.json`](suite/held_out.json) ([RULES.md](RULES.md), "Held-out codes"). To try your decoder on one of them:
 
 ```sh

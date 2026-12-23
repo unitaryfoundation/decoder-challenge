@@ -29,7 +29,10 @@ makes the task DNF: partial results are never scored.
   its own (--leader-only, on the archived inputs), under its own runner's
   cap; without --claimant-only, as in development, both run here. A DNF
   claimant or reigning record is decoded once more on the same inputs on a
-  fresh runner (--inputs-from, with --claimant-only or --leader-rerun). The detection events and observables are archived as .npy files
+  fresh runner (--inputs-from, with --claimant-only or --leader-rerun). From
+  suite version 0.2, the claimant's first shard on seed A then also times the
+  entry one shot at a time (evaluator/shot_times.py), after its result is
+  written: reported only. The detection events and observables are archived as .npy files
   with their SHA-256. The seed is written only to the sealed part of the
   result, never to arguments, the environment or the log.
 - held-out: one code of the public held-out pool (evaluator/held_out.py), for a
@@ -90,10 +93,12 @@ import known_answer  # noqa: E402
 import reported  # noqa: E402
 import sandbox  # noqa: E402
 from shards import unit_name  # noqa: E402
+import shot_times  # noqa: E402
 import stats  # noqa: E402
 import worker_image  # noqa: E402
 
-EVALUATOR_FILES = ("evaluator/evaluate.py", "evaluator/stats.py", "evaluator/shards.py", "evaluator/held_out.py", "evaluator/reported.py", "runner/worker.py", "runner/sandbox.py",
+EVALUATOR_FILES = ("evaluator/evaluate.py", "evaluator/stats.py", "evaluator/shards.py", "evaluator/held_out.py", "evaluator/reported.py",
+                   "evaluator/shot_times.py", "runner/worker.py", "runner/shot_worker.py", "runner/sandbox.py",
                    "runner/contract.py", "runner/known_answer.py", "runner/worker_image.py",
                    "container/Dockerfile", "container/requirements.txt", "suite/build.py", "suite/suite.json",
                    "suite/tasks/MANIFEST.json", "suite/held_out.json", "suite/HELD_OUT_MANIFEST.json",
@@ -234,19 +239,8 @@ class Runner:
 
         Returns {"preds": {basis: bool array} or None, "error": str or None, measured fields}.
         """
-        self.n += 1
-        d = self.workdir / f"run{self.n}"
-        inp, out = d / "in", d / "out"
-        inp.mkdir(parents=True)
-        out.mkdir()
-        for p in (self.workdir, d, inp):
-            os.chmod(p, 0o755)
-        expected = {}
-        for b, text in models.items():
-            (inp / f"{b}.dem").write_text(text)
-            np.save(inp / f"{b}_dets.npy", dets[b], allow_pickle=False)
-            dem = stim.DetectorErrorModel(text)
-            expected[b] = (len(dets[b]), dem.num_observables)
+        d, inp, out = self._inputs(models, dets)
+        expected = {b: (len(dets[b]), stim.DetectorErrorModel(text).num_observables) for b, text in models.items()}
         r = sandbox.run(timeout_s=cap_s, decoder=decoder, submission=submission, inputs=inp, out=out,
                         name=f"eval-{os.getpid()}-{self.n}", image=self.image, **self.limits)
         res = {"status": r["status"], "exit": r["exit"], "wall_seconds": r["wall_seconds"],
@@ -267,6 +261,41 @@ class Runner:
         # What the worker left may belong to UID 65534; a failed cleanup is logged, never fatal.
         sandbox.remove_tree(d, self.image)
         return res
+
+    def _inputs(self, models, dets):
+        """A fresh directory for the next run, its inputs written: (directory, inputs, empty output directory)."""
+        self.n += 1
+        d = self.workdir / f"run{self.n}"
+        inp, out = d / "in", d / "out"
+        inp.mkdir(parents=True)
+        out.mkdir()
+        for p in (self.workdir, d, inp):
+            os.chmod(p, 0o755)
+        for b, text in models.items():
+            (inp / f"{b}.dem").write_text(text)
+            np.save(inp / f"{b}_dets.npy", dets[b], allow_pickle=False)
+        return d, inp, out
+
+    def shot_times(self, submission, decoder, models, dets):
+        """The figures of `dets` decoded one shot at a time (evaluator/shot_times.py), or {"missing": why}."""
+        dets = {b: shot_times.shots(a) for b, a in dets.items()}
+        d, inp, out = self._inputs(models, dets)
+        r = sandbox.run(timeout_s=shot_times.BUDGET_S + shot_times.GRACE_S, decoder=decoder, submission=submission,
+                        inputs=inp, out=out, name=f"eval-{os.getpid()}-{self.n}", image=self.image,
+                        shot_worker=["--warmup", str(shot_times.WARMUP), "--budget", str(shot_times.BUDGET_S)],
+                        **self.limits)
+        if r["status"] == "timeout":
+            res = {"missing": f"not finished within {shot_times.BUDGET_S + shot_times.GRACE_S} s"}
+        elif r["status"] != "exited" or r["exit"] != 0:
+            res = {"missing": f"exit {r['exit']}: {r['stderr'][-300:]}"}
+        else:
+            times, why = (None, r["out_error"]) if r.get("out_error") else contract.check_times(
+                out, {b: max(0, len(a) - shot_times.WARMUP) for b, a in dets.items()})
+            if times is not None and sum(t.sum() for t in times.values()) > r["wall_seconds"]:
+                times, why = None, "the times add up to more than the container's wall-clock"
+            res = {"missing": f"output contract: {why}"} if times is None else shot_times.figures(times)
+        sandbox.remove_tree(d, self.image)
+        return {**res, "wall_seconds": r["wall_seconds"]}
 
 
 def model_text(tid):
@@ -520,6 +549,18 @@ def decode_entry(run, entry, tids, dets, cap_s):
     return run.run(entry["submission"], entry["decoder"], models, {t.split("-")[-2]: dets[t] for t in tids}, cap_s)
 
 
+def time_single_shots(args, entry, tids, dets):
+    """The entry's shot_times figures. Whatever goes wrong here is only a reason to have none: the task's result
+    is already written, and nothing reads the figures to judge it."""
+    try:
+        with sandbox.work_dir(args.image, dir=os.environ.get("RUNNER_TEMP")) as wd:
+            models = {t.split("-")[-2]: model_text(t) for t in tids}
+            return Runner(args.image, wd).shot_times(entry["submission"], entry["decoder"], models,
+                                                     {t.split("-")[-2]: dets[t] for t in tids})
+    except Exception as e:
+        return {"missing": f"the timing pass failed: {type(e).__name__}"}
+
+
 def leader_for(task, regime):
     leaders = json.loads((ROOT / "board" / "leaders.json").read_text())
     entry = leaders["leaders"].get(f"{task}|{regime}") or leaders["leaders"][f"{task}|initial"]
@@ -541,6 +582,8 @@ def cmd_task(args):
                              "ranked task, or pass --shots and --cap-seconds for a draft run")
         raise SystemExit("the suite is not frozen: pass --shots and --cap-seconds (results are draft)")
     draft = args.draft_seed is not None or not s["frozen"]
+    if args.shot_times and args.draft_seed is None:
+        raise SystemExit("--shot-times is for development: pass --draft-seed too")
     if not 0 <= args.shard < s["shards"]:
         raise SystemExit(f"--shard {args.shard}: suite/suite.json splits a claimed task into shards 0 to "
                          f"{s['shards'] - 1}")
@@ -652,6 +695,13 @@ def cmd_task(args):
     rec["environment"] = environment(args.image)
     rec["evaluator"] = evaluator_version()
     write(out, "result.json", rec)
+    # One shard's job per task, on seed A; a DNF rerun that finished times the entry in place of the first try.
+    if "claimant" in masks and args.stage == "A" and not args.shard and (
+            args.shot_times or (args.draft_seed is None and held_out.in_force(s["version"]))):
+        cl = rec["decoders"]["claimant"]
+        cl["shot_times"] = {**time_single_shots(args, claimant, tids, dets),
+                            **shot_times.batch(cl["self_reported"], shots)}
+        write(out, "result.json", rec)
     if args.leader_is_only or args.leader_only:
         role = "leader_is" if args.leader_is_only else "leader"
         li = rec["decoders"][role]
@@ -977,6 +1027,9 @@ def _pool_decoder(decs):
     for key in ("cap_seconds", "cap_calibration", "cpu_model", "wall_seconds", "self_reported"):
         if key in worst:
             out[key] = worst[key]
+    timed = [d["shot_times"] for d in decs if "shot_times" in d]
+    if timed:
+        out["shot_times"] = timed[0]  # one shard's job times single shots
     out["peak_memory_bytes"] = max((d.get("peak_memory_bytes") or 0 for d in decs), default=0) or None
     out["bases"] = {}
     if not bad:
@@ -1602,6 +1655,9 @@ def main(argv=None):
                    help="decode only the instance_specific leader, on --inputs-from (a general claim's own job)")
     p.add_argument("--leader-rerun", action="store_true",
                    help="decode only the reigning record, once more on --inputs-from: the rerun of a leader DNF")
+    p.add_argument("--shot-times", action="store_true",
+                   help="also time the entry one shot at a time, as official runs do from suite version 0.2; "
+                        "development only, with --draft-seed")
     p = sub.add_parser("held-out", parents=[common])
     p.add_argument("--submission", required=True)
     p.add_argument("--submission-id", default="claimant")

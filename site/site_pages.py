@@ -800,6 +800,29 @@ def runner_facts(r):
             f"<dt>Runner CPU</dt><dd>{esc(str(cpu))}</dd>"]
 
 
+def _seconds(t):
+    """A short time in the unit that suits it: 0.0000123 -> '12.3 &micro;s'."""
+    for unit, scale in (("s", 1), ("ms", 1e3), ("&micro;s", 1e6)):
+        if t * scale >= 1 or scale == 1e6:
+            return f"{t * scale:.3g} {unit}" if t * scale < 100 else f"{t * scale:,.0f} {unit}"
+
+
+def shot_time_facts(cl):
+    """The times of single shots, as one fact-list row; none for a result from before suite version 0.2."""
+    st = cl.get("shot_times")
+    if not st:
+        return ""
+    batch = st.get("batch_seconds_per_shot")
+    batch = f" In the batch run: {_seconds(batch)} per shot on average, self-reported." if batch else ""
+    if st.get("missing"):
+        return f"<dt>One shot at a time</dt><dd>No figures: {esc(st['missing'])}.{batch} Reported, never ranked</dd>"
+    each = " &middot; ".join(f"{label} {_seconds(st[key])}" for label, key in (
+        ("p50", "p50_seconds"), ("p95", "p95_seconds"), ("p99", "p99_seconds"), ("max", "max_seconds")) if key in st)
+    n = sum(st["shots"].values())
+    return (f"<dt>One shot at a time</dt><dd>{each}, over {n:,} shots, self-reported.{batch} A decoder that works in "
+            "batches looks slower one shot at a time. Reported, never ranked</dd>")
+
+
 def basis_facts(v):
     """The per-basis condition of a verdict, as one fact-list row; none for a result judged before 0.2."""
     pb = v.get("per_basis")
@@ -834,6 +857,7 @@ def result_facts(env, task, r):
          *runner_facts(r),
          f"<dt>Peak memory</dt><dd>{mem}, measured by the evaluator</dd>",
          f"<dt>Self-reported</dt><dd class=selfrep>{selfrep}</dd>",
+         shot_time_facts(cl),
          f"<dt>&epsilon;<sub>r</sub></dt><dd>{rate(d.get('per_round_failure_rate'))}"
          + (f" (95% {rate(er_ci[0])} &ndash; {rate(er_ci[1])})" if er_ci[1] is not None else "")
          + ", derived, never ranked</dd>",
@@ -900,7 +924,9 @@ def rules_page(board):
              "pooled, it may fail at most 5% more often than the leader in either.</p>")
     P.append("<h2>Reported, never ranked</h2><p>Wall-clock, also as a multiple of serial BP+LSD-0's in "
              "the same job, and peak memory, both measured by the evaluator; the "
-             "compile and decode split, self-reported; the per-round failure rate and the memory quop proxy.</p>")
+             "compile and decode split, self-reported; from suite version 0.2, the time per shot when shots are decoded "
+             "one at a time (median, 95th and 99th percentiles, maximum), self-reported; the per-round failure rate "
+             "and the memory quop proxy.</p>")
     P.append(_close())
     return "\n".join(P)
 
