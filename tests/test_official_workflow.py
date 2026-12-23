@@ -472,7 +472,7 @@ def test_nothing_a_results_branch_or_pull_request_starts_can_start_an_official_r
     assert 'paths: ["submissions/**"]' in on["preflight.yml"]  # a results pull request changes none
     for name, text in on.items():
         push = re.search(r"^  push:\n((?:    .*\n?)*)", text, re.M)
-        assert not push or "branches: [main]" in push[1] or 'branches: ["measure/**"]' in push[1], name
+        assert not push or any(f"branches: [{b}]" in push[1] for b in ('main', '"measure/**"', '"scout/**"')), name
     for p in WORKFLOWS.glob("*.yml"):
         assert "gh workflow run official" not in p.read_text(), p.name
 

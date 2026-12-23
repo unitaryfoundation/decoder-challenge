@@ -21,7 +21,7 @@ Surface-code models have their errors decomposed into edges, so matching decoder
 A directory `submissions/<id>/` with:
 
 - a pure-Python module exposing a [`sinter.Decoder`](https://github.com/quantumlib/Stim/tree/main/glue/sample), which implements `compile_decoder_for_dem`. Helper modules may sit beside it. Each module is at most 1 MB, and all of them together at most 2 MB;
-- optional weights of at most 10 MB in total, as `.npz` or `.safetensors` (no pickles, no binaries). The PR checks read each file's structure: arrays must have a plain numeric or bool dtype, and an `.npz` may decompress to at most 200 MB;
+- optional weights of at most 10 MB in total, as `.npz` or `.safetensors` (no pickles, no binaries). The PR checks read each file's structure: arrays must have a plain numeric or bool dtype, and an `.npz` may decompress to at most 200 MB. Weight files hold parameters and lookup tables only: a serialized model or program, such as an ONNX file, is not allowed, even stored as a numeric array, and the network that uses the weights must be readable in the entry's Python. Quantized weights in integer arrays are fine;
 - `submission.json`, which names the decoder, its authors and its training regime (below).
 
 The decoder runs in one pinned image, built from [`container/`](container/). The image holds Python 3.12 and hash-locked `stim`, `sinter`, `pymatching`, `ldpc`, `beliefmatching`, `numpy`, `scipy`, `networkx`, `numba`, `safetensors` and `relay-bp`. When [`suite/suite.json`](suite/suite.json) pins a published build of it, official runs pull that exact digest and record it in the result. Custom images, native builds and GPUs are out of scope for v0.1.

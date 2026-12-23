@@ -123,6 +123,8 @@ The pinned baselines are in `baselines/baselines.py`, with their settings record
 
 The freeze measurements in `freeze/` (timing, the pilot, the main run and the baseline-strength sweep) are run by the `measure` workflow on `measure/` branches. Their receipts stay in the workflow's artifacts and are never committed. `freeze/main_run.json` records the main run's draft baseline figures that the board shows.
 
+The v0.2 scouting runs ([#186](https://github.com/unitaryfoundation/decoder-challenge/issues/186)) are separate: `freeze/scout.py` runs candidate codes that are not in the suite, with the codes, rates and shots in `freeze/scout.json`. The `scout` workflow runs them on `scout/` branches, `scout/pilot-<n>` first and then `scout/scout-<n>`, at the rates picked from the pilot.
+
 ## Handling a submission
 
 `.github/workflows/awaiting.yml` keeps an issue, "Submissions waiting for a maintainer", with the entries that need one of these steps, and mentions the maintainers when a new one does.
