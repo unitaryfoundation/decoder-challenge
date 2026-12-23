@@ -1,0 +1,4850 @@
+{
+ "source": {
+  "repository": "https://github.com/unitaryfoundation/qldpc-challenge",
+  "commit": "37ec41ae428ec91c8540c14d4b4b8aaad6dbb69b"
+ },
+ "stim_version": "1.16.0",
+ "emlint": "emlint 0.2.8",
+ "tasks": {
+  "qldpc-memory.40-2-8-x-p0.004": {
+   "source_path": "circuits/40-2-8/memory_x.stim",
+   "source_sha256": "d9ab668d84bdd7a933b6daffa75f2a8d32b548a63edf6dcf5f23d9617e5356b3",
+   "circuit_sha256": "22efded2d15c5799fec66196a02dab8cf8771839952475f172083a6aaed0ef7f",
+   "dem_sha256": "50ea758cac0e206bb1db785357c0edc5feb9ff33832072d024f2df95c8317803",
+   "detectors": 912,
+   "observables": 2,
+   "mechanisms": 17711,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 2,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.40-2-8-z-p0.004": {
+   "source_path": "circuits/40-2-8/memory_z.stim",
+   "source_sha256": "e0db3fbd6b74e8fda87b8c7bf0ab241d52deabb15b0b7761676bda30c37cec2c",
+   "circuit_sha256": "ed78c43a1ce6676f600b4325e57504437f3618553eabd4a3c9dc41c299a86bd8",
+   "dem_sha256": "befe3c1d2879160a936967dd5278dc645ceed200c952edce5f09bbd1f96240ae",
+   "detectors": 912,
+   "observables": 2,
+   "mechanisms": 17700,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 2,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.40-4-8-x-p0.003": {
+   "source_path": "circuits/40-4-8/memory_x.stim",
+   "source_sha256": "e0784a1a266a4462e58f91b0d0c4c7d07501ab06bdf959aaeff984432fd5c954",
+   "circuit_sha256": "96a601b31fade0cdbde0b78cf64d83b20c7685dc6c017e159d40d7e5d5ed2bb9",
+   "dem_sha256": "dee91c85a152040be389e1d85a93bdbd2f0101fda720f82db26bb7720de546c2",
+   "detectors": 1280,
+   "observables": 4,
+   "mechanisms": 24080,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.40-4-8-z-p0.003": {
+   "source_path": "circuits/40-4-8/memory_z.stim",
+   "source_sha256": "bb978e037d0a3de93a7889c35140ba74ebf86959da5ab40a407a6458e3adaa6a",
+   "circuit_sha256": "a890224f3450610140ecc2fb1752d247a2f0e12b496827cf82301b03491d761c",
+   "dem_sha256": "c1bb3d2703a1bcf3713db2bdd9d555f7290b86d4b63913f2841776c21310d084",
+   "detectors": 1280,
+   "observables": 4,
+   "mechanisms": 24080,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.40-6-6-x-p0.003": {
+   "source_path": "circuits/40-6-6/memory_x.stim",
+   "source_sha256": "5b5834b0ee7e57720fddda48c8c82fff97a9ce626cd007cd6297563385685e5a",
+   "circuit_sha256": "cfe685bbcc7ad4cf84062886cc5950e313c7a1941acb4e7143cce2a9f88647fc",
+   "dem_sha256": "cbfebd0bd2b4b9ba8f7a6746d7692db06feec915225463fc9fb6cffd31fccc14",
+   "detectors": 960,
+   "observables": 6,
+   "mechanisms": 17880,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.40-6-6-z-p0.003": {
+   "source_path": "circuits/40-6-6/memory_z.stim",
+   "source_sha256": "c41882b97723382eea0119fc54e5d20cd910a89eb37c0e1abce9bddbf9502144",
+   "circuit_sha256": "b2c73f29457e3b9e218f5ff0c581b6216c98e29107fd20f7b110d482e1373679",
+   "dem_sha256": "fae05c0ab2507ed7523a778862c1e2ca57ee82a2035ba58faa68842e9c14d9bb",
+   "detectors": 960,
+   "observables": 6,
+   "mechanisms": 17960,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.40-6-6-b-x-p0.003": {
+   "source_path": "circuits/40-6-6-b/memory_x.stim",
+   "source_sha256": "1850314a04dc5f856e1f97c0a4818c51f76c1568c59d2192e0f63ec0a7b39518",
+   "circuit_sha256": "2eb30dae0f92367f7b76496cf990c13e89b9dd1bfaf6f4396d7282ce9ea61763",
+   "dem_sha256": "7386127fb98f73bee89a53b06fb70fd1851c1fbe1a40a04d510f0520e96a69a6",
+   "detectors": 612,
+   "observables": 6,
+   "mechanisms": 11796,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.40-6-6-b-z-p0.003": {
+   "source_path": "circuits/40-6-6-b/memory_z.stim",
+   "source_sha256": "db36764a305a3ecbc48fee1c75235689aceeef307d683ca5b894062f3e537c0b",
+   "circuit_sha256": "ff5ce57a126ac954a6c51ddbdc6ec4f4dcb98cc0677ad5a7c86e4f6323a8b6d4",
+   "dem_sha256": "2830206d7607a0cee15a1647f3465bdb2a2ba8de8787b478d8fc2c6a50c52fe3",
+   "detectors": 612,
+   "observables": 6,
+   "mechanisms": 11783,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-4-7-x-p0.003": {
+   "source_path": "circuits/42-4-7/memory_x.stim",
+   "source_sha256": "819e92bd7f36fe13ea004d3070f2a4ac16adeb6ebb5d1879108de715a4aa8502",
+   "circuit_sha256": "fb29ea0562f2ce58dcbd74a088c3543ea4cac8f016330ecd54946639f27d86fd",
+   "dem_sha256": "35bef92b24751441010c5ba3e17cb61d10d45fffcb82e43eee4b5e1dba93ee65",
+   "detectors": 882,
+   "observables": 4,
+   "mechanisms": 17619,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-4-7-z-p0.003": {
+   "source_path": "circuits/42-4-7/memory_z.stim",
+   "source_sha256": "bece54d3afafe692e315107d80de646d882987a26463789c232c428559216149",
+   "circuit_sha256": "bbf4d19923ac41ce50b15018b8c669d1a6e085d0e7e31e533d134efbf785e902",
+   "dem_sha256": "60026f4b88726bba5c707e2b02d36414d5245246972a5b043593b1930bd9fbb6",
+   "detectors": 882,
+   "observables": 4,
+   "mechanisms": 17640,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-6-6-x-p0.004": {
+   "source_path": "circuits/42-6-6/memory_x.stim",
+   "source_sha256": "5ffb020f87167510328497d0e076e14446526c6f26dbe0571172946dc987fce1",
+   "circuit_sha256": "c3d897e6d78a83e5f8fe327ad79eb52defd2eb1bdb29c4b5444f8d181e6358b1",
+   "dem_sha256": "3d38905fbff48ebd46d4f617b419c7874dbd170c87bc4787cf1e73716b320003",
+   "detectors": 648,
+   "observables": 6,
+   "mechanisms": 10748,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-6-6-z-p0.004": {
+   "source_path": "circuits/42-6-6/memory_z.stim",
+   "source_sha256": "6fe5c04baa7c2150992f1fb265fdd44b31d36dcc04c261b005a8e33c9d4634bf",
+   "circuit_sha256": "774dc1714415a5a5113752dec63301e6f49d557f3cd1196d782caee09cf3f112",
+   "dem_sha256": "80db11737093ff60090645794942457a3824eeda7fd9601ad6678dd792dd8edf",
+   "detectors": 648,
+   "observables": 6,
+   "mechanisms": 10757,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-6-6-c-x-p0.004": {
+   "source_path": "circuits/42-6-6-c/memory_x.stim",
+   "source_sha256": "54e938f8572dcb637fd9ebcbe533f723d9e100d56e5331f97a63a9ae421785e4",
+   "circuit_sha256": "294b5632ce16163fcba923830c96bb2b4c6ce8c7411448c68d3880269b9d2b17",
+   "dem_sha256": "7b968b9aed73a1286368d89f4a383458630a1b1a2ecc7d0acad7832e3b6dbf13",
+   "detectors": 756,
+   "observables": 6,
+   "mechanisms": 12214,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-6-6-c-z-p0.004": {
+   "source_path": "circuits/42-6-6-c/memory_z.stim",
+   "source_sha256": "0892b5072b8de8e1d07218256dc79aafd6b391f6c1dbbb8937c179b702cf3962",
+   "circuit_sha256": "72f26bf5438611eb362ec0eb36ad9dc4b6c7d013bbc27fd5464f25d87bb4a257",
+   "dem_sha256": "cd6f4f613a55a461e1b5862ca1cc40feabc2eb3e316256d67a37ba84ee7b7a78",
+   "detectors": 756,
+   "observables": 6,
+   "mechanisms": 12215,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-6-6b-x-p0.004": {
+   "source_path": "circuits/42-6-6b/memory_x.stim",
+   "source_sha256": "b86f1c7371de6f1aa350e8cc3e8b6166ce7db00391df1af06eb958fdb093bf65",
+   "circuit_sha256": "571af64a4855e401303debaec8b5b2049c917e1e8c93add262e120d2dfb5b7c3",
+   "dem_sha256": "5809df690f2fa99b52038ac50bc58eb5a77f9efe5a4cfd74345b20d4b0f973b3",
+   "detectors": 252,
+   "observables": 6,
+   "mechanisms": 9450,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-6-6b-z-p0.004": {
+   "source_path": "circuits/42-6-6b/memory_z.stim",
+   "source_sha256": "fe452b290fad7c84df5d8ca5828dc0d53d77c650e67296db288dc89e51abf014",
+   "circuit_sha256": "a44ee0050e06ebcd471e59783893e07d6ba975151803950e2cb4be0367dc2bda",
+   "dem_sha256": "3529cf9a86c557538b2e76857dfd36aa406c8233f857b276bcd0c30ec4437eda",
+   "detectors": 252,
+   "observables": 6,
+   "mechanisms": 9429,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-6-7-x-p0.003": {
+   "source_path": "circuits/42-6-7/memory_x.stim",
+   "source_sha256": "4e3462a93edd6430660eecd5b3c0a4ac2060a3a603a92eb218820403a767d2e5",
+   "circuit_sha256": "98b6442e7e58115a16ee6f1b6b86443176d0c3a88e411d658024699d95918b69",
+   "dem_sha256": "a1ce6ac91d3984143ef122adf62c6bd87593ff1fbb3e06f1dabe27a5fb537415",
+   "detectors": 1176,
+   "observables": 6,
+   "mechanisms": 21546,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-6-7-z-p0.003": {
+   "source_path": "circuits/42-6-7/memory_z.stim",
+   "source_sha256": "862de22f7081c2779f6e0c49ca6a94d8526367a351d963c7d9550e5831a6e997",
+   "circuit_sha256": "1f00fe22b3bafa7de6bf6903b75e2654e6b5f0f58d6b5e7fcd2d1719862ebda1",
+   "dem_sha256": "0d2888d06dec6842e5c8c163b0c684ad2b1766fb7adfa31978b7c10563e3a03c",
+   "detectors": 1176,
+   "observables": 6,
+   "mechanisms": 21546,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-8-6-x-p0.003": {
+   "source_path": "circuits/42-8-6/memory_x.stim",
+   "source_sha256": "ef47ea113eeaaf8d4c7826f8f8a6e6d681bdc113b90284f487ea68a99a90327b",
+   "circuit_sha256": "6e22435aae440e16f6b0e17490bfcbe5ce3d9798d389d9a917181fc4090741bd",
+   "dem_sha256": "2d0cffc7ec6939fa3a732e29bd784425548e690baf23732b28cf4a61dba51539",
+   "detectors": 1008,
+   "observables": 8,
+   "mechanisms": 18774,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 4
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-8-6-z-p0.003": {
+   "source_path": "circuits/42-8-6/memory_z.stim",
+   "source_sha256": "351b591d262e3053038b4e97cdb2d999c96da25a54c3331bac3c93d6ecd5f3ab",
+   "circuit_sha256": "8cc77457e46eb4829086fcf5c6616ba3f9102d5138a961dfb0dc4bcda9855262",
+   "dem_sha256": "b4a5e9a95714dc73ec48c1f4a938e24feb6041b04c763af046e3cc5e716be4c6",
+   "detectors": 1008,
+   "observables": 8,
+   "mechanisms": 18858,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 4
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-10-6-x-p0.003": {
+   "source_path": "circuits/42-10-6/memory_x.stim",
+   "source_sha256": "a531e9fa7c1e50f15fe89deea9eedf4b5d50492c1632dff451106500e6861ecf",
+   "circuit_sha256": "07c2f02d621ae13e325185d24758e5cdfef54f5d300bfe2b0a812fa2105f16bf",
+   "dem_sha256": "c7a3f89ed3e3bce10c87204db2402e0e709062c7070c37231eb825bc84293cee",
+   "detectors": 768,
+   "observables": 10,
+   "mechanisms": 15405,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 10,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.42-10-6-z-p0.003": {
+   "source_path": "circuits/42-10-6/memory_z.stim",
+   "source_sha256": "3765dad87f4a900cbfdaf76902f126ad92f8ba4017efed7a9af60a6a67186342",
+   "circuit_sha256": "b2fada0b1f5a8394d95c808e645f6bf524fc2bfdd5e1ff178ef4d0849dd614ce",
+   "dem_sha256": "37e191a448968467b17d112d6fc1ac4bc5e8b3bb2383cb7ba5587c1c9caf2335",
+   "detectors": 768,
+   "observables": 10,
+   "mechanisms": 15417,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 10,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.44-4-7-x-p0.004": {
+   "source_path": "circuits/44-4-7/memory_x.stim",
+   "source_sha256": "850857dc32dcdee6b893d541192cb5baf61fc3ecfc0cc017e46d29615fbe8b26",
+   "circuit_sha256": "14ef83686cc0dd5d883356560d20ea8fe1b0ab3f75efc85f6c13ccb1ab8aa833",
+   "dem_sha256": "ac472ee2b7c1fcd3b32d69cede0bda2b2e8cb17976d4e768d029cd3b2b880be3",
+   "detectors": 308,
+   "observables": 4,
+   "mechanisms": 11858,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.44-4-7-z-p0.004": {
+   "source_path": "circuits/44-4-7/memory_z.stim",
+   "source_sha256": "fc7fcbf437fe8fb8f1e3ea525ecd476a71aabf9f37440496e3ec36d97f7cd74a",
+   "circuit_sha256": "10d7a37982642332b7a746f7cf80e842d69edb30d0bbdff8a16f3100f621c18f",
+   "dem_sha256": "2420b040cb824486a9132c4c7dddb2baa133cb88a10252607b0b34c62395f905",
+   "detectors": 308,
+   "observables": 4,
+   "mechanisms": 11858,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.46-8-7-x-p0.003": {
+   "source_path": "circuits/46-8-7/memory_x.stim",
+   "source_sha256": "5daead417c5d2039ad1f2a1de0fe76931d7c23ed101ce9afce0795e3f9ad3f7a",
+   "circuit_sha256": "4a65e0a3d9dc248102d184b001e8234f658c5b411d7dee2694d506f63f3242a4",
+   "dem_sha256": "a95346ef0f7482d75c2b16691d54a76cb52a8c52af04774171323b974928f276",
+   "detectors": 798,
+   "observables": 8,
+   "mechanisms": 17584,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.46-8-7-z-p0.003": {
+   "source_path": "circuits/46-8-7/memory_z.stim",
+   "source_sha256": "8f3173031d8278d2599982ce5b7c2915e1e45045869dfa1ac78360c39c3671e6",
+   "circuit_sha256": "d1fff3bf84583ea6a3b75cbbf563cc6f53ec072dcbbe22b76fc2052f669d5288",
+   "dem_sha256": "1149d3742bd4f92b370363c4e129bdb40d7b27ebc02f4b4893541a094fe01902",
+   "detectors": 798,
+   "observables": 8,
+   "mechanisms": 17617,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-2-7-x-p0.004": {
+   "source_path": "circuits/48-2-7/memory_x.stim",
+   "source_sha256": "b47953a8e08b9fa62d75afa60afbaa02feb58c45ee87f7c180357a592bf589ad",
+   "circuit_sha256": "dc40bbcc421748b6fdf63f1162f2dd93577f650fc5b8e2ff81af5d73df1e041a",
+   "dem_sha256": "0955d4ecfb78928eb580bc677e8d0d765462e027455339fc8b47f90965793418",
+   "detectors": 672,
+   "observables": 2,
+   "mechanisms": 12000,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 2,
+     "expected_redundancy": 1
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-2-7-z-p0.004": {
+   "source_path": "circuits/48-2-7/memory_z.stim",
+   "source_sha256": "f1cc7d711a5e598f1511a036bd5ed4cfc4270dbca8bfc8cba89c62975663c743",
+   "circuit_sha256": "018393bf4c7746008179d11550d1c2419ea106e9c78c7b6298395dbdd8f3ed6d",
+   "dem_sha256": "83675bfce9a6ecb008cbdd2806fb81a3c50f66eebfd147fe92ef70f6372d63a0",
+   "detectors": 672,
+   "observables": 2,
+   "mechanisms": 12000,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 2,
+     "expected_redundancy": 1
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-4-8-x-p0.004": {
+   "source_path": "circuits/48-4-8/memory_x.stim",
+   "source_sha256": "92cab25186c123bfb5d93d5a622eca56c10e37999ab6077bc59224b854e99bdd",
+   "circuit_sha256": "c00e6edac16d4fb0963c7c481e49e1b49d4dd94ae10f5e5dc56cf77bc5c1b0ab",
+   "dem_sha256": "a4a6b98877bbffbdbbb03bbab7039cf11d9ba274327729148b07cd1769c9c0a3",
+   "detectors": 1152,
+   "observables": 4,
+   "mechanisms": 22464,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-4-8-z-p0.004": {
+   "source_path": "circuits/48-4-8/memory_z.stim",
+   "source_sha256": "e965ff7b7db5e1dd6e7a6857949b88873d00855686cad47133d0bc4f7733dff7",
+   "circuit_sha256": "1e2b877ed7623b950e84907a2e2d0c51a32777f2ae485c9957c4734eb617a563",
+   "dem_sha256": "f91f5faa047fd7c923150dcb5e1605efe6a16a0a1ae04e9960571db130c12e93",
+   "detectors": 1152,
+   "observables": 4,
+   "mechanisms": 22464,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-4-8-b-x-p0.004": {
+   "source_path": "circuits/48-4-8-b/memory_x.stim",
+   "source_sha256": "52916169fec2c1066a0fdc649f9306ef5f0ddd065027bab61ad42053c6d582b3",
+   "circuit_sha256": "606a78204464920b13e5b19b678b6e980aa3774ceeb3e7817e646080aa738844",
+   "dem_sha256": "7d91b266608a5dc761c4ee273b675ec56f30c77d9512f6fcfee1d410bd7f4a7a",
+   "detectors": 1152,
+   "observables": 4,
+   "mechanisms": 21932,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-4-8-b-z-p0.004": {
+   "source_path": "circuits/48-4-8-b/memory_z.stim",
+   "source_sha256": "16bd8a8f0d892f1b705a7d2bf2dc959e6a37ee63c3477e6a43c53df1b8b5ff12",
+   "circuit_sha256": "186964f1f55967b94f90aea8e9dbfa247f854abed248ba24ad38fb223dc65105",
+   "dem_sha256": "aafda92c352f8144e5496f6f5923d5c57e5bce414546419a4d1d6e7f3afc0a32",
+   "detectors": 1152,
+   "observables": 4,
+   "mechanisms": 21929,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-6-6-x-p0.003": {
+   "source_path": "circuits/48-6-6/memory_x.stim",
+   "source_sha256": "88e47ba56639e5b8c8abc8155a42baafeee37264cfac1bedc3c472580ad7bcd3",
+   "circuit_sha256": "c831faad54b7212fb451398d68e0c49052762df6aebe2d51f94bb09ccf01adbf",
+   "dem_sha256": "a99b606c0e15c963d2063d7dd3225e2a9840bbd095806d08dfa51d095d2d8648",
+   "detectors": 576,
+   "observables": 6,
+   "mechanisms": 16800,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-6-6-z-p0.003": {
+   "source_path": "circuits/48-6-6/memory_z.stim",
+   "source_sha256": "13ad4ba377fa84ca9148d7fc890f82fae885dc8873a1d7204e73937b11bfc143",
+   "circuit_sha256": "d616b0cabcdda934d256f8cc6a9118170fba22aaed755bcdd8e2b17795954513",
+   "dem_sha256": "88c0e9623b01b4ffd60193ddcb46d6af636b5b7b474ae74d3d7f071da91f208b",
+   "detectors": 576,
+   "observables": 6,
+   "mechanisms": 16800,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-8-6-x-p0.003": {
+   "source_path": "circuits/48-8-6/memory_x.stim",
+   "source_sha256": "913f17d30a38273000beb9e086957ab0541d2f4d955574ac8d2f04baecc57cbe",
+   "circuit_sha256": "73aaf73e3412a2340f4c8cf0b807bba9f64c79c6d22f499dc92ba34d802e3ffe",
+   "dem_sha256": "7f83037f295dd444b97809535e9a57c82902adf94fd6e515c0237c4ecf98c01f",
+   "detectors": 288,
+   "observables": 8,
+   "mechanisms": 12480,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 4
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-8-6-z-p0.003": {
+   "source_path": "circuits/48-8-6/memory_z.stim",
+   "source_sha256": "f912984d2b0a5d1d4280c3fc488d1056df23c184b17230ee42cb7eff9b3eccc2",
+   "circuit_sha256": "139b8d6aacf7bdeb5929dca9447365d29c8b74d297d91820d445e2df29a0c4ca",
+   "dem_sha256": "03a3cfb91923cb3f1ebee1cfd623782b21991b86a6de55166ca16339bd7274b8",
+   "detectors": 288,
+   "observables": 8,
+   "mechanisms": 12480,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 4
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-8-6-b-x-p0.004": {
+   "source_path": "circuits/48-8-6-b/memory_x.stim",
+   "source_sha256": "552507aab99acf44fcd1bf6e6278a527cd51f119949dc20001a8355ecbfabd58",
+   "circuit_sha256": "7f7d5c5e3ad3ad755af970693a051aba0a37f8fb19e5657153eed5c0107c25a1",
+   "dem_sha256": "efbc95050b58ce05bd1797348deeb8736a544e6839088374b5dd67fbd1b8b79f",
+   "detectors": 288,
+   "observables": 8,
+   "mechanisms": 10872,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 4
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-8-6-b-z-p0.004": {
+   "source_path": "circuits/48-8-6-b/memory_z.stim",
+   "source_sha256": "5e2dc73f20a2562700c4d5358e2756a9ebf24ea138d17932e6cb40a92abe7af1",
+   "circuit_sha256": "d6e2f6597a18bc030a5291e42397c69f6f2d006a370e6bac94fa755611ca715b",
+   "dem_sha256": "bf52a20d85f3790060b939e02dde1730522b99e2049bc453234afe79fbcd298d",
+   "detectors": 288,
+   "observables": 8,
+   "mechanisms": 10872,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 4
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-10-6-x-p0.003": {
+   "source_path": "circuits/48-10-6/memory_x.stim",
+   "source_sha256": "39cb5f5f4d11233629e81e4df084230f1866b3674ec83f7e9334ab39bf1e60fd",
+   "circuit_sha256": "3a2407423aac0a922df7a8ee6580d3f97ccba38fd085a6be132462e130f2a621",
+   "dem_sha256": "92d090d9bf172036035838394ff0f09fc5ddeb74a56c60a48dda9255d3cb6061",
+   "detectors": 864,
+   "observables": 10,
+   "mechanisms": 19248,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 10,
+     "expected_redundancy": 5
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.48-10-6-z-p0.003": {
+   "source_path": "circuits/48-10-6/memory_z.stim",
+   "source_sha256": "e70a256064a7b6eaaf946a6b79cc4a015594bdf63712a62fdd80220fbdcd39b5",
+   "circuit_sha256": "4d6b927664384cb0c09c472c80a45efa3fcf21fc65c549b1aa01979f6811a6ab",
+   "dem_sha256": "a0a72a712e3a683f1bb3b4b8d51bca1a399a151ee00e026602201c21a987ba12",
+   "detectors": 864,
+   "observables": 10,
+   "mechanisms": 19248,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 10,
+     "expected_redundancy": 5
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.53-13-6-x-p0.003": {
+   "source_path": "circuits/53-13-6/memory_x.stim",
+   "source_sha256": "6b48d01092fb3f68120209729c12aa34a3b7fdde1dce850d4b64cd3ff112a495",
+   "circuit_sha256": "95cb24533fc02218b357895e4188e647e2cee88112973e7cee8aee857ab97cbd",
+   "dem_sha256": "8c415338e76baf5687f6beb4d6505bdf2b675acc5af0aa15faa3bf5fcbd0df8c",
+   "detectors": 906,
+   "observables": 13,
+   "mechanisms": 16722,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 13,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.53-13-6-z-p0.003": {
+   "source_path": "circuits/53-13-6/memory_z.stim",
+   "source_sha256": "485d2884bd0a6f1cbc71f4042b4e59c0151886fa539c6c4eac7467071e77bac8",
+   "circuit_sha256": "e98a70e417e93cda4516959cd4b169b90f95bffbe95b24f5a18f32f8e13cd9c1",
+   "dem_sha256": "a4e1ad9e14f3c19751ee3d271ca1443784b5a394806e346cb31fd47f32977f2f",
+   "detectors": 906,
+   "observables": 13,
+   "mechanisms": 16718,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 13,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.53-13-6-b-x-p0.003": {
+   "source_path": "circuits/53-13-6-b/memory_x.stim",
+   "source_sha256": "957d0b8ec5c9a262ec89a4a514f558b6cde124f8ffd1bff0b8ac8e4e69bfd6ab",
+   "circuit_sha256": "100d79c0050cd8c8157da7f297d129c352f87067a023e7251b52b3881a3a02c1",
+   "dem_sha256": "524a6dd5d62224c585770d4b569ed01b9092383167e0d4ae5d715a42a15a0a6c",
+   "detectors": 720,
+   "observables": 13,
+   "mechanisms": 17335,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 13,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.53-13-6-b-z-p0.003": {
+   "source_path": "circuits/53-13-6-b/memory_z.stim",
+   "source_sha256": "e2bdb04988f5a086fa8ab9887c76838e2c97c1c8c2fe62bbb101101bf195561b",
+   "circuit_sha256": "b6396dc1fee9462a6f6cbd75e441533eeaba352e8f922bac4fbea8fa1798966f",
+   "dem_sha256": "d99358c296fed9c9d5122c7837e423bf864805d9db9b6dacccfbde59b24188f4",
+   "detectors": 720,
+   "observables": 13,
+   "mechanisms": 17382,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 13,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.54-6-7-x-p0.004": {
+   "source_path": "circuits/54-6-7/memory_x.stim",
+   "source_sha256": "a5ca158f04b3b79bcbba7d12baeb059b315b498230ee8004015b8fb1828d2ca4",
+   "circuit_sha256": "3287aa20573b58ab2ce2aec38b3fc27428b641b46b5112dca21c86a9885c3cfc",
+   "dem_sha256": "dfb61c77bc27fbbbf001d792a244df05f0270f96b5642537825c61b1aaf14a32",
+   "detectors": 1008,
+   "observables": 6,
+   "mechanisms": 19358,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.54-6-7-z-p0.004": {
+   "source_path": "circuits/54-6-7/memory_z.stim",
+   "source_sha256": "8aba044c16951ef738ac9fd33687b41e4fc543956e6ea43cd0b2155f983846da",
+   "circuit_sha256": "f03c954de8ee35e770a4753c0ad2812c27c417e732403b8c8a0167ed32f00f39",
+   "dem_sha256": "991dbd7c940e94f8daf2996a82d406de74dcb9f2267fb05d8d38a49a743e0477",
+   "detectors": 1008,
+   "observables": 6,
+   "mechanisms": 19352,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.54-8-6-x-p0.004": {
+   "source_path": "circuits/54-8-6/memory_x.stim",
+   "source_sha256": "dd6c573378dfc4c04409a5a0e13faf1f10a0e8dd28081367158d177c9ea82c8c",
+   "circuit_sha256": "8e6ff68f698ccca967e11fd695a9e81b17cb29d6ce83641bb5dc5770835c1dcc",
+   "dem_sha256": "02a1cc686b9ed5b4bc1ef6b2f93127b93bd980fefdb361cd29c8d508e157e18f",
+   "detectors": 552,
+   "observables": 8,
+   "mechanisms": 13689,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.54-8-6-z-p0.004": {
+   "source_path": "circuits/54-8-6/memory_z.stim",
+   "source_sha256": "48b49babf18e3896c11c4db94f60602a4e9315c850a3b14ea2a33699db8a66d0",
+   "circuit_sha256": "ab0dbf0706e222d78dd1a14cad04a255416bf839ffa7fa38b8d7aa13fbf7913b",
+   "dem_sha256": "502465ed8895cdadec83e8de18777b1bb3bce03c92ee763cb8b8d4cbd11fa99d",
+   "detectors": 552,
+   "observables": 8,
+   "mechanisms": 13693,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.54-12-6-x-p0.003": {
+   "source_path": "circuits/54-12-6/memory_x.stim",
+   "source_sha256": "454a05ae5ef1fc98c072806db449115f2a225c4f44a9dec158ae97b2e726c483",
+   "circuit_sha256": "a546bf6df152e63d166d3c95b2af63a766d0f1287c9a6f478185c29404ae39e7",
+   "dem_sha256": "079d6262e7c5f7922f84262d5260287838fe71d26dd7d987a37051a8446961f4",
+   "detectors": 324,
+   "observables": 12,
+   "mechanisms": 17901,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 12,
+     "expected_redundancy": 6
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.54-12-6-z-p0.003": {
+   "source_path": "circuits/54-12-6/memory_z.stim",
+   "source_sha256": "92ecd4aaf248d0aed3b35cbca045c606fdf4e921d354f6cc82ce4e61f59ac113",
+   "circuit_sha256": "d3010fe893d76be1c8291c49ecf101fbc8a644f899295f765bfac13236241dd8",
+   "dem_sha256": "8d69fcb6e2bbbcf9c30e054f063191c0a0ac36da729d78b9e7bad3e2b1aee940",
+   "detectors": 324,
+   "observables": 12,
+   "mechanisms": 17901,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 12,
+     "expected_redundancy": 6
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.54-12-6-c-x-p0.003": {
+   "source_path": "circuits/54-12-6-c/memory_x.stim",
+   "source_sha256": "fe4f2cb31e11a258aedc385cffb4c854b2f3d6e6835b833ca180f8155a0bd246",
+   "circuit_sha256": "d7e2b58ef2302bf498d5795b6ffa593a6c2362f294ced3d40d0fc4f9f16c7a7c",
+   "dem_sha256": "113124c5cd5b44a47ba8bccdefc4327b6aa8dacfefa44b626799eec3493162ff",
+   "detectors": 756,
+   "observables": 12,
+   "mechanisms": 14376,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 12,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.54-12-6-c-z-p0.003": {
+   "source_path": "circuits/54-12-6-c/memory_z.stim",
+   "source_sha256": "c8a075a8630126a3e654174ed96b6b593f7ea9a04addd7dc900f9fc131528ddd",
+   "circuit_sha256": "710f92371293a070b8b537689689ab3d8e8888f2d01684591b7dd60e8a87c3d8",
+   "dem_sha256": "cb935fa9bf8f9b8ce566b122bbc6c4292dbaf54ec49d87f812355421a4c2faa9",
+   "detectors": 756,
+   "observables": 12,
+   "mechanisms": 14388,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 12,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.54-12-7-b-x-p0.003": {
+   "source_path": "circuits/54-12-7-b/memory_x.stim",
+   "source_sha256": "76b3cccd69b0009857c718dcaccfeab49df2d902c1eb3e512164a2d26dff190d",
+   "circuit_sha256": "e0b52ce20d255d22686bb07ee263a0f02a0d5423960dc7b37cb50ed39ade3543",
+   "dem_sha256": "73740260f0a199c3f7ccdfdfdc31739878b61b449a8395e8278b68deff4912b6",
+   "detectors": 1428,
+   "observables": 12,
+   "mechanisms": 24923,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 12,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.54-12-7-b-z-p0.003": {
+   "source_path": "circuits/54-12-7-b/memory_z.stim",
+   "source_sha256": "49b47cc3a1305034de78d64cbbbc2ada628e573e2e9a43c9561b3773d328bc2d",
+   "circuit_sha256": "3c663a07c4b4a118ca3adf7f667758e4832f046fde21d3c3c2c45fd3b63e21d8",
+   "dem_sha256": "dd58a90bcbabefaa0f169a9f861dceb38c4dccc477dc446f313ea678e7ddcb3b",
+   "detectors": 1428,
+   "observables": 12,
+   "mechanisms": 24949,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 12,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.56-2-8-x-p0.004": {
+   "source_path": "circuits/56-2-8/memory_x.stim",
+   "source_sha256": "eb20eea2b726cbc27fa0cab760e0853c04d7e7f0d5e63d93176dda42617928bf",
+   "circuit_sha256": "16aaff9049f412e42fa3264beb909a2981694181543f038f010230087c046caa",
+   "dem_sha256": "fc183b2797eeca429c3fc9769edfdecb0bb7ab192907fc22978384937e48d686",
+   "detectors": 896,
+   "observables": 2,
+   "mechanisms": 17920,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 2,
+     "expected_redundancy": 1
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.56-2-8-z-p0.004": {
+   "source_path": "circuits/56-2-8/memory_z.stim",
+   "source_sha256": "53159ca058bca57e5e57567a9dae26e869c119ed7938a9e983a92914497fe07d",
+   "circuit_sha256": "74beb21b44adf50ccbf705979706303b662b440adb84103c5d0d3d786743dc27",
+   "dem_sha256": "1c99f0d54333fc695c05b36919dbd2bc60c88954e7bf42c7c3893b92f27f0079",
+   "detectors": 896,
+   "observables": 2,
+   "mechanisms": 17920,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 2,
+     "expected_redundancy": 1
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.56-6-8-x-p0.004": {
+   "source_path": "circuits/56-6-8/memory_x.stim",
+   "source_sha256": "cc747e70befec69dda5555f923b03702529eee0ec01dbe9219c9a04584b8934a",
+   "circuit_sha256": "1a1367ad74071b4f31b6e2ec9d3c80ccb316fbaceb29a8cad6e5d217fef9ce19",
+   "dem_sha256": "66d7a4844fd8362d2c674c911943d641a3d5373bda7a2db6a3ea148764b74099",
+   "detectors": 1344,
+   "observables": 6,
+   "mechanisms": 22232,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.56-6-8-z-p0.004": {
+   "source_path": "circuits/56-6-8/memory_z.stim",
+   "source_sha256": "9323dcd35824b651bbb8164376991dda8b294dee03b3efaca141514918427d52",
+   "circuit_sha256": "66d87da74acb042de9eefe1ee26c70fa7269b234f64aeac3f0bf2dcdcfe311f7",
+   "dem_sha256": "195a33e2e993548235f86386305faf571e84259fa46af3c529c57f4bd13536e0",
+   "detectors": 1344,
+   "observables": 6,
+   "mechanisms": 22232,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.56-14-6-x-p0.003": {
+   "source_path": "circuits/56-14-6/memory_x.stim",
+   "source_sha256": "a34be50056538b243ffd1b92876e97df7270c348a82b9df1034ed5b0f4058981",
+   "circuit_sha256": "e5a42f756b1f91ae1f24a87021b65ad9ac097d256c4b37bf8b74e1dd682a1970",
+   "dem_sha256": "727f936eadd2f29f4389c259b45d66f82bf0fc358211eaa0fd242e64b59ef258",
+   "detectors": 1008,
+   "observables": 14,
+   "mechanisms": 22764,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 14,
+     "expected_redundancy": 7
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.56-14-6-z-p0.003": {
+   "source_path": "circuits/56-14-6/memory_z.stim",
+   "source_sha256": "1f21c64291c7872312556b8aba31f7ee9ebec5519b3cf506c823cc356b42de5d",
+   "circuit_sha256": "891901e2f937a6e43fcd99de369003c5a3d4c9b355fb6bd3a7167492de10afb5",
+   "dem_sha256": "c4079786002ee4427e2497d5c7ebd5836f9327963919552cd89be66e934ba77f",
+   "detectors": 1008,
+   "observables": 14,
+   "mechanisms": 22708,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 14,
+     "expected_redundancy": 7
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.60-4-8-x-p0.004": {
+   "source_path": "circuits/60-4-8/memory_x.stim",
+   "source_sha256": "26b270336761a5c0671f89af4b0f9ad4ec5a0281a65631233389b63642c4d1a7",
+   "circuit_sha256": "cc5f4a32e000eb66a4eec3cb07b094d90147754effd7cda4ebdf97ee54173f16",
+   "dem_sha256": "b7bfd6432c2927952304af60c080b7b15c65cc28db3a1928f4f665954a0310c3",
+   "detectors": 960,
+   "observables": 4,
+   "mechanisms": 17280,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.60-4-8-z-p0.004": {
+   "source_path": "circuits/60-4-8/memory_z.stim",
+   "source_sha256": "33f8f421ad5cae8438f290adc9592b03442b2f6c1e87935f1faabf278daf7507",
+   "circuit_sha256": "780992aff5e4b3d565f32729db429a9a013f3349156866b3d228b815d2894a28",
+   "dem_sha256": "a7f81050c352d2294f6166ff2a87e5c923144c22b0cdc444dde4cbe11979f70f",
+   "detectors": 960,
+   "observables": 4,
+   "mechanisms": 17280,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.60-8-6-x-p0.004": {
+   "source_path": "circuits/60-8-6/memory_x.stim",
+   "source_sha256": "43606399831fce42a119007d3f3b79921baa8b5ebe2beb03af26c7318238adbc",
+   "circuit_sha256": "68f3ebdb618091267596efebd40f7339a8e6359042e55b9bcda1ec5954d6a83c",
+   "dem_sha256": "ed1069f415e78c449df89e3f7963ee5847868f5e16f6f6f53a05d66b71cc98e6",
+   "detectors": 360,
+   "observables": 8,
+   "mechanisms": 13350,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 4
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.60-8-6-z-p0.004": {
+   "source_path": "circuits/60-8-6/memory_z.stim",
+   "source_sha256": "42cfc9bf08e22011feca439b41c21d643acaedb0ab04e1bdbc5f1a54253da568",
+   "circuit_sha256": "fccb48f5631a5364f6356e93628a2101a21f46aead9d30458253aa867b7bcc0c",
+   "dem_sha256": "c783569eaf8b8f655b3e69f4074ad1f48bd31ef9206c0261fcc06871a9ffa5e7",
+   "detectors": 360,
+   "observables": 8,
+   "mechanisms": 13350,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 4
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.60-18-6-x-p0.003": {
+   "source_path": "circuits/60-18-6/memory_x.stim",
+   "source_sha256": "4c49429b5019dc66900c8728ffac873865390dea6ce902e1e71287ba462a2779",
+   "circuit_sha256": "fff178a97516e25b8dac13b227ad7f99a37f7336d57f02839e0b756279be043b",
+   "dem_sha256": "00a930c60850236babc7f27edcef355ecee12de29dabe981d0a4f5dda0b5e735",
+   "detectors": 756,
+   "observables": 18,
+   "mechanisms": 16319,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 18,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.60-18-6-z-p0.003": {
+   "source_path": "circuits/60-18-6/memory_z.stim",
+   "source_sha256": "e0061daf69365dfb51f906fb9264649bc5fb9e1e15ddbbcf1f3ade86823534e7",
+   "circuit_sha256": "d9b072727cab8f8eb3aa2c537a8ca793d33f46328a583c1a120d21ecfe49bcd2",
+   "dem_sha256": "87212a8472de66391d61fade2c584a9e38c835c8336c278eabea08b2baa58a60",
+   "detectors": 756,
+   "observables": 18,
+   "mechanisms": 16337,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 18,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.62-10-6-x-p0.004": {
+   "source_path": "circuits/62-10-6/memory_x.stim",
+   "source_sha256": "83ea6d2a16c10c1edb5b61ae35d9449576c639af9998c0630463fe400015aea7",
+   "circuit_sha256": "bed35f6e187f2d1d0c34b0dbedaf22adfd40653de415a0773346a6d8fbf7f4bb",
+   "dem_sha256": "15b15ab2edc8948a2c4ec2499f4810783d560b1bd3a4035ac6bde8308349b96b",
+   "detectors": 372,
+   "observables": 10,
+   "mechanisms": 13919,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 10,
+     "expected_redundancy": 5
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.62-10-6-z-p0.004": {
+   "source_path": "circuits/62-10-6/memory_z.stim",
+   "source_sha256": "a01a8f9607cca78b15ecba412a54ee6ae9e1e212fce06c09b3edbe4aa4bc8687",
+   "circuit_sha256": "432ef02af2fd46161c8df471918b272b912b520e3b32b5efc9a3db7ba7170a03",
+   "dem_sha256": "308f4172843dd6d9a775e51cfb53080c69937ad60f1dbb156391c766b8e75098",
+   "detectors": 372,
+   "observables": 10,
+   "mechanisms": 13950,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 10,
+     "expected_redundancy": 5
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.64-6-8-x-p0.004": {
+   "source_path": "circuits/64-6-8/memory_x.stim",
+   "source_sha256": "06620fbe56ff9afc3de8f87c2a1b5442ae23761a83e4de11484935585a9d0272",
+   "circuit_sha256": "fd823c9744b1765a87eaf63dba976ca990a8a61ed35671e01ebe0713c9b74f0b",
+   "dem_sha256": "9f1fb7ee056c4be8801571567f51ef2b5b90c701a55faaaddf3eba472d0b5563",
+   "detectors": 1024,
+   "observables": 6,
+   "mechanisms": 20480,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.64-6-8-z-p0.004": {
+   "source_path": "circuits/64-6-8/memory_z.stim",
+   "source_sha256": "1e7d8ea0679ce4b8d969c48c06fb19dd9d746c6c2320e57cf62165ca835bd7ba",
+   "circuit_sha256": "1b7e9128254f4f0f1fb355666be43fa7ee7207dc2e984d7a3759fc15c32fefce",
+   "dem_sha256": "e9eef7f9f44e094c4cf72fd1b9831e30e3d1a1d1f584d0d8e541fb089b0e7bd6",
+   "detectors": 1024,
+   "observables": 6,
+   "mechanisms": 20480,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 3
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.70-8-7-x-p0.004": {
+   "source_path": "circuits/70-8-7/memory_x.stim",
+   "source_sha256": "dca9143686a54fede7b6d947ce1721d3f75586489576d024f801ab46dec69478",
+   "circuit_sha256": "1f7d57b48c8c8a205277322b9360c05892b9ba24532311154114e9bd936e26b5",
+   "dem_sha256": "8e6e7e8b871990734cc5c706adef53b61e16666f2614ede5f711daf64cdb907a",
+   "detectors": 1274,
+   "observables": 8,
+   "mechanisms": 24044,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.70-8-7-z-p0.004": {
+   "source_path": "circuits/70-8-7/memory_z.stim",
+   "source_sha256": "d2e211cfd4994097fdb770884973ce8967c09aa88ae3c2480c53313cce4ca66e",
+   "circuit_sha256": "a4bdb185da8c9206bd07398db0d1a92a17b7ca69f506ef1b0a400cf3365b3240",
+   "dem_sha256": "9c39d855d3d1858b2a6474fb107d656edf787b96ee388ac1b51b786bf43596f5",
+   "detectors": 1274,
+   "observables": 8,
+   "mechanisms": 24044,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.70-10-6-x-p0.004": {
+   "source_path": "circuits/70-10-6/memory_x.stim",
+   "source_sha256": "bafaf19de77397e92e95a03ffbcaac77f426b3bfd0b3dc006a08672de30ab093",
+   "circuit_sha256": "34863d85cc6eff64869a12cdbc8c15754bbdbae827fbe915cfe5539c0bc4e00e",
+   "dem_sha256": "4fcb6299722568d6a3b8cbb6e0097b05f09001612bab7dd0c9ff9462a112c47a",
+   "detectors": 840,
+   "observables": 10,
+   "mechanisms": 20963,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 10,
+     "expected_redundancy": 5
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.70-10-6-z-p0.004": {
+   "source_path": "circuits/70-10-6/memory_z.stim",
+   "source_sha256": "ba572504435abedd8fd03063c1a7ec4fb680f81e65b9e9bcca23319173a19575",
+   "circuit_sha256": "50d53071c6e647753d53d3fb038935bef1d151087c4e27686b8f84e51b03f2a0",
+   "dem_sha256": "90c977dd56a5726b7968dc64ae36290bb90a90df60920ec501411b490c9e59b4",
+   "detectors": 840,
+   "observables": 10,
+   "mechanisms": 20845,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 10,
+     "expected_redundancy": 5
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.72-6-6-x-p0.004": {
+   "source_path": "circuits/72-6-6/memory_x.stim",
+   "source_sha256": "3eee4929984314c44f3bd52beff9dccaca33d684a87714dee619e9a45c54270b",
+   "circuit_sha256": "0fa2ab633024953dff6795456d913ea2d1816e4511214c5cc1ea58ceba06c92c",
+   "dem_sha256": "5e377f4f95c51b6665e67edf9afbd4cb1fb6903948a036029733d22a112f53f0",
+   "detectors": 1097,
+   "observables": 6,
+   "mechanisms": 14475,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.72-6-6-z-p0.004": {
+   "source_path": "circuits/72-6-6/memory_z.stim",
+   "source_sha256": "07f38143718cf3464aa2561bcb614d8344731954691429ed746948e62c8d602e",
+   "circuit_sha256": "fcb275afa5553a30bb1f084bacb16f61eac4551d7e5dfdab9b8f4c6330abbc3b",
+   "dem_sha256": "ae7695a5a03569f0d9bb4644ae489aa6916d9f830b129ddd83fab2e621afe4fe",
+   "detectors": 1099,
+   "observables": 6,
+   "mechanisms": 14457,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 6,
+     "expected_redundancy": 5
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.72-8-7-x-p0.004": {
+   "source_path": "circuits/72-8-7/memory_x.stim",
+   "source_sha256": "f74ba7c3591118af0af582dd918777b75aa3e0165c0e22f1a2dbb8bd8cf0d1d8",
+   "circuit_sha256": "f96179c69ddd0b30deb55ef275c5dd1c357f2c6ffe3a15d5f8cb63a29c8e2f9b",
+   "dem_sha256": "8db2c9d65428eb52c9a09d26b5d4db9c6a4d96908287e74c647e4d0837d15c75",
+   "detectors": 504,
+   "observables": 8,
+   "mechanisms": 19314,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 4
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.72-8-7-z-p0.004": {
+   "source_path": "circuits/72-8-7/memory_z.stim",
+   "source_sha256": "8f05f3f0ac1370f60dddba012adee1b92668728f1e04a5e10e3e3c4ec15f9708",
+   "circuit_sha256": "9f2a35bb741c0930ff1709527093bd63033498ad04e552181df3245f3597c1ff",
+   "dem_sha256": "6f9d05aa65dba9aae8521747021fa777684491bc27f8d78b81d6fba164a17a90",
+   "detectors": 504,
+   "observables": 8,
+   "mechanisms": 19314,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 8,
+     "expected_redundancy": 4
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "surface-memory.64-2-8-x-p0.005": {
+   "source_path": "circuits/64-2-8/memory_x.stim",
+   "source_sha256": "2c4e9e38a136d30a1c3223456582e9edf5bde2c5548ef436202f16a6f112bf21",
+   "circuit_sha256": "65ddd8ef3c817d3497c7544e6f255e686916b7889584e63fc790d290202d1d2b",
+   "dem_sha256": "1d7993bd2c891669d389c6a5e14f15815bfe9906cdce175cbf815f20eaf5a7f4",
+   "detectors": 512,
+   "observables": 2,
+   "mechanisms": 11568,
+   "emlint": {
+    "profile": "graphlike",
+    "extra_checks": [
+     "null_mechanism"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 2,
+     "expected_redundancy": 1
+    },
+    "dem_options": {
+     "decompose_errors": true
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "surface-memory.64-2-8-z-p0.005": {
+   "source_path": "circuits/64-2-8/memory_z.stim",
+   "source_sha256": "6066d1ffd71a91a68c7bbeedb77a28327202a0dede15aadcd00acab086fd5b3f",
+   "circuit_sha256": "d0e848fbb113d994c612997f543b437e733b441b74b00b30a790c4e79b3d7aa4",
+   "dem_sha256": "d058fe3399b4b7325216f0b157988dc7ccd7c2704c75e68906a529097e6a380a",
+   "detectors": 512,
+   "observables": 2,
+   "mechanisms": 11568,
+   "emlint": {
+    "profile": "graphlike",
+    "extra_checks": [
+     "null_mechanism"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 2,
+     "expected_redundancy": 1
+    },
+    "dem_options": {
+     "decompose_errors": true
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "surface-memory.81-1-9-x-p0.005": {
+   "source_path": "circuits/81-1-9/memory_x.stim",
+   "source_sha256": "97427358751b951bd868f96fbe429fae7e593ee1f2fd7bb5065cb42529b3fce6",
+   "circuit_sha256": "02d6c28c7178cf1a5fec11788795eeac41b798d02bd59fac86fdd3b00b691668",
+   "dem_sha256": "e667b63e6219a0956adacdc7f126fe4b82c7ad10779564702bad9e26f6948311",
+   "detectors": 720,
+   "observables": 1,
+   "mechanisms": 13831,
+   "emlint": {
+    "profile": "graphlike",
+    "extra_checks": [
+     "null_mechanism"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 1,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": true
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "skipped"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "skipped"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "surface-memory.81-1-9-z-p0.005": {
+   "source_path": "circuits/81-1-9/memory_z.stim",
+   "source_sha256": "e1e824e727c09e35b7dac98372549051aa52bcfcd4604083a1b16f4f7347b9e8",
+   "circuit_sha256": "9b2df1e5711927c9d327c1fde36708dd5159c4889fab29b5290d2d5f0fde11f0",
+   "dem_sha256": "b181a412f5a6826a2eec888f8c8a9f59e28d6881e6939e9949284b3a41dac2fa",
+   "detectors": 720,
+   "observables": 1,
+   "mechanisms": 13823,
+   "emlint": {
+    "profile": "graphlike",
+    "extra_checks": [
+     "null_mechanism"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 1,
+     "expected_redundancy": 0
+    },
+    "dem_options": {
+     "decompose_errors": true
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "skipped"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "skipped"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "surface-memory.82-2-9-x-p0.005": {
+   "source_path": "circuits/82-2-9/memory_x.stim",
+   "source_sha256": "02b3c4e26d16bcaabd6467cdce989b3e79c5c80a783b9057c302d52017619522",
+   "circuit_sha256": "252a0c7511d6bf7d6d06c27d13b1b457731024943f01ee5847c3986a008f97b1",
+   "dem_sha256": "13cf0a93c924b82e5dda38c219f1c54f017bd512420c292cc104a8ab0762774f",
+   "detectors": 738,
+   "observables": 2,
+   "mechanisms": 15990,
+   "emlint": {
+    "profile": "graphlike",
+    "extra_checks": [
+     "null_mechanism"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 2,
+     "expected_redundancy": 1
+    },
+    "dem_options": {
+     "decompose_errors": true
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "surface-memory.82-2-9-z-p0.005": {
+   "source_path": "circuits/82-2-9/memory_z.stim",
+   "source_sha256": "5e60eed5818033f0e62eca55d193d8d7e7399a4c4e08f2aaee642d06eb6efa0a",
+   "circuit_sha256": "7212ccac52d2797233800487839b37ee13bc1ed816ce3dd698110e4b029393d8",
+   "dem_sha256": "9fe383bd73444db06d40ec6aee4bf9646e0acdc33eb15bc035425f54c5e2aaba",
+   "detectors": 738,
+   "observables": 2,
+   "mechanisms": 15990,
+   "emlint": {
+    "profile": "graphlike",
+    "extra_checks": [
+     "null_mechanism"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 2,
+     "expected_redundancy": 1
+    },
+    "dem_options": {
+     "decompose_errors": true
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "surface-memory.84-2-9-x-p0.005": {
+   "source_path": "circuits/84-2-9/memory_x.stim",
+   "source_sha256": "25c09d22a08faf50cf35ca9a6b4c405ba1bb611f140321a67256711d927c05cc",
+   "circuit_sha256": "9dc57fa7c4d42db1c01fd90b245dc870f0ff41703c78e48914d2d0bb98592ac2",
+   "dem_sha256": "bea7faaa074184f38d20d3634a9b892fb3453a95a0e61c692080d4164ea157f4",
+   "detectors": 756,
+   "observables": 2,
+   "mechanisms": 16380,
+   "emlint": {
+    "profile": "graphlike",
+    "extra_checks": [
+     "null_mechanism"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 2,
+     "expected_redundancy": 1
+    },
+    "dem_options": {
+     "decompose_errors": true
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "surface-memory.84-2-9-z-p0.005": {
+   "source_path": "circuits/84-2-9/memory_z.stim",
+   "source_sha256": "c3e990bbb31c101a1237fcfbc3cc4c7c91dbad24a1f4516c8deed7da8a31df9f",
+   "circuit_sha256": "955bce80843517739d79c4f2b464b801edc8fd04c1244aa179a576c011aa4018",
+   "dem_sha256": "93629a2641eb3a5f41a91e5b1a176f0f60c3e84e77de9bd807ea8f063c9f07f4",
+   "detectors": 756,
+   "observables": 2,
+   "mechanisms": 16380,
+   "emlint": {
+    "profile": "graphlike",
+    "extra_checks": [
+     "null_mechanism"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 2,
+     "expected_redundancy": 1
+    },
+    "dem_options": {
+     "decompose_errors": true
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "fail (info)",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM009": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass",
+     "DEM015": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  }
+ }
+}

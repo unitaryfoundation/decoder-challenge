@@ -32,6 +32,9 @@ run-name: official ${{ inputs.submission_id }}
 #              after the reruns, for claimed tasks whose claimant finished only. A failed is-a or
 #              is-b holds decide-a or final until it is rerun: a missing decode is never a loss.
 #   decide-a   Holm over the four ranked tasks and the 5% bar: which tasks go on to seed B
+#   held-out   for a general entry from suite version 0.2: one job per code that prepare drew from the public
+#              held-out pool, with fresh shots, serial BP+LSD-0 as the reference and then the entry. Reported
+#              only: no verdict reads it, but final waits for it, so a lost job is rerun and never dropped
 #   stage-b    the replication run, for those tasks only (and leader-b, and rerun-b for a DNF there,
 #              of the claimant or the reigning record)
 #   final      the significance rule and the hashed result envelope
@@ -92,6 +95,7 @@ jobs:
       pull-requests: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      held_out: ${{ steps.plan.outputs.held_out }}
       main_sha: ${{ steps.main.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -170,6 +174,8 @@ jobs:
           matrix=$(python3 evaluator/official.py prepare --candidate candidate --id "$SID" --commit "$SHA" \
             --out candidate/plan.json "${rerun[@]}")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          held_out=$(python3 evaluator/official.py held-out --plan candidate/plan.json)
+          echo "held_out=$held_out" >> "$GITHUB_OUTPUT"
           cat candidate/plan.json
       # RULES.md: claims are judged one at a time, against the attempt ledger and the leaders on main. A
       # results pull request not yet merged leaves both stale, so a claiming run waits for every open one
@@ -241,6 +247,7 @@ jobs:
           TASK: ${{ matrix.task }}
           SHARD: ${{ matrix.shard }}
           ROLE: ${{ matrix.role }}
+          CODE: ${{ matrix.code }}
           SID: ${{ inputs.submission_id }}
         run: |
           plan=candidate/plan.json
@@ -283,6 +290,11 @@ jobs:
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
                 --regime "$reg" --task "$TASK" --stage "$stage" --shard "$SHARD" --inputs-from "results/$(unit "$stage")" \
                 --leader-is-only --out out ;;
+            held-out)
+              # Only the drawn code is built, against its pin in suite/HELD_OUT_MANIFEST.json.
+              python suite/build.py --board "$RUNNER_TEMP/qldpc" --held-out "$CODE"
+              python evaluator/evaluate.py held-out --submission "$sub" --submission-id "$SID" --decoder "$dec" \
+                --code "$CODE" --out out ;;
             decide-a)
               python evaluator/evaluate.py adjudicate --claim "$plan" --results results --stage A --out out
               echo "matrix=$(python evaluator/official.py stage-b --plan "$plan" --stage-a out/stage-a.json)" >> "$GITHUB_OUTPUT"
@@ -308,6 +320,19 @@ jobs:
       fail-fast: false
       max-parallel: 40
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps: *evaluator
+
+  # Reported, never ranked. Nothing is drawn for an instance_specific entry, for the fresh seed pair of an
+  # earlier attempt, or before suite version 0.2: the matrix is then empty and the job is skipped.
+  held-out:
+    needs: [prepare, checks]
+    if: needs.checks.outputs.passed == 'true' && fromJSON(needs.prepare.outputs.held_out).include[0] != null
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 40
+      matrix: ${{ fromJSON(needs.prepare.outputs.held_out) }}
     steps: *evaluator
 
   leader-a:
@@ -530,9 +555,11 @@ jobs:
   # succeeded: one that failed, was cancelled or was skipped holds final until it is rerun. plan-is-b succeeds
   # only after dnf-b did and rerun-b did or had nothing to do. adjudicate also refuses a missing seed B.
   final:
-    needs: [prepare, decide-a, stage-b, leader-b, rerun-b, plan-is-b, is-b]
+    needs: [prepare, checks, held-out, decide-a, stage-b, leader-b, rerun-b, plan-is-b, is-b]
     if: >-
-      always() && needs.decide-a.result == 'success' && (
+      always() && needs.decide-a.result == 'success'
+      && (needs.held-out.result == 'success' || needs.checks.outputs.passed != 'true'
+      || fromJSON(needs.prepare.outputs.held_out).include[0] == null) && (
       fromJSON(needs.decide-a.outputs.matrix).include[0] == null
       || (needs.stage-b.result == 'success' && needs.leader-b.result == 'success'
       && needs.plan-is-b.result == 'success'

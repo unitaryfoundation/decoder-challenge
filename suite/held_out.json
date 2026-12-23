@@ -1,0 +1,82 @@
+{
+ "about": "The public pool of held-out codes (RULES.md, \"Held-out codes\"). From suite version 0.2, each official run of a general entry draws a few at random and reports how it does on them. Never ranked.",
+ "selection": "Every CSS code of the qLDPC Code Challenge at the commit suite.json pins that is in no task and not a v0.2 candidate, has a committed memory circuit of d rounds whose circuit distance equals d in both bases, meets the limits under rule, and builds with no emlint warning. qldpc-memory takes the codes a matching decoder cannot decode, surface-memory those where every qubit is in at most two checks of each type. No decoder's results were used to choose them. The physical error rate is 0.004 for the qldpc-memory codes with checks of weight at most 6, 0.003 for those of weight 7 or 8, and 0.005 for the surface-memory codes.",
+ "rule": {
+  "n": {
+   "qldpc-memory": [
+    40,
+    72
+   ],
+   "surface-memory": [
+    40,
+    100
+   ]
+  },
+  "d": {
+   "qldpc-memory": [
+    6,
+    8
+   ],
+   "surface-memory": [
+    7,
+    9
+   ]
+  },
+  "max_check_weight": 8,
+  "max_mechanisms": 25000
+ },
+ "draw": {
+  "qldpc-memory": 3,
+  "surface-memory": 1
+ },
+ "shots_per_basis": {
+  "qldpc-memory": 300,
+  "surface-memory": 1500
+ },
+ "reference_cap_seconds": 1800,
+ "codes": [
+  {"track": "qldpc-memory", "code": "40-2-8", "p": 0.004, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "qldpc-memory", "code": "40-4-8", "p": 0.003, "redundancy": {"X": 2, "Z": 2}},
+  {"track": "qldpc-memory", "code": "40-6-6", "p": 0.003, "redundancy": {"X": 3, "Z": 3}},
+  {"track": "qldpc-memory", "code": "40-6-6-b", "p": 0.003, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "qldpc-memory", "code": "42-4-7", "p": 0.003, "redundancy": {"X": 2, "Z": 2}},
+  {"track": "qldpc-memory", "code": "42-6-6", "p": 0.004, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "qldpc-memory", "code": "42-6-6-c", "p": 0.004, "redundancy": {"X": 3, "Z": 3}},
+  {"track": "qldpc-memory", "code": "42-6-6b", "p": 0.004, "redundancy": {"X": 3, "Z": 3}},
+  {"track": "qldpc-memory", "code": "42-6-7", "p": 0.003, "redundancy": {"X": 3, "Z": 3}},
+  {"track": "qldpc-memory", "code": "42-8-6", "p": 0.003, "redundancy": {"X": 4, "Z": 4}},
+  {"track": "qldpc-memory", "code": "42-10-6", "p": 0.003, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "qldpc-memory", "code": "44-4-7", "p": 0.004, "redundancy": {"X": 2, "Z": 2}},
+  {"track": "qldpc-memory", "code": "46-8-7", "p": 0.003, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "qldpc-memory", "code": "48-2-7", "p": 0.004, "redundancy": {"X": 1, "Z": 1}},
+  {"track": "qldpc-memory", "code": "48-4-8", "p": 0.004, "redundancy": {"X": 2, "Z": 2}},
+  {"track": "qldpc-memory", "code": "48-4-8-b", "p": 0.004, "redundancy": {"X": 2, "Z": 2}},
+  {"track": "qldpc-memory", "code": "48-6-6", "p": 0.003, "redundancy": {"X": 3, "Z": 3}},
+  {"track": "qldpc-memory", "code": "48-8-6", "p": 0.003, "redundancy": {"X": 4, "Z": 4}},
+  {"track": "qldpc-memory", "code": "48-8-6-b", "p": 0.004, "redundancy": {"X": 4, "Z": 4}},
+  {"track": "qldpc-memory", "code": "48-10-6", "p": 0.003, "redundancy": {"X": 5, "Z": 5}},
+  {"track": "qldpc-memory", "code": "53-13-6", "p": 0.003, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "qldpc-memory", "code": "53-13-6-b", "p": 0.003, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "qldpc-memory", "code": "54-6-7", "p": 0.004, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "qldpc-memory", "code": "54-8-6", "p": 0.004, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "qldpc-memory", "code": "54-12-6", "p": 0.003, "redundancy": {"X": 6, "Z": 6}},
+  {"track": "qldpc-memory", "code": "54-12-6-c", "p": 0.003, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "qldpc-memory", "code": "54-12-7-b", "p": 0.003, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "qldpc-memory", "code": "56-2-8", "p": 0.004, "redundancy": {"X": 1, "Z": 1}},
+  {"track": "qldpc-memory", "code": "56-6-8", "p": 0.004, "redundancy": {"X": 3, "Z": 3}},
+  {"track": "qldpc-memory", "code": "56-14-6", "p": 0.003, "redundancy": {"X": 7, "Z": 7}},
+  {"track": "qldpc-memory", "code": "60-4-8", "p": 0.004, "redundancy": {"X": 2, "Z": 2}},
+  {"track": "qldpc-memory", "code": "60-8-6", "p": 0.004, "redundancy": {"X": 4, "Z": 4}},
+  {"track": "qldpc-memory", "code": "60-18-6", "p": 0.003, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "qldpc-memory", "code": "62-10-6", "p": 0.004, "redundancy": {"X": 5, "Z": 5}},
+  {"track": "qldpc-memory", "code": "64-6-8", "p": 0.004, "redundancy": {"X": 3, "Z": 3}},
+  {"track": "qldpc-memory", "code": "70-8-7", "p": 0.004, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "qldpc-memory", "code": "70-10-6", "p": 0.004, "redundancy": {"X": 5, "Z": 5}},
+  {"track": "qldpc-memory", "code": "72-6-6", "p": 0.004, "redundancy": {"X": 2, "Z": 5}},
+  {"track": "qldpc-memory", "code": "72-8-7", "p": 0.004, "redundancy": {"X": 4, "Z": 4}},
+  {"track": "surface-memory", "code": "64-2-8", "p": 0.005, "redundancy": {"X": 1, "Z": 1}},
+  {"track": "surface-memory", "code": "81-1-9", "p": 0.005, "redundancy": {"X": 0, "Z": 0}},
+  {"track": "surface-memory", "code": "82-2-9", "p": 0.005, "redundancy": {"X": 1, "Z": 1}},
+  {"track": "surface-memory", "code": "84-2-9", "p": 0.005, "redundancy": {"X": 1, "Z": 1}}
+ ]
+}

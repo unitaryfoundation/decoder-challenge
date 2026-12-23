@@ -536,6 +536,26 @@ def rescore_line(r):
             "recomputed from its archived arrays.</p>")
 
 
+def held_out_section(held):
+    """The held-out codes an official run drew for a general entry, or nothing. Reported, never ranked."""
+    if not held:
+        return ""
+    rows = []
+    for code, r in sorted(held.items()):
+        cl, ref = r["decoders"]["claimant"], r["decoders"]["reference"]
+        pair = r.get("paired")
+        rows.append([esc(code), f"{r['p']:g}", f"DNF: {esc(cl.get('error') or 'no result')}" if cl.get("dnf")
+                     else _counts(cl["pooled"]), _counts(ref["pooled"]),
+                     f"{pair['wins']:,} / {pair['losses']:,}" if pair else "-"])
+    return ("<h2>Held-out codes</h2><p>Codes in no task, drawn at random from the "
+            f"<a href='{REPO}/suite/held_out.json'>public pool</a> once the submission was fixed. Reported, never "
+            "ranked. Both decoders ran on the same shots.</p>"
+            + board_table([("Code", "Code", ""), ("p", "p", "num"), ("This entry, LFR", "This entry, LFR", "num"),
+                           ("Serial BP+LSD-0, LFR", "Serial BP+LSD-0, LFR", "num"),
+                           ("Shots only it / only BP+LSD-0 gets right", "Shots only it / only BP+LSD-0 gets right", "num")],
+                          rows))
+
+
 def entry_page(board, sid):
     e = board["entries"][sid]
     env = e["envelope"]
@@ -587,6 +607,7 @@ def entry_page(board, sid):
                      "<dl class=facts>" + "".join(runner_facts(r)) + "</dl>")
             continue
         P.append(result_facts(env, task, r))
+    P.append(held_out_section(env.get("held_out")))
     dec = e.get("declared") or {}
     prov = dec.get("provenance") if isinstance(dec.get("provenance"), dict) else {}
     P.append("<h2>Declared by the submitter</h2><dl class=facts>"
@@ -829,7 +850,9 @@ FAQ = [
      "decoder was tuned or trained on these tasks. Each submission declares one, and the two are ranked "
      "separately. v0.1 checks the declaration with a code review and a smoke check on an unseen model. A "
      "<code>general</code> record also replaces the instance-specific leader if it beats that leader under the "
-     "same rule; an instance-specific record never replaces the general leader."),
+     "same rule; an instance-specific record never replaces the general leader. From v0.2, each official run also "
+     "scores a <code>general</code> entry on codes drawn at random from a public pool of codes that are in no task. "
+     "Its page shows the results, which are never ranked."),
     ("Can a decoder use compiled code?",
      "Only through the packages in the shared image. Entries are pure Python, and submitted native code and custom "
      "images are not accepted. Anyone can ask for a public compiled package to be added, and approved ones can join "

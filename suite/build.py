@@ -2,6 +2,7 @@
 
     python suite/build.py --board /path/to/qldpc-challenge            # build, fail on any drift
     python suite/build.py --board /path/to/qldpc-challenge --update   # build and rewrite MANIFEST.json
+    python suite/build.py --board /path/to/qldpc-challenge --held-out all|<track>.<code>...   # the held-out pool
 
 For each task it reads `circuits/<code>/memory_<basis>.stim` at the commit
 pinned in suite.json (with `git show`, so the clone's checkout does not
@@ -23,6 +24,9 @@ the official evaluator and the drift check rebuild the same bytes and the same
 lint verdicts. emlint does not promise its circuit checks (the CIRC* rules)
 stable between releases, so their outcomes are recorded apart, under
 emlint_provisional, and compared only when the emlint version is the pinned one.
+
+--held-out builds codes of the held-out pool (held_out.json) instead of the tasks, the same way, and checks
+them against HELD_OUT_MANIFEST.json. An official run builds only the codes it drew.
 """
 
 import argparse
@@ -36,6 +40,8 @@ import stim
 
 HERE = pathlib.Path(__file__).resolve().parent
 TASKS = HERE / "tasks"
+sys.path.insert(0, str(HERE.parent / "evaluator"))
+import held_out  # noqa: E402
 P_REF = 0.001  # the rate the board commits its circuits at
 NOISE = {"X_ERROR", "Z_ERROR", "DEPOLARIZE1", "DEPOLARIZE2"}
 MEASURES = {"M", "MX", "MY", "MR", "MRX", "MRY", "MPP"}
@@ -137,8 +143,9 @@ def lint_settings(task):
     qldpc-memory code) has n/2 checks per basis, so k/2 of them; the rotated
     surface code has none. A qLDPC code of another family needs its own count.
     """
-    _, k, _ = (int(x) for x in task["code"].split("-"))
-    if task["track"] == "qldpc-memory" and k % 2:
+    k = int(task["code"].split("-")[1])
+    redundancy = task.get("redundancy")  # a held-out code names its own (held_out.json)
+    if redundancy is None and task["track"] == "qldpc-memory" and k % 2:
         raise SystemExit(f"{task['code']}: a two-block code has an even k; give this family its own expected_redundancy")
     return {
         **LINT[task["track"]],
@@ -146,7 +153,7 @@ def lint_settings(task):
             "circuit_role": "memory",
             "complete_syndrome": True,
             "expected_observables": k,
-            "expected_redundancy": k // 2 if task["track"] == "qldpc-memory" else 0,
+            "expected_redundancy": redundancy if redundancy is not None else k // 2 if task["track"] == "qldpc-memory" else 0,
         },
         # Applied to the circuit only: the options its shipped model was derived with.
         "dem_options": {"decompose_errors": decomposed(task)},
@@ -205,13 +212,14 @@ def sha256(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def build(board, check_lint=True):
+def build(board, check_lint=True, tasks=None):
+    """Build suite.json's tasks, or `tasks`, and return their manifest."""
     suite = json.loads((HERE / "suite.json").read_text())
     commit = suite["source"]["commit"]
     TASKS.mkdir(exist_ok=True)
     emlint = emlint_version() if check_lint else None
     manifest = {"source": suite["source"], "stim_version": stim.__version__, "emlint": emlint, "tasks": {}}
-    for task in suite["tasks"]:
+    for task in suite["tasks"] if tasks is None else tasks:
         path = f"circuits/{task['code']}/memory_{task['basis'].lower()}.stim"
         text = subprocess.run(["git", "-C", str(board), "show", f"{commit}:{path}"],
                               check=True, capture_output=True, text=True).stdout
@@ -275,15 +283,27 @@ def main(argv=None):
     ap.add_argument("--update", action="store_true", help="rewrite MANIFEST.json instead of checking it")
     ap.add_argument("--write-built", metavar="PATH", help="also write the built manifest here")
     ap.add_argument("--no-lint", action="store_true", help="skip emlint (local use only; CI always lints)")
+    ap.add_argument("--held-out", nargs="+", metavar="CODE",
+                    help="build these codes of the held-out pool instead of the tasks, or `all` of them")
     args = ap.parse_args(argv)
-    built = build(args.board, check_lint=not args.no_lint)
-    path = TASKS / "MANIFEST.json"
+    if args.held_out:
+        pool = held_out.load()
+        whole = args.held_out == ["all"]
+        if args.update and not whole:
+            raise SystemExit("--update rewrites the whole held-out manifest: pass --held-out all")
+        entries = pool["codes"] if whole else [held_out.entry_of(c, pool) for c in args.held_out]
+        tasks = [t for e in entries for t in held_out.tasks(e)]
+        built, path = build(args.board, check_lint=not args.no_lint, tasks=tasks), held_out.MANIFEST
+    else:
+        built, path = build(args.board, check_lint=not args.no_lint), TASKS / "MANIFEST.json"
     if args.write_built:
         pathlib.Path(args.write_built).write_text(json.dumps(built, indent=1) + "\n")
     if args.update:
         path.write_text(json.dumps(built, indent=1) + "\n")
         return 0
     pinned = json.loads(path.read_text())
+    if args.held_out and not whole:  # only the codes asked for
+        pinned["tasks"] = {t: e for t, e in pinned["tasks"].items() if t in built["tasks"]}
     if args.no_lint:  # nothing was linted, so take the pinned lint record as it is
         built["emlint"] = pinned.get("emlint")
         for tid, entry in built["tasks"].items():
@@ -294,7 +314,7 @@ def main(argv=None):
     if differences:
         print("\n".join(differences), file=sys.stderr)
         return 1
-    print("suite matches MANIFEST.json")
+    print(f"{'held-out codes match' if args.held_out else 'suite matches'} {path.name}")
     return 0
 
 

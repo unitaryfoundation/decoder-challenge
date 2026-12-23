@@ -63,7 +63,7 @@ These models are never ranked. They decide whether an entry is valid.
 
 Every submission declares one of two regimes, and each `(task, regime)` has its own reigning record:
 
-- **`general`:** the decoder works from the detector error model alone. It must also pass the unseen-model check.
+- **`general`:** the decoder works from the detector error model alone. It must also pass the unseen-model check. From v0.2, official runs also score it on codes drawn from a public held-out pool, and report the results without ranking them ([`RULES.md`](RULES.md), "Held-out codes").
 - **`instance_specific`:** the decoder was tuned or trained on these tasks.
 
 A `general` significant record also replaces the `instance_specific` leader on that task if it passes the same test against that leader. An `instance_specific` record never replaces the `general` leader.
@@ -97,4 +97,4 @@ Before freeze, the freeze measurements check that no retuned baseline, Relay-BP,
 
 ## Out of scope for v0.1
 
-Biased, SI1000 and erasure noise, held-out codes, and larger codes are not in v0.1. `[[90,4,9]]`, `[[96,4,10]]`, `[[130,14,6]]` and `[[144,12,12]]` are v0.2 candidates.
+Biased, SI1000 and erasure noise, held-out codes, and larger codes are not in v0.1. Held-out codes are scored from v0.2. `[[90,4,9]]`, `[[96,4,10]]`, `[[130,14,6]]` and `[[144,12,12]]` are v0.2 candidates.

@@ -30,7 +30,7 @@ def job(name):
 
 JOBS = re.findall(r"^  ([a-z][a-z0-9-]*):\n    (?:runs-on|needs):", WF.split("\njobs:\n", 1)[1], re.M)
 # The jobs that run only when an earlier job's matrix plans them, with that job.
-PLANNER = {"rerun-a": "dnf-a", "is-a": "plan-is-a", "stage-b": "decide-a", "rerun-b": "dnf-b", "is-b": "plan-is-b"}
+PLANNER = {"held-out": "prepare", "rerun-a": "dnf-a", "is-a": "plan-is-a", "stage-b": "decide-a", "rerun-b": "dnf-b", "is-b": "plan-is-b"}
 B_JOBS = {"stage-b", "leader-b", "dnf-b", "rerun-b", "plan-is-b", "is-b"}
 
 
@@ -88,7 +88,7 @@ def simulate(planned=(), checks_pass=True, forced=None):
             outputs[name, "passed"] = str(checks_pass).lower()
         for target, planner in PLANNER.items():
             if planner == name:
-                outputs[name, "matrix"] = json.dumps({"include": [{"task": "t", "shard": 0}] if target in planned else []})
+                outputs[name, "held_out" if target == "held-out" else "matrix"] = json.dumps({"include": [{"task": "t", "shard": 0}] if target in planned else []})
     return results
 
 
@@ -97,7 +97,7 @@ PLANS = [{j for k, j in enumerate(PLANNER) if n >> k & 1} for n in range(2 ** le
 
 def expected_jobs(planned):
     out = {"prepare", "checks", "stage-a", "leader-a", "dnf-a", "plan-is-a", "decide-a", "final", "publish"}
-    out |= planned & {"rerun-a", "is-a"}
+    out |= planned & {"held-out", "rerun-a", "is-a"}
     if "stage-b" in planned:
         out |= {"stage-b", "leader-b", "dnf-b", "plan-is-b"} | planned & {"rerun-b", "is-b"}
     return out
@@ -133,7 +133,8 @@ def test_a_planned_job_that_did_not_succeed_holds_the_verdict(outcome):
             if name != "final":
                 assert results["final"] == "skipped", (name, planned)
             assert results["publish"] == "skipped", (name, planned)
-            if "decide-a" not in ancestors(name) | {name}:
+            # The held-out results are reported only: final waits for them, and no verdict does.
+            if name != "held-out" and "decide-a" not in ancestors(name) | {name}:
                 assert results["decide-a"] == "skipped", (name, planned)
 
 
@@ -549,7 +550,9 @@ def run_plan(tmp_path, rerun):
 def test_the_plan_step_writes_the_matrix_and_passes_no_rerun_by_default(tmp_path):
     p, out = run_plan(tmp_path, "false")
     assert p.returncode == 0, p.stderr
-    assert json.loads(out.split("matrix=", 1)[1])["include"]
+    outputs = dict(line.split("=", 1) for line in out.splitlines())
+    assert json.loads(outputs["matrix"])["include"]
+    assert json.loads(outputs["held_out"]) == {"include": []}  # nothing is drawn before suite version 0.2
     assert json.loads((tmp_path / "candidate" / "plan.json").read_text())["rerun"] is False
 
 

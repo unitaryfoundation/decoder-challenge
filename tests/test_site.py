@@ -403,6 +403,23 @@ def test_a_general_record_that_replaced_the_instance_specific_leader_is_shown_un
     assert "also replaces the" in read(tmp_path, "rules.html")
 
 
+def test_entry_page_shows_the_held_out_codes_and_the_board_does_not(tmp_path):
+    root = tree(tmp_path)
+    def held(claimant, **more):
+        return {"p": 0.004, "decoders": {"claimant": claimant, "reference": {"dnf": False, "pooled": pooled(40, 600)}}, **more}
+    codes = {"qldpc-memory.48-8-6-b": held({"dnf": False, "pooled": pooled(30, 600)}, paired={"wins": 13, "losses": 3}),
+             "qldpc-memory.60-4-8": held({"dnf": True, "error": "timed out <b>"})}
+    add_entry(root, "gen", {QL: task_result(QL, pooled(30))}, extra_env={"held_out": codes})
+    add_entry(root, "old", {QL: task_result(QL, pooled(30))})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, "entries/gen.html")
+    assert "<h2>Held-out codes</h2>" in page and "never ranked" in page
+    assert "5.00e-02 (30 / 600)" in page and "6.67e-02 (40 / 600)" in page and "13 / 3" in page
+    assert "DNF: timed out &lt;b&gt;" in page
+    assert "Held-out codes" not in read(tmp_path, "entries/old.html")
+    assert "48-8-6-b" not in read(tmp_path, "index.html")
+
+
 def test_entry_page_links_the_archived_arrays(tmp_path):
     root = tree(tmp_path)
     add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))})
