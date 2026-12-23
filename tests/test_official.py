@@ -80,6 +80,39 @@ def test_prepare_fixes_the_claim_and_lists_tasks(tmp_path, board, capsys):
     assert plan["submission_tree_sha256"] == official.tree_sha256(c / "submissions" / "my-decoder")
 
 
+def test_an_unclaimed_run_is_prepared_as_any_other(tmp_path, board):
+    c = candidate(tmp_path, [])
+    assert prepare(c, tmp_path, "--unclaimed") == prepare(c, tmp_path)
+
+
+@pytest.mark.parametrize("extra", [(), ("--rerun",)])
+def test_a_claiming_entry_never_leaves_the_queue_of_claiming_runs(tmp_path, board, extra):
+    if extra:
+        (board / "results").mkdir()
+        (board / "results" / "my-decoder.json").write_text("{}")
+    c = candidate(tmp_path, ["qldpc-memory.72-12-6"])
+    with pytest.raises(SystemExit, match="claims qldpc-memory.72-12-6, so its run must wait"):
+        prepare(c, tmp_path, "--unclaimed", *extra)
+    assert not (tmp_path / "plan.json").exists()
+
+
+def test_a_baseline_never_leaves_the_queue_of_claiming_runs(tmp_path, board):
+    # It claims nothing, but runs in every shard of every task, as a claim does.
+    c = candidate(tmp_path, [])
+    edit(c, baseline=True)
+    with pytest.raises(SystemExit, match="is a baseline"):
+        prepare(c, tmp_path, "--unclaimed")
+
+
+def test_an_unclaimed_rerun_replaces_its_result(tmp_path, board):
+    (board / "results").mkdir()
+    (board / "results" / "my-decoder.json").write_text("{}")
+    c = candidate(tmp_path, [])
+    assert prepare(c, tmp_path, "--unclaimed", "--rerun")["rerun"] is True
+    with pytest.raises(SystemExit, match="already on main"):
+        prepare(c, tmp_path, "--unclaimed")
+
+
 def test_prepare_refuses_a_short_commit(tmp_path, board):
     c = candidate(tmp_path, [])
     with pytest.raises(SystemExit, match="40-hex"):
@@ -625,6 +658,8 @@ def test_an_owed_fresh_seed_pair_runs_without_and_refuses_the_rerun_input(tmp_pa
     assert _prepare(tmp_path, c)["protocol_rerun"]["tasks"] == [T2]
     with pytest.raises(SystemExit, match="takes no --rerun"):
         prepare(c, tmp_path, "--rerun")
+    with pytest.raises(SystemExit, match="must wait for the other claiming runs"):
+        prepare(c, tmp_path, "--unclaimed")
 
 
 def test_the_owed_rerun_waits_for_the_earlier_results_pull_request(tmp_path, board):

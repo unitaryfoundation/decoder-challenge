@@ -44,8 +44,8 @@ class FakeGh:
         return "\n".join(json.dumps(o) for o in out)
 
 
-def _pr(number, head=HEAD, branch="patch-1", frm="someone/fork", draft=False):
-    return {"number": number, "draft": draft, "head": head, "branch": branch, "from": frm}
+def _pr(number, head=HEAD, branch="patch-1", frm="someone/fork", draft=False, by="someone"):
+    return {"number": number, "draft": draft, "head": head, "branch": branch, "from": frm, "by": by}
 
 
 def _tree(tmp_path, merged=(), done=()):
@@ -90,8 +90,25 @@ def test_an_entry_whose_run_is_queued_or_in_progress_needs_nothing(monkeypatch, 
 
 
 def test_a_results_pull_request_is_the_next_step_and_a_fork_cannot_pose_as_one(monkeypatch, tmp_path):
-    fake = FakeGh([_pr(9, branch="results/late-one-123", frm=REPO), _pr(10, branch="results/fake-1")], source=(5, HEAD))
+    fake = FakeGh([_pr(9, branch="results/late-one-123", frm=REPO, by=A.BOT), _pr(10, branch="results/fake-1")],
+                  source=(5, HEAD))
     assert _entries(monkeypatch, tmp_path, fake, merged=["late-one"]) == [("late-one", "result", 9, None)]
+    assert "Close and reopen it" in A.step(REPO, "late-one", "result", 9, None)
+
+
+def test_a_results_pull_request_opened_by_the_app_needs_only_the_merge(monkeypatch, tmp_path):
+    fake = FakeGh([_pr(9, branch="results/late-one-123", frm=REPO, by="decoder-results[bot]")], source=(5, HEAD))
+    found = _entries(monkeypatch, tmp_path, fake, merged=["late-one"])
+    assert found == [("late-one", "merge", 9, None)] and A.keys(found) == ["late-one:merge"]
+    text = A.report(REPO, found)
+    assert "#9. Merge it once its checks are green" in text and "reopen" not in text
+    assert "<!-- awaiting: late-one:merge -->" in text and A.MARKER.search(text)
+
+
+def test_the_run_step_names_the_unclaimed_input():
+    text = A.step(REPO, "new", "run", 7, HEAD)
+    command, note = text.split("  ```\n\n")
+    assert "unclaimed" not in command and "claims no task and is not a baseline, add `-f unclaimed=true`" in note
 
 
 def test_drafts_and_pull_requests_without_a_new_entry_are_ignored(monkeypatch, tmp_path):
@@ -157,4 +174,4 @@ def test_the_workflow_reads_main_only_and_the_official_run_names_its_entry_and_q
     official = (ROOT / ".github" / "workflows" / "official.yml").read_text()
     # The id must be readable from the run's name, and a third start must not cancel the second.
     assert "\nrun-name: official ${{ inputs.submission_id }}\n" in official
-    assert "concurrency:\n  group: official\n  cancel-in-progress: false\n  queue: max\n" in official
+    assert re.search(r"^concurrency:\n  group: .*\n  cancel-in-progress: false\n  queue: max\n", official, re.M)
