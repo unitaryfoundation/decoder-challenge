@@ -240,6 +240,15 @@ def test_the_base_image_is_pinned_by_digest_with_its_tag():
     assert froms and all(re.fullmatch(r"python:3\.12\.\d+-slim-bookworm@sha256:[0-9a-f]{64}", f) for f in froms)
 
 
+def test_the_image_limits_blas_to_one_thread():
+    # The container has one CPU but sees all of its host's cores, and OpenBLAS starts a thread per core (#192).
+    # worker.py imports NumPy before the submission, so an entry cannot set this for itself.
+    env = re.findall(r"^ENV (.*)$", (ROOT / "container" / "Dockerfile").read_text(), re.M)
+    assert "OPENBLAS_NUM_THREADS=1" in " ".join(env).split()
+    worker = (ROOT / "runner" / "worker.py").read_text()
+    assert worker.index("import numpy") < worker.index("importlib.import_module(")
+
+
 def test_results_record_the_registry_digest_and_the_evaluators_commit(monkeypatch):
     monkeypatch.setattr(sandbox, "_docker", lambda *a: subprocess.CompletedProcess(a, 0, "sha256:1\n", ""))
     monkeypatch.setattr(W, "registry_digest", lambda image: REF)
