@@ -259,13 +259,21 @@ def test_the_surface_task_gets_upstreams_surface_settings():
     assert B.PDM_LDPC_DELTA == pytest.approx(2.154e-3, 1e-3)
 
 
-def test_correlated_matching_is_screened_and_timed_on_the_surface_task_only():
+@pytest.mark.parametrize("name", ["pymatching_correlated", "ebp_pymatching"])
+def test_the_matching_methods_are_screened_and_timed_on_the_surface_task_only(name):
     for lists in (plan.PARAMS["sweep"]["variants"], plan.PARAMS["timing"]["decoders"]):
-        assert "pymatching_correlated" in lists["surface-memory"]
-        assert "pymatching_correlated" not in lists["qldpc-memory"]
+        assert name in lists["surface-memory"]
+        assert name not in lists["qldpc-memory"]
 
 
-def test_correlated_matching_uses_the_correlations_and_keeps_the_output_contract():
+def test_extrinsic_bp_refuses_a_model_that_is_not_graphlike():
+    with pytest.raises(ValueError, match="not graphlike"):
+        B.ebp_pymatching.compile_decoder_for_dem(dem=stim.DetectorErrorModel("error(0.1) D0 D1 D2 L0"))
+
+
+@pytest.mark.parametrize("name", ["pymatching_correlated", "ebp_pymatching"])
+def test_the_matching_methods_beat_plain_matching_and_keep_the_output_contract(name):
+    decoder = getattr(B, name)
     circuit = stim.Circuit.generated("surface_code:rotated_memory_x", distance=5, rounds=5,
                                      after_clifford_depolarization=0.008, before_measure_flip_probability=0.008,
                                      after_reset_flip_probability=0.008, before_round_data_depolarization=0.008)
@@ -275,11 +283,11 @@ def test_correlated_matching_uses_the_correlations_and_keeps_the_output_contract
     def run(decoder, d):
         return decoder.compile_decoder_for_dem(dem=dem).decode_shots_bit_packed(bit_packed_detection_event_data=d)
 
-    pred = run(B.pymatching_correlated, dets)
+    pred = run(decoder, dets)
     assert pred.dtype == np.uint8 and pred.shape == obs.shape
-    assert run(B.pymatching_correlated, dets[:0]).shape == (0, obs.shape[1])
+    assert run(decoder, dets[:0]).shape == (0, obs.shape[1])
     order = np.random.default_rng(0).permutation(len(dets))
-    assert np.array_equal(run(B.pymatching_correlated, dets[order]), pred[order])
+    assert np.array_equal(run(decoder, dets[order]), pred[order])
     plain = run(B.pymatching, dets)
     assert np.any(pred != obs, axis=1).sum() < np.any(plain != obs, axis=1).sum()
 

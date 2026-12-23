@@ -10,7 +10,8 @@
 
 RULES.md ("Baselines"): before the freeze, no retuned baseline (higher OSD or
 LSD order, more iterations, another scaling factor) and no known method
-(Relay-BP, PanDEMonium) may clear the significance bar within the time cap.
+(Relay-BP, PanDEMonium and, on the surface task, correlated matching and
+matching with extrinsic BP weights) may clear the significance bar within the time cap.
 One that does becomes a pinned baseline, or the bar is revised. The check has
 three stages, so that what picks a variant never also measures it:
 
