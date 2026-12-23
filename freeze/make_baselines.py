@@ -67,7 +67,7 @@ def main(argv=None):
             "baseline": True,
             "decoder": "decoder:decoder",
             "training_regime": "general",
-            "description": f"Pinned baseline: {b['settings']}" + ("" if "pymatching" in name or "belief" in name
+            "description": f"Pinned baseline: {b['settings']}" + ("" if "matching" in name
                                                                   else f", max_iter {max_iter}") + ".",
             "artifact": {"kind": "python-module", "path": "decoder.py",
                          "sha256": hashlib.sha256(src.encode()).hexdigest()},

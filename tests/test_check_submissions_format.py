@@ -231,7 +231,7 @@ def test_the_generated_baselines_pass(tmp_path, monkeypatch):
     monkeypatch.setattr(make_baselines, "ROOT", tmp_path)
     make_baselines.main(["--revision", "0" * 40])
     subs = sorted((tmp_path / "submissions").iterdir())
-    assert len(subs) == 4
+    assert [d.name for d in subs] == sorted(f"baseline-{name}" for name in suite["baselines"])
     for d in subs:
         assert F.check_dir(str(d), F.ranked_tasks()) == [], d.name
     assert json.loads((tmp_path / "submissions" / "baseline-bplsd0" / "submission.json").read_text())["track_id"] == "all"
