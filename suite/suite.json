@@ -82,7 +82,10 @@
   "memory_mb": 4096,
   "pids": 64
  },
- "worker_image": null,
+ "worker_image": {
+  "reference": "ghcr.io/unitaryfoundation/decoder-challenge/worker@sha256:8e65040bf9c3acf8d5a66a4581f187b44725058d39115fdf22d87edaa644ac10",
+  "source_sha256": "4e0f2683ccda358e06e980d7a000edd232c5e9da36f02a15d3775fdf80a05308"
+ },
  "frozen": false,
  "tasks": [
   {
