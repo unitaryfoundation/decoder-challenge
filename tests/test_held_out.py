@@ -39,6 +39,10 @@ def test_the_manifest_pins_exactly_the_pool():
     assert PINNED["source"] == SUITE["source"]
 
 
+def test_the_manifest_is_in_the_layout_the_builder_writes():
+    assert (ROOT / "suite" / "HELD_OUT_MANIFEST.json").read_text() == build.one_line_per_task(PINNED)
+
+
 def test_every_code_meets_the_rule_the_pool_states():
     rule = POOL["rule"]
     for e in POOL["codes"]:

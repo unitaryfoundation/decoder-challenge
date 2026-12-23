@@ -277,6 +277,13 @@ def drift(built, pinned):
     return out
 
 
+def one_line_per_task(manifest):
+    """The held-out manifest's layout: a line for each model, so adding a code to the pool is a two-line diff."""
+    head = json.dumps({k: v for k, v in manifest.items() if k != "tasks"}, indent=1).removesuffix("\n}")
+    tasks = ",\n".join(f"  {json.dumps(t)}: {json.dumps(e)}" for t, e in manifest["tasks"].items())
+    return f'{head},\n "tasks": {{\n{tasks}\n }}\n}}\n'
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--board", required=True, help="a clone of unitaryfoundation/qldpc-challenge")
@@ -299,7 +306,7 @@ def main(argv=None):
     if args.write_built:
         pathlib.Path(args.write_built).write_text(json.dumps(built, indent=1) + "\n")
     if args.update:
-        path.write_text(json.dumps(built, indent=1) + "\n")
+        path.write_text(one_line_per_task(built) if args.held_out else json.dumps(built, indent=1) + "\n")
         return 0
     pinned = json.loads(path.read_text())
     if args.held_out and not whole:  # only the codes asked for
