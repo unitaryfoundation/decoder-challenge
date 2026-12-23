@@ -1,5 +1,6 @@
 """The official workflow's gating, read from official.yml as text (no YAML parser in the test env)."""
 
+import functools
 import json
 import os
 import pathlib
@@ -16,19 +17,141 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 WF = (pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflows" / "official.yml").read_text()
 
 
+@functools.cache
 def job(name):
     m = re.search(rf"^  {re.escape(name)}:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)", WF, re.M | re.S)
     assert m, name
     return m.group(1)
 
 
-def test_a_failed_instance_specific_decode_holds_the_verdict_until_it_is_rerun():
-    # A failed is-a or is-b is a gap, never a loss: decide-a and final wait for its rerun.
-    for st, consumer in (("a", "decide-a"), ("b", "final")):
-        body = job(consumer)
-        assert f"needs.is-{st}.result != 'failure'" in body
-        assert f"needs.plan-is-{st}.result != 'failure'" in body
-        assert f"plan-is-{st}, is-{st}]" in body
+# GitHub's rule for when a job runs, applied to the conditions in official.yml. An `if:` with no status function,
+# or no `if:`, means success(), and success() is false when any job up the whole needs chain was skipped, failed or
+# cancelled, not only a direct one. Run 51219276147 skipped a planned stage-b that way, after a skipped rerun-a.
+
+JOBS = re.findall(r"^  ([a-z][a-z0-9-]*):\n    (?:runs-on|needs):", WF.split("\njobs:\n", 1)[1], re.M)
+# The jobs that run only when an earlier job's matrix plans them, with that job.
+PLANNER = {"rerun-a": "dnf-a", "is-a": "plan-is-a", "stage-b": "decide-a", "rerun-b": "dnf-b", "is-b": "plan-is-b"}
+B_JOBS = {"stage-b", "leader-b", "dnf-b", "rerun-b", "plan-is-b", "is-b"}
+
+
+@functools.cache
+def needs(name):
+    m = re.search(r"^    needs: \[?([^]\n]+)\]?$", job(name), re.M)
+    return [n.strip() for n in m[1].split(",")] if m else []
+
+
+@functools.cache
+def ancestors(name):
+    return {a for n in needs(name) for a in {n} | ancestors(n)}
+
+
+@functools.cache
+def condition(name):
+    m = re.search(r"^    if: (?:>-\n((?:      .*\n)+)|(.*)\n)", job(name), re.M)
+    return " ".join((m[1] or m[2]).split()) if m else ""
+
+
+def job_runs(name, results, outputs, cancelled=False):
+    """Whether GitHub starts the job, given the results and outputs of the jobs before it."""
+    expr = condition(name)
+    implicit = not re.search(r"\b(always|cancelled|failure|success)\(\)", expr)
+    if implicit and (cancelled or any(results[a] != "success" for a in ancestors(name))):
+        return False
+    if not expr:
+        return True
+    assert set(re.findall(r"needs\.([a-z-]+)\.", expr)) <= set(needs(name)), f"{name} reads a job it does not need"
+
+    def first(matrix):
+        include = json.loads(matrix)["include"]  # an empty output is an error here, as fromJSON('') is
+        return include[0] if include else None
+
+    code = re.sub(r"fromJSON\(needs\.([a-z-]+)\.outputs\.(\w+)\)\.include\[0\]", r"first(output('\1', '\2'))", expr)
+    code = re.sub(r"needs\.([a-z-]+)\.outputs\.(\w+)", r"output('\1', '\2')", code)
+    code = re.sub(r"needs\.([a-z-]+)\.result", r"results['\1']", code)
+    code = code.replace("&&", " and ").replace("||", " or ").replace("null", "None")
+    code = re.sub(r"!(?!=)", " not ", code)
+    return bool(eval(code, {"__builtins__": {}}, {
+        "results": results, "first": first, "output": lambda n, k: outputs.get((n, k), ""),
+        "always": lambda: True, "cancelled": lambda: cancelled}))
+
+
+def simulate(planned=(), checks_pass=True, forced=None):
+    """{job: result} of a run. `planned`: the jobs of PLANNER that have something to do. `forced`: {job: result}
+    for jobs that end otherwise than their condition says (failure, cancelled, or skipped by a bad condition)."""
+    results, outputs = {}, {}
+    for name in JOBS:
+        runs = job_runs(name, results, outputs)
+        results[name] = (forced or {}).get(name, "success") if runs else "skipped"
+        if results[name] != "success":
+            continue
+        if name == "checks":
+            outputs[name, "passed"] = str(checks_pass).lower()
+        for target, planner in PLANNER.items():
+            if planner == name:
+                outputs[name, "matrix"] = json.dumps({"include": [{"task": "t", "shard": 0}] if target in planned else []})
+    return results
+
+
+PLANS = [{j for k, j in enumerate(PLANNER) if n >> k & 1} for n in range(2 ** len(PLANNER))]
+
+
+def expected_jobs(planned):
+    out = {"prepare", "checks", "stage-a", "leader-a", "dnf-a", "plan-is-a", "decide-a", "final", "publish"}
+    out |= planned & {"rerun-a", "is-a"}
+    if "stage-b" in planned:
+        out |= {"stage-b", "leader-b", "dnf-b", "plan-is-b"} | planned & {"rerun-b", "is-b"}
+    return out
+
+
+def ran(results):
+    return {j for j, r in results.items() if r != "skipped"}
+
+
+def test_the_model_reads_every_job():
+    assert set(JOBS) == set(re.findall(r"^  ([a-z][a-z0-9-]*):\n", WF.split("\njobs:\n", 1)[1], re.M))
+    assert expected_jobs(set(PLANNER)) == set(JOBS)
+
+
+def test_a_claim_that_passes_seed_a_gets_seed_b_when_nothing_needed_a_rerun():
+    # Run 51219276147: rerun-a and is-a had nothing to do, and decide-a planned stage-b.
+    results = simulate({"stage-b"})
+    assert results["rerun-a"] == results["is-a"] == "skipped" and results["decide-a"] == "success"
+    assert ran(results) == expected_jobs({"stage-b"})
+
+
+@pytest.mark.parametrize("planned", PLANS, ids=lambda p: "+".join(sorted(p)) or "nothing")
+def test_each_job_runs_exactly_when_it_is_planned(planned):
+    assert ran(simulate(planned)) == expected_jobs(planned)
+
+
+@pytest.mark.parametrize("outcome", ["failure", "cancelled", "skipped"])
+def test_a_planned_job_that_did_not_succeed_holds_the_verdict(outcome):
+    # A gap is never a loss: whatever else is planned, decide-a and final wait for the job's rerun.
+    for planned in PLANS:
+        for name in expected_jobs(planned) - {"publish"}:
+            results = simulate(planned, forced={name: outcome})
+            if name != "final":
+                assert results["final"] == "skipped", (name, planned)
+            assert results["publish"] == "skipped", (name, planned)
+            if "decide-a" not in ancestors(name) | {name}:
+                assert results["decide-a"] == "skipped", (name, planned)
+
+
+def test_an_entry_that_fails_the_checks_is_published_with_no_fresh_shots():
+    assert ran(simulate(checks_pass=False)) == {"prepare", "checks", "decide-a", "final", "publish"}
+
+
+def test_every_job_after_an_optional_one_states_its_own_condition():
+    for name in JOBS:
+        if ancestors(name) & set(PLANNER):
+            assert re.search(r"\b(always|cancelled)\(\)", condition(name)), name
+
+
+def test_a_cancelled_run_starts_no_more_decodes():
+    results = dict.fromkeys(JOBS, "success")
+    outputs = {(p, "matrix"): '{"include": [{"task": "t", "shard": 0}]}' for p in PLANNER.values()}
+    for name in B_JOBS | {"is-a", "plan-is-a"}:
+        assert job_runs(name, results, outputs) and not job_runs(name, results, outputs, cancelled=True), name
 
 
 def test_only_the_jobs_with_no_earlier_results_go_on_after_a_failed_download():
@@ -43,7 +166,6 @@ def test_instance_specific_decodes_are_planned_after_the_reruns_from_the_plan():
     for st, ST in (("a", "A"), ("b", "B")):
         plan = job(f"plan-is-{st}")
         assert f"needs: [prepare, dnf-{st}, rerun-{st}]" in plan
-        assert f"needs.rerun-{st}.result != 'failure'" in plan
         assert "name: candidate" in plan
         assert f"leader-is --results results --stage {ST} --plan candidate/plan.json" in plan
         assert f"fromJSON(needs.plan-is-{st}.outputs.matrix)" in job(f"is-{st}")
@@ -76,8 +198,8 @@ def test_no_job_holds_two_decoders_near_the_cap():
     assert "--claimant-only --out out ;;" in WF.split("stage-a|stage-b)")[1].split(";;")[0] + ";;"
     leader = WF.split("leader-a|leader-b)")[1].split(";;")[0]
     assert "--leader-only" in leader and '--inputs-from "results/$(unit "$stage")"' in leader
-    assert "needs.leader-a.result != 'failure'" in job("decide-a")
-    assert "needs.leader-b.result != 'failure'" in job("final")
+    assert "needs.leader-a.result == 'success'" in job("decide-a")
+    assert "needs.leader-b.result == 'success'" in job("final")
     assert "stage-a" in job("leader-a") and "stage-b" in job("leader-b")
 
 

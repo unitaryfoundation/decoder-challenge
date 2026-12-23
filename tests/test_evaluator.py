@@ -54,6 +54,24 @@ def test_clear_improvement_becomes_a_significant_record(tmp_path):
     assert len(env["envelope_sha256"]) == 64
 
 
+def test_a_missing_seed_b_stops_final_and_is_never_a_verdict(tmp_path):
+    # Official run 51219276147: seed A passed, no seed-B job ran, and the claim was published as failed.
+    write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    assert adjudicate(tmp_path, "A")["seed_b_tasks"] == [TASK]
+    with pytest.raises(SystemExit, match=f"seed B is missing for {TASK}, which passed seed A"):
+        adjudicate(tmp_path, "final")
+    assert not (tmp_path / "envelope.json").exists()
+
+
+def test_a_missing_seed_b_is_refused_when_another_task_has_its_own(tmp_path):
+    other = "qldpc-memory.56-6-7"
+    for task in (TASK, other):
+        write(tmp_path, result(task, "A", 900, 1000, wins=200, losses=100))
+    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
+    with pytest.raises(SystemExit, match=f"seed B is missing for {other},"):
+        adjudicate(tmp_path, "final", tasks=(TASK, other))
+
+
 def test_significant_but_below_the_bar_stops_at_seed_a(tmp_path):
     # 3% fewer failures, highly significant: the 5% bar still refuses it.
     write(tmp_path, result(TASK, "A", 9700, 10000, wins=1300, losses=1000))
@@ -285,6 +303,7 @@ def test_draft_suite_provides_provisional_budgets_and_labels_envelopes_draft(tmp
     rec = result(TASK, "A", 900, 1000, wins=200, losses=100)
     rec["label"] = "official"
     write(tmp_path, rec)
+    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
     env = adjudicate(tmp_path, "final")
     assert env["label"] == "draft"
     assert env["task_version"] == s["version"]
@@ -575,6 +594,7 @@ def test_a_dnf_task_has_no_evidence_level(tmp_path):
 
 def test_output_within_the_cap_that_fails_the_checks_is_structurally_valid(tmp_path):
     write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
     assert level(adjudicate(tmp_path, "final", checks=False)) == "structurally_valid"
 
 
@@ -608,6 +628,7 @@ def test_a_significant_record_replicated_on_seed_b_is_reproduced(tmp_path):
 
 def test_the_evidence_level_is_bound_by_the_envelope_hash(tmp_path):
     write(tmp_path, result(TASK, "A", 900, 1000, wins=200, losses=100))
+    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
     env = adjudicate(tmp_path, "final")
     body = {k: v for k, v in env.items() if k != "envelope_sha256"}
     assert evaluate.sha256_bytes(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()) \

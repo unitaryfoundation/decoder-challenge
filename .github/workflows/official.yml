@@ -79,6 +79,10 @@ env:
   QLDPC_REPO: https://github.com/unitaryfoundation/qldpc-challenge
   IMAGE: decoder-challenge-worker:local
 
+# Job conditions. Without a status function (always(), cancelled(), ...) an `if:`, or no `if:` at all, means
+# success(), which is false when any job up the whole needs chain was skipped, not only a direct one. A rerun
+# or -is job is skipped whenever it has nothing to do, so every job after one states its own condition:
+# !cancelled(), the result of each job it needs, and only then the matrix (a skipped job's output is empty).
 jobs:
   prepare:
     runs-on: ubuntu-24.04
@@ -357,7 +361,9 @@ jobs:
   # only if the claimant then finished. Only claimed tasks (the plan) can change a verdict.
   plan-is-a:
     needs: [prepare, dnf-a, rerun-a]
-    if: always() && needs.dnf-a.result == 'success' && needs.rerun-a.result != 'failure' && needs.rerun-a.result != 'cancelled'
+    if: >-
+      !cancelled() && needs.dnf-a.result == 'success'
+      && (needs.rerun-a.result == 'success' || fromJSON(needs.dnf-a.outputs.matrix).include[0] == null)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -382,7 +388,9 @@ jobs:
 
   is-a:
     needs: [prepare, plan-is-a]
-    if: fromJSON(needs.plan-is-a.outputs.matrix).include[0] != null
+    if: >-
+      !cancelled() && needs.plan-is-a.result == 'success'
+      && fromJSON(needs.plan-is-a.outputs.matrix).include[0] != null
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -391,17 +399,18 @@ jobs:
       matrix: ${{ fromJSON(needs.plan-is-a.outputs.matrix) }}
     steps: *evaluator
 
-  # A failed plan-is-a or is-a holds decide-a: rerun it, then decide-a. adjudicate also refuses a
-  # missing instance_specific decode, so a lost artifact fails decide-a instead of reading as a loss.
+  # Every planned seed-A job must have succeeded: one that failed, was cancelled or was skipped holds
+  # decide-a until it is rerun. plan-is-a succeeds only after dnf-a did and rerun-a did or had nothing to do.
+  # adjudicate also refuses a missing instance_specific decode, so a lost artifact fails decide-a
+  # instead of reading as a loss.
   decide-a:
     needs: [prepare, checks, stage-a, leader-a, rerun-a, plan-is-a, is-a]
     if: >-
-      always() && needs.checks.result == 'success'
-      && (needs.stage-a.result == 'success' || (needs.stage-a.result == 'skipped' && needs.checks.outputs.passed != 'true'))
-      && needs.leader-a.result != 'failure'
-      && needs.rerun-a.result != 'failure'
-      && needs.plan-is-a.result != 'failure'
-      && needs.is-a.result != 'failure'
+      always() && needs.checks.result == 'success' && (
+      (needs.checks.outputs.passed != 'true' && needs.stage-a.result == 'skipped')
+      || (needs.stage-a.result == 'success' && needs.leader-a.result == 'success'
+      && needs.plan-is-a.result == 'success'
+      && (needs.is-a.result == 'success' || fromJSON(needs.plan-is-a.outputs.matrix).include[0] == null)))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -410,7 +419,9 @@ jobs:
 
   stage-b:
     needs: [prepare, decide-a]
-    if: fromJSON(needs.decide-a.outputs.matrix).include[0] != null
+    if: >-
+      !cancelled() && needs.decide-a.result == 'success'
+      && fromJSON(needs.decide-a.outputs.matrix).include[0] != null
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -421,7 +432,9 @@ jobs:
 
   leader-b:
     needs: [prepare, decide-a, stage-b]
-    if: fromJSON(needs.decide-a.outputs.matrix).include[0] != null
+    if: >-
+      !cancelled() && needs.decide-a.result == 'success' && needs.stage-b.result == 'success'
+      && fromJSON(needs.decide-a.outputs.matrix).include[0] != null
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -434,6 +447,8 @@ jobs:
   # get one rerun on the same inputs on a fresh runner (rerun-b).
   dnf-b:
     needs: [prepare, stage-b, leader-b]
+    if: >-
+      !cancelled() && needs.stage-b.result == 'success' && needs.leader-b.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -458,7 +473,9 @@ jobs:
 
   rerun-b:
     needs: [prepare, dnf-b]
-    if: fromJSON(needs.dnf-b.outputs.matrix).include[0] != null
+    if: >-
+      !cancelled() && needs.dnf-b.result == 'success'
+      && fromJSON(needs.dnf-b.outputs.matrix).include[0] != null
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -471,7 +488,9 @@ jobs:
   # only if the claimant then finished. Only claimed tasks (the plan) can change a verdict.
   plan-is-b:
     needs: [prepare, dnf-b, rerun-b]
-    if: always() && needs.dnf-b.result == 'success' && needs.rerun-b.result != 'failure' && needs.rerun-b.result != 'cancelled'
+    if: >-
+      !cancelled() && needs.dnf-b.result == 'success'
+      && (needs.rerun-b.result == 'success' || fromJSON(needs.dnf-b.outputs.matrix).include[0] == null)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -496,7 +515,9 @@ jobs:
 
   is-b:
     needs: [prepare, plan-is-b]
-    if: fromJSON(needs.plan-is-b.outputs.matrix).include[0] != null
+    if: >-
+      !cancelled() && needs.plan-is-b.result == 'success'
+      && fromJSON(needs.plan-is-b.outputs.matrix).include[0] != null
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -505,12 +526,17 @@ jobs:
       matrix: ${{ fromJSON(needs.plan-is-b.outputs.matrix) }}
     steps: *evaluator
 
+  # With no seed-B task the B jobs are skipped and final runs. With one, each planned B job must have
+  # succeeded: one that failed, was cancelled or was skipped holds final until it is rerun. plan-is-b succeeds
+  # only after dnf-b did and rerun-b did or had nothing to do. adjudicate also refuses a missing seed B.
   final:
     needs: [prepare, decide-a, stage-b, leader-b, rerun-b, plan-is-b, is-b]
     if: >-
-      always() && needs.decide-a.result == 'success' && needs.stage-b.result != 'failure'
-      && needs.leader-b.result != 'failure' && needs.rerun-b.result != 'failure'
-      && needs.plan-is-b.result != 'failure' && needs.is-b.result != 'failure'
+      always() && needs.decide-a.result == 'success' && (
+      fromJSON(needs.decide-a.outputs.matrix).include[0] == null
+      || (needs.stage-b.result == 'success' && needs.leader-b.result == 'success'
+      && needs.plan-is-b.result == 'success'
+      && (needs.is-b.result == 'success' || fromJSON(needs.plan-is-b.outputs.matrix).include[0] == null)))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps: *evaluator
