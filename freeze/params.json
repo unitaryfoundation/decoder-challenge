@@ -1,16 +1,19 @@
 {
  "_comment": "Shard sizes and pinned values for the freeze measurements. freeze/plan.py turns this into a job matrix. Values are filled in phase by phase, each from the receipts of the one before: timing sets the shard sizes, the pilot pins max_iter, and the pilot LFRs size the main run (main holds the values of measure/main-1, run 50594975794). The baseline-strength check (freeze/sweep.py) has three stages. sweep: the screen, every variant on the first sweep.chunks chunks of the main run (sweep.source_run), whose merged receipts sweep.source_receipts pins by SHA-256; sweep.timing_run is the timing run whose receipts give the time ratios (a fixed run id, never the newest run). tune: Relay-BP's grid (tune.grid, else baselines.RELAY_GRID) on fresh shots of its own seed range (tune.seed_range), tune.chunks chunks of tune.chunk shots per basis, one job per task, basis, group and tune.chunks_per_job chunks; tune.groups must put each setting in exactly one group. confirm: the screen's clears and can't-tell variants plus each task's tuned Relay-BP (confirm.variants, filled from the screen and tune summaries; a pick that is not in baselines/baselines.py must still be in tune.grid, here and in the timing run), on the held-out main-run chunks confirm.chunks; confirm.screen_run and confirm.timing_run name the runs it reads.",
  "timing": {
-  "_comment": "The decoders of the latest timing run. measure/timing-4 (run 50655119400, sweep.timing_run) timed the screen's variants; this run times what it did not: each task's tuned Relay-BP pick from measure/tune-1 (run 50700391735) and the surface Relay-BP settings, each against serial BP+LSD-0 in the same job. pymatching_correlated was added to the surface list after that run and is not timed yet. It is confirm.timing_run. The decoder lists of earlier runs are in this file's history.",
+  "_comment": "The decoders of the next timing run, on the surface task only: the surface variants not timed yet (pymatching_correlated and the retuned BP+OSD ones), beside the surface Relay-BP settings, each against serial BP+LSD-0 in the same job. It becomes confirm.timing_run. The qLDPC list is empty, which plans no job, until the extended tuning (tune) has a pick to time. Earlier runs: measure/timing-4 (run 50655119400, sweep.timing_run) timed the screen's variants, and measure/timing-5 (run 50739932561) the picks of measure/tune-1 and the surface Relay-BP settings. Their decoder lists are in this file's history.",
   "repeats": 3,
   "decoders": {
-   "qldpc-memory": [
-    "bplsd",
-    "relay_n10_g010_bb"
-   ],
+   "qldpc-memory": [],
    "surface-memory": [
     "bplsd",
     "pymatching_correlated",
+    "bposd_cs7",
+    "bposd_cs10",
+    "bposd_cs7_iter100",
+    "bposd_cs7_s0750",
+    "bposd_cs7_s0875",
+    "bposd_cs7_s1000",
     "relay_n10_g065_bb",
     "relay_surface_nconv1",
     "relay_surface_nconv5",
@@ -80,6 +83,11 @@
    "surface-memory": [
     "pymatching_correlated",
     "bposd_cs7",
+    "bposd_cs10",
+    "bposd_cs7_iter100",
+    "bposd_cs7_s0750",
+    "bposd_cs7_s0875",
+    "bposd_cs7_s1000",
     "bplsd_cs7",
     "bplsd_iter100",
     "relay_surface_nconv1",
@@ -87,6 +95,17 @@
     "pdm_relay_surface_nconv1",
     "pdm_relay_surface_nconv5",
     "pdm_bplsd"
+   ]
+  },
+  "_run_only": "The variants the next screen run decodes. Every other one in sweep.variants ran in measure/sweep-2 (run 50707839498). Without this list the screen decodes all of sweep.variants.",
+  "run_only": {
+   "surface-memory": [
+    "pymatching_correlated",
+    "bposd_cs10",
+    "bposd_cs7_iter100",
+    "bposd_cs7_s0750",
+    "bposd_cs7_s0875",
+    "bposd_cs7_s1000"
    ]
   },
   "over_cap_by_timing": {
@@ -112,54 +131,132 @@
   }
  },
  "tune": {
-  "_comment": "measure/tune-2, extending measure/tune-1 (run 50700391735), whose picks were all relay_n10_g010_bb on the qLDPC tasks, at the edge of its grid. One-at-a-time steps around that pick: stop_nconv 20 and 30; gamma0 0.35 and 0.65 (tune-1's memory strengths, its bb interval; sf lost on every qLDPC task); 600 relay legs; 120 iterations per leg. 20,000 shots per basis and setting (40 chunks of 500) from the tune2 seed range, apart from every other range, on the three qLDPC tasks. The surface task is not tuned again. Settings timing-5 (run 50739932561, relay_n10_g010_bb at 0.9 to 1.9 times serial BP+LSD-0) puts near the 10x cap, such as stop_nconv 50, are left out; the tune stage's in-process limit still drops any setting above 8x from the pick. Result (run 50906657986): relay_n30_g010_bb has the fewest failures on all three tasks, the edge of this grid again. On 72-12-6 it is clearly ahead of every other setting (paired z at least 4.0). On 48-4-7 and 56-6-7 that is a point estimate: it is clearly ahead of relay_n10_g010_bb (z 4.4 and 4.5) but not separated from relay_n20_g010_bb (354 failures against 365 and 361, z 1.8 and 1.2), nor from the 600-leg and 120-iteration settings. So the grid has to go further before the confirm stage (issue #21).",
-  "seed_range": "tune2",
+  "_comment": "The extended Relay-BP grid of issue #3, for a cluster or, more slowly, for Actions. measure/tune-1 (run 50700391735) picked stop_nconv 10 and measure/tune-2 (run 50906657986) stop_nconv 30 on the three qLDPC tasks, each the largest value tried, so this grid goes on to 50, 80 and 120, with 300 or 600 relay legs and 60 or 120 iterations per leg, at gamma0 0.1 and the bb interval. relay_n30_g010_bb, tune-2's pick, is the anchor between the two runs. Shots per basis and setting: 20,000, and 40,000 on 72-12-6, where stop_nconv 30 still had 6.3% fewer failures than 20. They come from the cluster seed range, apart from every other range. The tune stage never picks a setting above 8 times serial BP+LSD-0 in process, and the container timing on the pinned runner decides the cap. The surface task is not tuned again. The grids of earlier runs are in this file's history.",
+  "seed_range": "cluster",
   "chunk": 500,
   "chunks": {
-   "qldpc-memory.72-12-6": 40,
+   "qldpc-memory.72-12-6": 80,
    "qldpc-memory.56-6-7": 40,
    "qldpc-memory.48-4-7": 40
   },
-  "chunks_per_job": 4,
+  "chunks_per_job": {
+   "qldpc-memory.72-12-6": 2,
+   "qldpc-memory.56-6-7": 1,
+   "qldpc-memory.48-4-7": 1
+  },
   "groups": {
    "all": "relay_"
   },
+  "leave_out": {
+   "qldpc-memory.72-12-6": {
+    "why": "120 iterations per leg did not help on this task in measure/tune-2: 1.7% more failures than 60, interval 7.2% more to 3.5% fewer",
+    "settings": [
+     "relay_n120_g010_bb_i120",
+     "relay_n120_g010_bb_l600_i120",
+     "relay_n30_g010_bb_i120",
+     "relay_n30_g010_bb_l600_i120",
+     "relay_n50_g010_bb_i120",
+     "relay_n50_g010_bb_l600_i120",
+     "relay_n80_g010_bb_i120",
+     "relay_n80_g010_bb_l600_i120"
+    ]
+   }
+  },
   "grid": {
-   "relay_n10_g010_bb": {
-    "stop_nconv": 10,
-    "gamma0": 0.1,
-    "interval": "bb"
-   },
-   "relay_n20_g010_bb": {
-    "stop_nconv": 20,
-    "gamma0": 0.1,
-    "interval": "bb"
-   },
    "relay_n30_g010_bb": {
     "stop_nconv": 30,
     "gamma0": 0.1,
     "interval": "bb"
    },
-   "relay_n10_g035_bb": {
-    "stop_nconv": 10,
-    "gamma0": 0.35,
-    "interval": "bb"
+   "relay_n30_g010_bb_i120": {
+    "stop_nconv": 30,
+    "gamma0": 0.1,
+    "interval": "bb",
+    "set_max_iter": 120
    },
-   "relay_n10_g065_bb": {
-    "stop_nconv": 10,
-    "gamma0": 0.65,
-    "interval": "bb"
-   },
-   "relay_n10_g010_bb_l600": {
-    "stop_nconv": 10,
+   "relay_n30_g010_bb_l600": {
+    "stop_nconv": 30,
     "gamma0": 0.1,
     "interval": "bb",
     "num_sets": 600
    },
-   "relay_n10_g010_bb_i120": {
-    "stop_nconv": 10,
+   "relay_n30_g010_bb_l600_i120": {
+    "stop_nconv": 30,
     "gamma0": 0.1,
     "interval": "bb",
+    "num_sets": 600,
+    "set_max_iter": 120
+   },
+   "relay_n50_g010_bb": {
+    "stop_nconv": 50,
+    "gamma0": 0.1,
+    "interval": "bb"
+   },
+   "relay_n50_g010_bb_i120": {
+    "stop_nconv": 50,
+    "gamma0": 0.1,
+    "interval": "bb",
+    "set_max_iter": 120
+   },
+   "relay_n50_g010_bb_l600": {
+    "stop_nconv": 50,
+    "gamma0": 0.1,
+    "interval": "bb",
+    "num_sets": 600
+   },
+   "relay_n50_g010_bb_l600_i120": {
+    "stop_nconv": 50,
+    "gamma0": 0.1,
+    "interval": "bb",
+    "num_sets": 600,
+    "set_max_iter": 120
+   },
+   "relay_n80_g010_bb": {
+    "stop_nconv": 80,
+    "gamma0": 0.1,
+    "interval": "bb"
+   },
+   "relay_n80_g010_bb_i120": {
+    "stop_nconv": 80,
+    "gamma0": 0.1,
+    "interval": "bb",
+    "set_max_iter": 120
+   },
+   "relay_n80_g010_bb_l600": {
+    "stop_nconv": 80,
+    "gamma0": 0.1,
+    "interval": "bb",
+    "num_sets": 600
+   },
+   "relay_n80_g010_bb_l600_i120": {
+    "stop_nconv": 80,
+    "gamma0": 0.1,
+    "interval": "bb",
+    "num_sets": 600,
+    "set_max_iter": 120
+   },
+   "relay_n120_g010_bb": {
+    "stop_nconv": 120,
+    "gamma0": 0.1,
+    "interval": "bb"
+   },
+   "relay_n120_g010_bb_i120": {
+    "stop_nconv": 120,
+    "gamma0": 0.1,
+    "interval": "bb",
+    "set_max_iter": 120
+   },
+   "relay_n120_g010_bb_l600": {
+    "stop_nconv": 120,
+    "gamma0": 0.1,
+    "interval": "bb",
+    "num_sets": 600
+   },
+   "relay_n120_g010_bb_l600_i120": {
+    "stop_nconv": 120,
+    "gamma0": 0.1,
+    "interval": "bb",
+    "num_sets": 600,
     "set_max_iter": 120
    }
   }

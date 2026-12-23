@@ -149,6 +149,7 @@ bposd_cs7_iter100 = bp_post("osd", order=7, max_iter=100)
 bplsd_cs7_iter100 = bp_post("lsd", order=7, max_iter=100)
 for _s in (0.5, 0.75, 0.875, 1.0):
     globals()[f"bplsd_s{int(_s * 1000):04d}"] = bp_post("lsd", ms_scaling_factor=_s)
+    globals()[f"bposd_cs7_s{int(_s * 1000):04d}"] = bp_post("osd", order=7, ms_scaling_factor=_s)
 del _k, _s
 
 

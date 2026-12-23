@@ -67,7 +67,9 @@ chunks it has, with the missing ones listed; one with none is reported as "no
 results". At the confirm stage a variant with missing chunks is "incomplete",
 never "pin". A variant the timing run already puts over the cap on a track
 (params.json ``sweep.over_cap_by_timing``) is not decoded at the screen, and is
-reported as "over cap".
+reported as "over cap". When params.json has ``sweep.run_only``, the screen decodes
+only the variants it lists (the others ran before, in the run whose summary
+issue #21 reports), and still names every task's best pinned baseline.
 """
 
 import argparse
@@ -273,6 +275,13 @@ def tune_settings():
     return out
 
 
+def tune_names(task):
+    """The settings `task` tunes: the grid without those tune.leave_out lists for it, each task's with a
+    reason (see plan.tune_names, which the job matrix uses)."""
+    out = PARAMS["tune"].get("leave_out", {}).get(task, {}).get("settings", [])
+    return sorted(set(tune_settings()) - set(out))
+
+
 def tune_seed_range():
     return PARAMS["tune"].get("seed_range", "tune")
 
@@ -455,9 +464,13 @@ def cmd_derive(args):
              "| --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- |"]
     pct = lambda x: "-" if x is None else f"{100 * x:.1f}%"  # noqa: E731
     tracks = {n: common.task_pair(n)[0]["track"] for n in common.ranked_task_names()}
-    planned_variants = ({n: PARAMS["sweep"]["variants"].get(tracks[n], []) for n in tracks} if args.stage == "screen"
+    ran = PARAMS["sweep"].get("run_only") or PARAMS["sweep"]["variants"]
+    planned_variants = ({n: ran.get(tracks[n], []) for n in tracks} if args.stage == "screen"
                         else PARAMS["confirm"]["variants"])
-    for task in sorted(set(m) | {n for n, vs in planned_variants.items() if vs}):
+    # The screen names the best pinned baseline of every task, even one this run decodes no variant on: the
+    # confirm stage reads it from one screen summary.
+    every = set(tracks) if args.stage == "screen" else {n for n, vs in planned_variants.items() if vs}
+    for task in sorted(set(m) | every):
         per = m.get(task, {})
         tids = sorted(t["id"] for t in common.task_pair(task))
         src = {t: source_chunks(args.source, task, t) for t in tids}
@@ -571,7 +584,7 @@ def derive_tune(args):
     for task in sorted(p["chunks"]):
         tids = [t["id"] for t in common.task_pair(task)]
         planned = {(t, i) for t in tids for i in range(p["chunks"][task])}
-        settings = sorted(n for n in grid if any(n.startswith(x) for x in p["groups"].values()))
+        settings = sorted(n for n in tune_names(task) if any(n.startswith(x) for x in p["groups"].values()))
         got, ref, dets = {}, {}, {}  # setting -> {(tid, chunk): receipt}; the reference; dets SHA-256 per group
         for r in by_task.get(task, []):
             for c in r["chunks"]:
