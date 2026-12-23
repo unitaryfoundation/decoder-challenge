@@ -6,7 +6,7 @@
 #     through safe_url, keeps image syntax literal, caps headings at h5, and drops a leading byte-order mark and
 #     control and bidirectional characters; upstream's
 #     fieldnotes link not ported (this board has no fieldnotes page); a skip link, the fonts served from the site,
-#     and a footer block that links the three challenges; otherwise unchanged
+#     a footer block that links the three challenges, and the current page marked in the navigation; otherwise unchanged
 """Shared HTML helpers: site URLs, safe URL and JSON embedding, the page head and Markdown.
 
 Also the author formatting, and the hero and footer every page carries.
@@ -327,8 +327,15 @@ def draft_banner(status):
             "final.</div></div>")
 
 
-def page_hero(title, lead, rel=""):
-    """Return the hero banner: brand, title, lead and the top navigation."""
+NAV = (("index.html", "Board"), ("significant-records.html", "Significant records"),
+       ("attempts.html", "Attempt ledger"), ("rules.html", "Rules"), ("faq.html", "FAQ"),
+       ("references.html", "References"))
+
+
+def page_hero(title, lead, rel="", current=None):
+    """Return the hero banner: brand, title, lead and the top navigation, with the link to ``current`` marked."""
+    links = "".join(f'<a href="{rel}{page}"{" aria-current=page" if page == current else ""}>{name}</a>'
+                    for page, name in NAV)
     return (
         "<header class=hero>" + HERO_FLOW + "<div class=wrap>"
         "<div class=brand>"
@@ -341,12 +348,7 @@ def page_hero(title, lead, rel=""):
         f"<h1>{title}</h1>"
         f"<p>{lead}</p>"
         "<nav class=topnav>"
-        f'<a href="{rel}index.html">Board</a>'
-        f'<a href="{rel}significant-records.html">Significant records</a>'
-        f'<a href="{rel}attempts.html">Attempt ledger</a>'
-        f'<a href="{rel}rules.html">Rules</a>'
-        f'<a href="{rel}faq.html">FAQ</a>'
-        f'<a href="{rel}references.html">References</a>'
+        f"{links}"
         f'<a href="{REPO_ROOT}">{GH_ICON}GitHub</a>'
         "</nav>"
         "</div></header>"

@@ -2,7 +2,7 @@
 #   path: site/site_refs.py
 #   commit: 07896f457333dfe81903334aed01090c5ecc182a
 #   adapted: decoder page title and description; refs.bib is read from the build's root, not at import;
-#     a bib url field links only through safe_url; otherwise unchanged
+#     a bib url field links only through safe_url; the navigation marks the page; otherwise unchanged
 """The bibliography: refs.bib parsed from the build's root, inline citations, and the references page."""
 
 import html
@@ -218,7 +218,8 @@ def references_page(status, root=ROOT):
     P = [head("References | Decoder Challenge", rel="", path="references.html",
               description="The papers and tools the Decoder Challenge cites.")]
     P.append(draft_banner(status))
-    P.append(page_hero("References", "The papers and tools the challenge's tasks, baselines and rules rest on."))
+    P.append(page_hero("References", "The papers and tools the challenge's tasks, baselines and rules rest on.",
+                       current="references.html"))
     P.append("<main class=wrap id=main tabindex=-1>")
     P.append('<p style="color:var(--mut);max-width:60ch">The machine-readable source is '
              f'<a href="{REPO}/refs.bib">refs.bib</a>.</p>')
