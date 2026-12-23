@@ -123,7 +123,7 @@ The pinned baselines are in `baselines/baselines.py`, with their settings record
 
 The freeze measurements in `freeze/` (timing, the pilot, the main run and the baseline-strength sweep) are run by the `measure` workflow on `measure/` branches. Their receipts stay in the workflow's artifacts and are never committed. `freeze/main_run.json` records the main run's draft baseline figures that the board shows.
 
-The v0.2 scouting runs ([#186](https://github.com/unitaryfoundation/decoder-challenge/issues/186)) are separate: `freeze/scout.py` runs candidate codes that are not in the suite, with the codes, rates and shots in `freeze/scout.json`. The `scout` workflow runs them on `scout/` branches, `scout/pilot-<n>` first and then `scout/scout-<n>`, at the rates picked from the pilot.
+The v0.2 scouting runs ([#186](https://github.com/unitaryfoundation/decoder-challenge/issues/186)) are separate: `freeze/scout.py` runs candidate codes that are not in the suite, with the codes, rates and shots in `freeze/scout.json`. The `scout` workflow runs them on `scout/` branches, `scout/pilot-<n>` first and then `scout/scout-<n>`, at the rates picked from the pilot. `--config` reads another file instead: `freeze/scout_color.json` defines the 2D color code candidate ([#181](https://github.com/unitaryfoundation/decoder-challenge/issues/181)), whose circuits `suite/color_code.py` generates. The workflow does not run that one.
 
 ## Handling a submission
 
