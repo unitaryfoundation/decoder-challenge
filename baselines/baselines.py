@@ -4,11 +4,12 @@ The v0.1 baselines (RULES.md) are BP+OSD and BP+LSD at order 0 with the
 serial BP schedule: minimum-sum, scaling 0.625, priors from the detector
 error model, and an iteration count pinned when the suite is frozen.
 PyMatching, BeliefMatching and `ebp_pymatching`, matching with weights from
-extrinsic belief propagation, are the surface-task baselines. `bp_post(...)`
+extrinsic belief propagation, are the surface-task baselines, and `relaybp`,
+Relay-BP through the relay-bp wheel, is the qLDPC tasks'. `bp_post(...)`
 builds other settings (order, iterations, scaling, schedule) for the freeze
 check that no retuned baseline clears the significance bar. `relay(...)` and
-`pandemonium(...)` are known stronger methods for the same check: Relay-BP
-(the relay-bp wheel) and a perturbed-prior ensemble (PanDEMonium, ported).
+`pandemonium(...)` build known stronger methods for the same check: other
+Relay-BP settings and a perturbed-prior ensemble (PanDEMonium, ported).
 `pymatching_correlated` is PyMatching's own two-pass correlated matching, for
 the same check on the surface task. The decoders in
 ldpc.sinter_decoders (2.4.1) and beliefmatching (0.2.0) only implement
@@ -274,27 +275,6 @@ class _EBPMatching(sinter.Decoder):
 
 ebp_pymatching = _EBPMatching()
 
-# Variants for the freeze measurements' max_iter sweep and timing: bplsd_iter100, bposd_iter1000, ...
-SWEEP_ITERS = (30, 100, 300, 1000)
-for _k in SWEEP_ITERS:
-    globals()[f"bplsd_iter{_k}"] = bp_post("lsd", max_iter=_k)
-    globals()[f"bposd_iter{_k}"] = bp_post("osd", max_iter=_k)
-del _k
-
-
-# Retuned BP+OSD and BP+LSD for the baseline-strength check (RULES.md, "Baselines"): combination-sweep
-# post-processing at higher orders, more iterations, and other min-sum scaling factors.
-for _k in (7, 10):
-    globals()[f"bposd_cs{_k}"] = bp_post("osd", order=_k)
-    globals()[f"bplsd_cs{_k}"] = bp_post("lsd", order=_k)
-bposd_cs7_iter100 = bp_post("osd", order=7, max_iter=100)
-bplsd_cs7_iter100 = bp_post("lsd", order=7, max_iter=100)
-for _s in (0.5, 0.75, 0.875, 1.0):
-    globals()[f"bplsd_s{int(_s * 1000):04d}"] = bp_post("lsd", ms_scaling_factor=_s)
-    globals()[f"bposd_cs7_s{int(_s * 1000):04d}"] = bp_post("osd", order=7, ms_scaling_factor=_s)
-del _k, _s
-
-
 # ---------------------------------------------------------------- Relay-BP
 #
 # Relay-BP (Müller et al., arXiv:2506.01779) through the relay-bp wheel's Rust decoder: 80
@@ -320,6 +300,47 @@ class _RelayMember:
         return np.asarray(r.decoding, dtype=np.uint8), int(r.iterations)
 
 
+class _Single:
+    def __init__(self, member):
+        self.member = member
+
+    def decode(self, s):
+        return self.member.decode(s)[0]
+
+
+def relay(**kw):
+    """A Relay-BP sinter decoder; keyword arguments override RELAY."""
+    return _Baseline(lambda H, p: _Single(_RelayMember(H, p, **kw)))
+
+
+# Relay-BP, pinned on the qLDPC tasks (`relaybp` in suite.json) after the baseline-strength check
+# confirmed it: the tuning's pick, relay_n30_g010_bb, with 300 legs. Settings beyond it were not measured.
+relaybp = relay(stop_nconv=30, gamma0=0.1)
+
+
+# Variants for the freeze measurements' max_iter sweep and timing: bplsd_iter100, bposd_iter1000, ...
+SWEEP_ITERS = (30, 100, 300, 1000)
+for _k in SWEEP_ITERS:
+    globals()[f"bplsd_iter{_k}"] = bp_post("lsd", max_iter=_k)
+    globals()[f"bposd_iter{_k}"] = bp_post("osd", max_iter=_k)
+del _k
+
+
+# Retuned BP+OSD and BP+LSD for the baseline-strength check (RULES.md, "Baselines"): combination-sweep
+# post-processing at higher orders, more iterations, and other min-sum scaling factors.
+for _k in (7, 10):
+    globals()[f"bposd_cs{_k}"] = bp_post("osd", order=_k)
+    globals()[f"bplsd_cs{_k}"] = bp_post("lsd", order=_k)
+bposd_cs7_iter100 = bp_post("osd", order=7, max_iter=100)
+bplsd_cs7_iter100 = bp_post("lsd", order=7, max_iter=100)
+for _s in (0.5, 0.75, 0.875, 1.0):
+    globals()[f"bplsd_s{int(_s * 1000):04d}"] = bp_post("lsd", ms_scaling_factor=_s)
+    globals()[f"bposd_cs7_s{int(_s * 1000):04d}"] = bp_post("osd", order=7, ms_scaling_factor=_s)
+del _k, _s
+
+
+# ---------------------------------------------------------------- Relay-BP variants and ensemble members
+
 class _LdpcMember:
     """One ldpc decoder (BP+LSD or BP+OSD): decode(syndrome) -> (correction, iterations)."""
 
@@ -337,19 +358,6 @@ class _LdpcMember:
         if not s.any():  # ldpc skips BP here and leaves `iter` stale
             return np.zeros(self.n, dtype=np.uint8), 1
         return np.asarray(self.dec.decode(s), dtype=np.uint8), int(self.dec.iter)
-
-
-class _Single:
-    def __init__(self, member):
-        self.member = member
-
-    def decode(self, s):
-        return self.member.decode(s)[0]
-
-
-def relay(**kw):
-    """A Relay-BP sinter decoder; keyword arguments override RELAY."""
-    return _Baseline(lambda H, p: _Single(_RelayMember(H, p, **kw)))
 
 
 relay_nconv1 = relay(stop_nconv=1)
