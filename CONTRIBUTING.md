@@ -60,6 +60,8 @@ The tasks are defined in `suite/suite.json` and built by `suite/build.py` from t
 
 The held-out pool is in `suite/held_out.json`, with its own manifest, `suite/HELD_OUT_MANIFEST.json`. Rebuild and check it with `suite/build.py --held-out all`, and add `--update` after adding a code. Add codes only with a new suite version, and never change or remove one: old results are re-scored against that manifest. Each new code must meet the rule in `suite/held_out.json`, or the change must say why the rule changed.
 
+The reported-only tasks are in `suite/reported.json`, with their own manifest, `suite/REPORTED_MANIFEST.json`. `evaluator/reported.py` describes the keys of a task, and `suite/build.py --reported all` rebuilds and checks them, with `--update` after adding one. The file also sets the reference decoder and its time limit. The entry gets up to ten times that limit, so raise the timeout of the `reported` job in `official.yml` with it. Add tasks only with a new suite version, and never change or remove one.
+
 The builder also takes optional keys on a task: another noise recipe, a generated circuit instead of one from qldpc-challenge, options for the detector error model, its own redundancy and its own `emlint` settings. The docstrings in `suite/build.py` describe them. No v0.1 task uses any, and every entry of `tasks` in `suite/suite.json` is live, so do not add a candidate for a later version there.
 
 A frozen task is never edited. A later change becomes a new task version, which resets the attempt counts on that task alone ([`RULES.md`](RULES.md), "Significant records").

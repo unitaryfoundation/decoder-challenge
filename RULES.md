@@ -93,6 +93,17 @@ From v0.2, each official run of a `general` entry also scores it on codes that a
 
 The pool being public has a limit: an entry tuned to every code in it would still look general here. Tuning to the pool makes an entry `instance_specific`.
 
+## Reported-only tasks
+
+From v0.2, an official run can also decode tasks that are reported and never ranked, such as circuits that are not memory experiments, or other noise. They are apart from the ranked tasks: they are in no Holm family, cannot be claimed, use no attempt, have no reigning record, and change no verdict, validity check or evidence level. [`suite/reported.json`](suite/reported.json) defines them, and [`suite/REPORTED_MANIFEST.json`](suite/REPORTED_MANIFEST.json) pins their circuits and models, built and linted as the ranked tasks' are. None is defined yet.
+
+- **Who runs them.** A `general` entry decodes every reported-only task on its tracks. An `instance_specific` entry decodes only those that give the decoder the exact model of a task it declares. A baseline is treated like any other entry. The fresh seed pair of an attempt decodes none, because its first run did.
+- **What the shots come from.** A task can have two models: the shots are sampled from one circuit, and the decoder is given the detector error model of the same circuit under other, nominal noise. This asks how a decoder does when its model is wrong. The result records both by SHA-256, and the entry's page marks the task. A task with one model is sampled from the circuit its model describes, as a ranked one is.
+- **What runs.** The reference decoder, serial BP+LSD-0, decodes fresh shots first, within 10 minutes. The entry decodes the same shots in the same job, within 10× the reference's wall-clock and at least 10 minutes. A reference that does not finish is shown as DNF, and the entry's cap is then 10× the reference's limit. An entry that does not finish is shown as DNF, with no rerun.
+- **What a failure does.** Nothing beyond that task. If a job is lost, the run is still judged and published, and the entry's page shows the task as having no result.
+
+A reported-only task is never changed or removed, so old results can always be re-scored. If one becomes a ranked task, that is a new task under a new suite version.
+
 ## Valid entries
 
 On a task, an entry is **valid** when:
@@ -163,6 +174,6 @@ Before freeze, the freeze measurements check that no retuned baseline clears the
 
 - Custom images, native code and GPUs. For v0.2, see "Compiled packages" above.
 - Latency ranking, streaming and real-time decoding, and lattice surgery.
-- Biased, SI1000 and erasure noise.
+- Biased, SI1000 and erasure noise, circuits that are not memories, and shots from another model than the decoder's. From v0.2 these can be reported without being ranked ("Reported-only tasks", above).
 - Held-out codes: scored from v0.2 ("Held-out codes", above).
 - Larger codes: `[[90,4,9]]`, `[[96,4,10]]`, `[[130,14,6]]` and `[[144,12,12]]` are v0.2 candidates.

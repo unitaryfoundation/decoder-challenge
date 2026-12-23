@@ -35,6 +35,9 @@ run-name: official ${{ inputs.submission_id }}
 #   held-out   for a general entry from suite version 0.2: one job per code that prepare drew from the public
 #              held-out pool, with fresh shots, serial BP+LSD-0 as the reference and then the entry. Reported
 #              only: no verdict reads it, but final waits for it, so a lost job is rerun and never dropped
+#   reported   from suite version 0.2: one job per reported-only task (suite/reported.json) on the entry's
+#              tracks, a reference decoder and then the entry on the same fresh shots. No verdict reads it.
+#              final waits for these jobs to end, whatever their outcome: a lost one is shown as a gap
 #   stage-b    the replication run, for those tasks only (and leader-b, and rerun-b for a DNF there,
 #              of the claimant or the reigning record)
 #   final      the significance rule and the hashed result envelope
@@ -107,6 +110,7 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       held_out: ${{ steps.plan.outputs.held_out }}
+      reported: ${{ steps.plan.outputs.reported }}
       main_sha: ${{ steps.main.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -194,6 +198,8 @@ jobs:
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           held_out=$(python3 evaluator/official.py held-out --plan candidate/plan.json)
           echo "held_out=$held_out" >> "$GITHUB_OUTPUT"
+          reported=$(python3 evaluator/official.py reported --plan candidate/plan.json)
+          echo "reported=$reported" >> "$GITHUB_OUTPUT"
           cat candidate/plan.json
       # RULES.md: claims are judged one at a time, against the attempt ledger and the leaders on main. A
       # results pull request not yet merged leaves both stale, so a claiming run waits for every open one
@@ -320,6 +326,10 @@ jobs:
               python suite/build.py --board "$RUNNER_TEMP/qldpc" --held-out "$CODE"
               python evaluator/evaluate.py held-out --submission "$sub" --submission-id "$SID" --decoder "$dec" \
                 --code "$CODE" --out out ;;
+            reported)
+              python suite/build.py --board "$RUNNER_TEMP/qldpc" --reported "$TASK"
+              python evaluator/evaluate.py reported --submission "$sub" --submission-id "$SID" --decoder "$dec" \
+                --task "$TASK" --out out ;;
             decide-a)
               python evaluator/evaluate.py adjudicate --claim "$plan" --results results --stage A --out out
               echo "matrix=$(python evaluator/official.py stage-b --plan "$plan" --stage-a out/stage-a.json)" >> "$GITHUB_OUTPUT"
@@ -358,6 +368,20 @@ jobs:
       fail-fast: false
       max-parallel: 40
       matrix: ${{ fromJSON(needs.prepare.outputs.held_out) }}
+    steps: *evaluator
+
+  # Reported, never ranked, for both regimes. The matrix is empty before suite version 0.2, for the fresh seed
+  # pair of an earlier attempt, and for an entry no reported-only task fits. The timeout holds the reference
+  # at its cap (suite/reported.json) and the entry at ten times that.
+  reported:
+    needs: [prepare, checks]
+    if: needs.checks.outputs.passed == 'true' && fromJSON(needs.prepare.outputs.reported).include[0] != null
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 40
+      matrix: ${{ fromJSON(needs.prepare.outputs.reported) }}
     steps: *evaluator
 
   leader-a:
@@ -579,8 +603,9 @@ jobs:
   # With no seed-B task the B jobs are skipped and final runs. With one, each planned B job must have
   # succeeded: one that failed, was cancelled or was skipped holds final until it is rerun. plan-is-b succeeds
   # only after dnf-b did and rerun-b did or had nothing to do. adjudicate also refuses a missing seed B.
+  # The reported-only jobs are waited for and their outcome is not read: no failure there holds a verdict.
   final:
-    needs: [prepare, checks, held-out, decide-a, stage-b, leader-b, rerun-b, plan-is-b, is-b]
+    needs: [prepare, checks, held-out, reported, decide-a, stage-b, leader-b, rerun-b, plan-is-b, is-b]
     if: >-
       always() && needs.decide-a.result == 'success'
       && (needs.held-out.result == 'success' || needs.checks.outputs.passed != 'true'

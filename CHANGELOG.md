@@ -20,6 +20,10 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 
 
 - Each official run of a `general` entry also scores it on codes drawn at random from a public pool, `suite/held_out.json`, next to serial BP+LSD-0 on the same shots. The results are reported and never ranked ([#138](https://github.com/unitaryfoundation/decoder-challenge/issues/138)).
 
+### Reported-only tasks
+
+- An official run can also decode tasks that are reported and never ranked, defined in `suite/reported.json`, next to serial BP+LSD-0 on the same shots. Such a task may sample its shots from another circuit than the decoder's model describes. A failure there changes no verdict. No task is defined yet: this is the support [#182](https://github.com/unitaryfoundation/decoder-challenge/issues/182) and [#183](https://github.com/unitaryfoundation/decoder-challenge/issues/183) need.
+
 ## 0.1.0-draft
 
 Not frozen, and not tagged. Every value here can still change, and every result under it is labelled draft. [RULES.md](RULES.md) is binding where this file differs.

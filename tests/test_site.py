@@ -422,6 +422,32 @@ def test_entry_page_shows_the_held_out_codes_and_the_board_does_not(tmp_path):
     assert "48-8-6-b" not in read(tmp_path, "index.html")
 
 
+def test_reported_only_tasks_are_on_the_entry_page_and_apart_in_the_json(tmp_path):
+    root = tree(tmp_path)
+    def result(name, claimant, **more):
+        return {"reported": True, "name": name, "about": "drift <i>", "p": 0.004, "mismatched": False, "label": "draft",
+                "models": {}, "decoders": {"claimant": claimant, "reference": {"id": "baseline-bplsd0", "dnf": False,
+                                                                               "pooled": pooled(40, 600)}}, **more}
+    add_entry(root, "gen", {QL: task_result(QL, pooled(30))}, extra_env={"reported": {
+        "drift.72": result("drift.72", {"dnf": False, "pooled": pooled(30, 600)}, mismatched=True, paired={"wins": 13, "losses": 3}),
+        "erasure.49": result("erasure.49", {"dnf": True, "error": "timed out <b>"}),
+        "lost.1": {"missing": "its job left no result"}}})
+    add_entry(root, "old", {QL: task_result(QL, pooled(30))})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, "entries/gen.html")
+    assert "<h2>Reported-only tasks</h2>" in page and "Reported, never ranked" in page
+    assert "drift &lt;i&gt; <b>Mismatched model.</b>" in page and "sampled from another circuit" in page
+    assert "5.00% (30 / 600)" in page and "baseline-bplsd0: 6.67% (40 / 600)" in page and "13 / 3" in page
+    assert "DNF: timed out &lt;b&gt;" in page and "No result: its job left no result" in page
+    assert "Reported-only" not in read(tmp_path, "entries/old.html") and "drift.72" not in read(tmp_path, "index.html")
+    data = json.loads(read(tmp_path, "leaderboard.json"))
+    assert {r["task"] for r in data["entries"]} == {QL} and "drift.72" not in read(tmp_path, "leaderboard.csv")
+    rows = {r["task"]: r for r in data["reported_only"]}
+    assert set(rows) == {"drift.72", "erasure.49", "lost.1"} and not any(r["ranked"] for r in rows.values())
+    assert rows["drift.72"]["entry"]["failures"] == 30 and rows["drift.72"]["mismatched"] and rows["erasure.49"]["entry"]["dnf"]
+    assert rows["lost.1"]["missing"]
+
+
 def test_entry_page_links_the_archived_arrays(tmp_path):
     root = tree(tmp_path)
     add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))})

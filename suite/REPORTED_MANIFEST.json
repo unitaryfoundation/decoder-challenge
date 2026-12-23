@@ -1,0 +1,11 @@
+{
+ "source": {
+  "repository": "https://github.com/unitaryfoundation/qldpc-challenge",
+  "commit": "37ec41ae428ec91c8540c14d4b4b8aaad6dbb69b"
+ },
+ "stim_version": "1.16.0",
+ "emlint": "emlint 0.2.8",
+ "tasks": {
+
+ }
+}

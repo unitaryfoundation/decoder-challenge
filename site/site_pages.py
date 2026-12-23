@@ -655,6 +655,33 @@ def held_out_section(held):
                           rows))
 
 
+def reported_section(results):
+    """The reported-only tasks an official run decoded, or nothing. Never ranked."""
+    if not results:
+        return ""
+    rows, drifted = [], False
+    for name, r in sorted(results.items()):
+        if r.get("missing"):
+            rows.append([esc(name), "-", f"No result: {esc(r['missing'])}", "-", "-"])
+            continue
+        cl, ref = r["decoders"]["claimant"], r["decoders"]["reference"]
+        pair, about = r.get("paired"), esc(r.get("about") or "")
+        if r.get("mismatched"):
+            drifted, about = True, f"{about} <b>Mismatched model.</b>"
+        own, base = (f"DNF: {esc(d.get('error') or 'no result')}" if d.get("dnf") else _counts(d["pooled"])
+                     for d in (cl, ref))
+        rows.append([f"{esc(name)}<br>{about}", f"{r['p']:g}", own, f"{esc(ref['id'])}: {base}",
+                     f"{pair['wins']:,} / {pair['losses']:,}" if pair else "-"])
+    note = (" On a task marked <b>mismatched model</b>, the shots were sampled from another circuit than the one "
+            "the decoders' error model describes, and p is the model's." if drifted else "")
+    return ("<h2>Reported-only tasks</h2><p>Reported, never ranked: nothing here counts towards a record, a claim or "
+            f"validity. Both decoders ran on the same shots.{note}</p>"
+            + board_table([("Task", "Task", ""), ("p", "p", "num"), ("This entry, LFR", "This entry, LFR", "num"),
+                           ("Reference, LFR", "Reference, LFR", "num"),
+                           ("Shots only it / only the reference gets right",
+                            "Shots only it / only the reference gets right", "num")], rows))
+
+
 def entry_page(board, sid):
     e = board["entries"][sid]
     env = e["envelope"]
@@ -707,6 +734,7 @@ def entry_page(board, sid):
             continue
         P.append(result_facts(env, task, r))
     P.append(held_out_section(env.get("held_out")))
+    P.append(reported_section(env.get("reported")))
     dec = e.get("declared") or {}
     prov = dec.get("provenance") if isinstance(dec.get("provenance"), dict) else {}
     P.append("<h2>Declared by the submitter</h2><dl class=facts>"

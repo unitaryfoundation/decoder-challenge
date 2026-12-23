@@ -99,4 +99,4 @@ Before freeze, the freeze measurements check that no retuned baseline, Relay-BP,
 
 ## Out of scope for v0.1
 
-Biased, SI1000 and erasure noise, held-out codes, and larger codes are not in v0.1. Held-out codes are scored from v0.2. `[[90,4,9]]`, `[[96,4,10]]`, `[[130,14,6]]` and `[[144,12,12]]` are v0.2 candidates.
+Biased, SI1000 and erasure noise, held-out codes, and larger codes are not in v0.1. Held-out codes are scored from v0.2. From then on, tasks with other noise, circuits that are not memories, or shots from another model than the decoder's can also be reported without being ranked ([`RULES.md`](RULES.md), "Reported-only tasks"). They belong to no ranked task list, and none is defined yet. `[[90,4,9]]`, `[[96,4,10]]`, `[[130,14,6]]` and `[[144,12,12]]` are v0.2 candidates.

@@ -3,6 +3,7 @@
     python suite/build.py --board /path/to/qldpc-challenge            # build, fail on any drift
     python suite/build.py --board /path/to/qldpc-challenge --update   # build and rewrite MANIFEST.json
     python suite/build.py --board /path/to/qldpc-challenge --held-out all|<track>.<code>...   # the held-out pool
+    python suite/build.py --board /path/to/qldpc-challenge --reported all|<name>...   # the reported-only tasks
 
 For each task it reads `circuits/<code>/memory_<basis>.stim` at the commit
 pinned in suite.json (with `git show`, so the clone's checkout does not
@@ -36,7 +37,9 @@ described above, and every v0.1 task does.
     emlint       circuit_role, profile or extra_checks, each replacing the track's own.
 
 --held-out builds codes of the held-out pool (held_out.json) instead of the tasks, the same way, and checks
-them against HELD_OUT_MANIFEST.json. An official run builds only the codes it drew.
+them against HELD_OUT_MANIFEST.json. An official run builds only the codes it drew. --reported does the same
+for the reported-only tasks (reported.json, REPORTED_MANIFEST.json). One that samples its shots from another
+circuit than the decoder's model describes has both built, linted and pinned.
 """
 
 import argparse
@@ -54,6 +57,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 TASKS = HERE / "tasks"
 sys.path.insert(0, str(HERE.parent / "evaluator"))
 import held_out  # noqa: E402
+import reported  # noqa: E402
 P_REF = 0.001  # the rate the board commits its circuits at
 NOISE = {"X_ERROR", "Z_ERROR", "DEPOLARIZE1", "DEPOLARIZE2"}
 MEASURES = {"M", "MX", "MY", "MR", "MRX", "MRY", "MPP"}
@@ -508,7 +512,7 @@ def drift(built, pinned):
 
 
 def one_line_per_task(manifest):
-    """The held-out manifest's layout: a line for each model, so adding a code to the pool is a two-line diff."""
+    """The layout of the held-out and reported-only manifests: a line for each model, so adding a code to the pool is a two-line diff."""
     head = json.dumps({k: v for k, v in manifest.items() if k != "tasks"}, indent=1).removesuffix("\n}")
     tasks = ",\n".join(f"  {json.dumps(t)}: {json.dumps(e)}" for t, e in manifest["tasks"].items())
     return f'{head},\n "tasks": {{\n{tasks}\n }}\n}}\n'
@@ -520,26 +524,37 @@ def main(argv=None):
     ap.add_argument("--update", action="store_true", help="rewrite MANIFEST.json instead of checking it")
     ap.add_argument("--write-built", metavar="PATH", help="also write the built manifest here")
     ap.add_argument("--no-lint", action="store_true", help="skip emlint (local use only; CI always lints)")
-    ap.add_argument("--held-out", nargs="+", metavar="CODE",
-                    help="build these codes of the held-out pool instead of the tasks, or `all` of them")
+    which = ap.add_mutually_exclusive_group()
+    which.add_argument("--held-out", nargs="+", metavar="CODE",
+                       help="build these codes of the held-out pool instead of the tasks, or `all` of them")
+    which.add_argument("--reported", nargs="+", metavar="NAME",
+                       help="build these reported-only tasks instead of the ranked ones, or `all` of them")
     args = ap.parse_args(argv)
+    chosen = args.held_out or args.reported
+    whole = chosen in (None, ["all"])
+    if args.update and not whole:
+        raise SystemExit("--update rewrites the whole manifest: pass `all`")
     if args.held_out:
         pool = held_out.load()
-        whole = args.held_out == ["all"]
-        if args.update and not whole:
-            raise SystemExit("--update rewrites the whole held-out manifest: pass --held-out all")
-        entries = pool["codes"] if whole else [held_out.entry_of(c, pool) for c in args.held_out]
-        tasks = [t for e in entries for t in held_out.tasks(e)]
-        built, path = build(args.board, check_lint=not args.no_lint, tasks=tasks), held_out.MANIFEST
+        entries = pool["codes"] if whole else [held_out.entry_of(c, pool) for c in chosen]
+        tasks, path = [t for e in entries for t in held_out.tasks(e)], held_out.MANIFEST
+    elif args.reported:
+        doc = reported.load()
+        entries = doc["tasks"] if whole else [reported.entry_of(n, doc) for n in chosen]
+        tasks, path = [t for e in entries for t in reported.tasks(e)], reported.MANIFEST
     else:
-        built, path = build(args.board, check_lint=not args.no_lint), TASKS / "MANIFEST.json"
+        tasks, path = None, TASKS / "MANIFEST.json"
+    built = build(args.board, check_lint=not args.no_lint, tasks=tasks)
+    for e in entries if args.reported else ():
+        for nominal, sampled in reported.models(e):
+            reported.check_pair(e["name"], built["tasks"][nominal["id"]], built["tasks"][sampled["id"]])
     if args.write_built:
         pathlib.Path(args.write_built).write_text(json.dumps(built, indent=1) + "\n")
     if args.update:
-        path.write_text(one_line_per_task(built) if args.held_out else json.dumps(built, indent=1) + "\n")
+        path.write_text(one_line_per_task(built) if chosen else json.dumps(built, indent=1) + "\n")
         return 0
     pinned = json.loads(path.read_text())
-    if args.held_out and not whole:  # only the codes asked for
+    if not whole:  # only what was asked for
         pinned["tasks"] = {t: e for t, e in pinned["tasks"].items() if t in built["tasks"]}
     if args.no_lint:  # nothing was linted, so take the pinned lint record as it is
         built["emlint"] = pinned.get("emlint")
@@ -551,7 +566,8 @@ def main(argv=None):
     if differences:
         print("\n".join(differences), file=sys.stderr)
         return 1
-    print(f"{'held-out codes match' if args.held_out else 'suite matches'} {path.name}")
+    what = "held-out codes match" if args.held_out else "reported-only tasks match" if args.reported else "suite matches"
+    print(f"{what} {path.name}")
     return 0
 
 

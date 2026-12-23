@@ -1,0 +1,6 @@
+{
+ "about": "The reported-only tasks (RULES.md, \"Reported-only tasks\"). From suite version 0.2, official runs decode them next to the reference decoder and show the result. Never ranked. evaluator/reported.py describes the keys of a task.",
+ "reference": {"id": "baseline-bplsd0", "decoder": "baselines:bplsd"},
+ "reference_cap_seconds": 600,
+ "tasks": []
+}
