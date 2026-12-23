@@ -827,6 +827,10 @@ FAQ = [
      "separately. v0.1 checks the declaration with a code review and a smoke check on an unseen model. A "
      "<code>general</code> record also replaces the instance-specific leader if it beats that leader under the "
      "same rule; an instance-specific record never replaces the general leader."),
+    ("Can a decoder use compiled code?",
+     "Only through the packages in the shared image. Entries are pure Python, and submitted native code and custom "
+     "images are not accepted. Anyone can ask for a public compiled package to be added, and approved ones can join "
+     f"the image from v0.2 (<a href='{REPO}/RULES.md'>RULES.md</a>, \"Compiled packages\")."),
     ("Why does a record need a significance test?",
      "Each entry is scored on its own fresh shots, and the LFR of a few hundred or a few thousand shots varies by "
      "chance. A lower point estimate is therefore not enough to replace the reigning record. A significant record "

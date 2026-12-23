@@ -26,6 +26,16 @@ A directory `submissions/<id>/` with:
 
 The decoder runs in one pinned image, built from [`container/`](container/). The image holds Python 3.12 and hash-locked `stim`, `sinter`, `pymatching`, `ldpc`, `beliefmatching`, `numpy`, `scipy`, `networkx`, `numba`, `safetensors` and `relay-bp`. When [`suite/suite.json`](suite/suite.json) pins a published build of it, official runs pull that exact digest and record it in the result. Custom images, native builds and GPUs are out of scope for v0.1.
 
+**Compiled packages.** Submitted native code and custom images stay out in v0.2 too. From v0.2, a method that needs compiled code can use a public package added to the shared image, as `relay-bp` was. Anyone can ask for one with the [package request form](https://github.com/unitaryfoundation/decoder-challenge/issues/new?template=5-package-request.yml), before or after v0.2 starts. An entry that uses one runs under the same CPU, time cap and ranking as every other. A package needs:
+
+- a public release on PyPI, with a wheel for the image's Python and platform (CPython 3.12, x86-64 Linux, glibc 2.28 or older), so that it can be hash-locked with everything it depends on. The image never builds a package from source;
+- a licence that allows this use: running it in official runs and redistributing it in the public image;
+- public, readable source for that exact release;
+- to run on one CPU, with no GPU and no network;
+- to leave every package already in the image at its pinned version.
+
+A maintainer who neither asked for the package nor wrote it decides, and records the answer and its reasons on the request. [`CONTRIBUTING.md`](CONTRIBUTING.md) ("Adding a package to the worker image") lists what they check. A new image must not change the results already on the board. An image that only adds packages, and gives the same per-shot failures as before for the reigning records and the pinned baselines, keeps the suite version. Any other change to the image needs a new suite version.
+
 **Training regime.** Every submission declares `general` (it works from the detector error model alone) or `instance_specific` (it was tuned or trained on these tasks). The two are labelled and ranked separately. v0.1 checks the declaration with a code review and a small smoke check on an unseen model, and makes no other claim about generalization.
 
 ## How it runs
@@ -134,7 +144,7 @@ Before freeze, the freeze measurements check that no retuned baseline clears the
 
 ## Out of scope for v0.1
 
-- Custom images, native code and GPUs.
+- Custom images, native code and GPUs. For v0.2, see "Compiled packages" above.
 - Latency ranking, streaming and real-time decoding, and lattice surgery.
 - Biased, SI1000 and erasure noise.
 - Held-out codes, which are a v0.2 commitment.

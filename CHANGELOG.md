@@ -12,6 +12,10 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 
 
 - A significant record must also hold up in both memory bases: on seeds A and B pooled, the entry may fail at most 5% more often than the leader in each basis, on the same shots. This applies against the reigning record and against the `instance_specific` leader, and to methods in the confirm stage of the baseline check. The ranking and the paired tests stay pooled ([#149](https://github.com/unitaryfoundation/decoder-challenge/issues/149)).
 
+### Running a decoder
+
+- Public compiled packages can be added to the worker image on request, if they meet the conditions in RULES.md. Submitted native code and custom images stay out ([#150](https://github.com/unitaryfoundation/decoder-challenge/issues/150)).
+
 ## 0.1.0-draft
 
 Not frozen, and not tagged. Every value here can still change, and every result under it is labelled draft. [RULES.md](RULES.md) is binding where this file differs.
