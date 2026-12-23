@@ -1,5 +1,6 @@
 """The held-out codes: the public pool, the draw, the decode, and their place in the envelope (RULES.md)."""
 
+import importlib.util
 import json
 import pathlib
 import random
@@ -14,11 +15,14 @@ import stim
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "evaluator"))
 sys.path.insert(0, str(ROOT / "runner"))
-sys.path.insert(0, str(ROOT / "suite"))
-import build  # noqa: E402
 import evaluate  # noqa: E402
 import held_out  # noqa: E402
 import official  # noqa: E402
+
+# By path and under its own name: tests/test_site.py imports site/build.py as `build` in the same process.
+_spec = importlib.util.spec_from_file_location("suite_build", ROOT / "suite" / "build.py")
+build = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(build)
 
 POOL = json.loads((ROOT / "suite" / "held_out.json").read_text())
 PINNED = json.loads((ROOT / "suite" / "HELD_OUT_MANIFEST.json").read_text())
