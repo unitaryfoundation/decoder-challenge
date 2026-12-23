@@ -1,26 +1,14 @@
 {
  "_comment": "Shard sizes and pinned values for the freeze measurements. freeze/plan.py turns this into a job matrix. Values are filled in phase by phase, each from the receipts of the one before: timing sets the shard sizes, the pilot pins max_iter, and the pilot LFRs size the main run (main holds the values of measure/main-1, run 50594975794). The baseline-strength check (freeze/sweep.py) has three stages. sweep: the screen, every variant on the first sweep.chunks chunks of the main run (sweep.source_run), whose merged receipts sweep.source_receipts pins by SHA-256; sweep.timing_run is the timing run whose receipts give the time ratios (a fixed run id, never the newest run). tune: Relay-BP's grid (tune.grid, else baselines.RELAY_GRID) on fresh shots of its own seed range (tune.seed_range), tune.chunks chunks of tune.chunk shots per basis, one job per task, basis, group and tune.chunks_per_job chunks; tune.groups must put each setting in exactly one group. confirm: the screen's clears and can't-tell variants plus each task's tuned Relay-BP (confirm.variants, filled from the screen and tune summaries; a pick that is not in baselines/baselines.py must still be in tune.grid, here and in the timing run), on the held-out main-run chunks confirm.chunks; confirm.screen_run and confirm.timing_run name the runs it reads.",
  "timing": {
-  "_comment": "The decoders of the next timing run, on the surface task only: the surface variants not timed yet (pymatching_correlated, ebp_pymatching and the retuned BP+OSD ones; measure/timing-6, run 51218802478, timed all but ebp_pymatching, and the confirm stage reads one run with every surface candidate), beside the surface Relay-BP settings, each against serial BP+LSD-0 in the same job. It becomes confirm.timing_run. The qLDPC list is empty, which plans no job, until the extended tuning (tune) has a pick to time. Earlier runs: measure/timing-4 (run 50655119400, sweep.timing_run) timed the screen's variants, and measure/timing-5 (run 50739932561) the picks of measure/tune-1 and the surface Relay-BP settings. Their decoder lists are in this file's history.",
-  "repeats": 3,
+  "_comment": "The decoders of the next timing run: the setting the qLDPC confirm stage judges (confirm.variants) beside serial BP+LSD-0, on the three qLDPC tasks. One repeat: inside the measure/tune-2 jobs relay_n30_g010_bb took 2.1 to 4.4 times serial BP+LSD-0's time, averaged per CPU model, so one container timing per task is enough to place it under the cap of 10. The run becomes confirm.timing_run. The surface list is empty, which plans no job: measure/timing-7 (run 51269507030) timed every surface candidate. Earlier runs: measure/timing-4 (run 50655119400, sweep.timing_run) timed the screen's variants, and measure/timing-5 (run 50739932561) the picks of measure/tune-1. Their decoder lists are in this file's history.",
+  "repeats": 1,
   "decoders": {
-   "qldpc-memory": [],
-   "surface-memory": [
+   "qldpc-memory": [
     "bplsd",
-    "pymatching_correlated",
-    "ebp_pymatching",
-    "bposd_cs7",
-    "bposd_cs10",
-    "bposd_cs7_iter100",
-    "bposd_cs7_s0750",
-    "bposd_cs7_s0875",
-    "bposd_cs7_s1000",
-    "relay_n10_g065_bb",
-    "relay_surface_nconv1",
-    "relay_surface_nconv5",
-    "pdm_relay_surface_nconv1",
-    "pdm_relay_surface_nconv5"
-   ]
+    "relay_n30_g010_bb"
+   ],
+   "surface-memory": []
   }
  },
  "pilot": {
@@ -129,7 +117,7 @@
   }
  },
  "tune": {
-  "_comment": "The extended Relay-BP grid of issue #3, for a cluster or, more slowly, for Actions. measure/tune-1 (run 50700391735) picked stop_nconv 10 and measure/tune-2 (run 50906657986) stop_nconv 30 on the three qLDPC tasks, each the largest value tried, so this grid goes on to 50, 80 and 120, with 300 or 600 relay legs and 60 or 120 iterations per leg, at gamma0 0.1 and the bb interval. relay_n30_g010_bb, tune-2's pick, is the anchor between the two runs. Shots per basis and setting: 20,000, and 40,000 on 72-12-6, where stop_nconv 30 still had 6.3% fewer failures than 20. They come from the cluster seed range, apart from every other range. The tune stage never picks a setting above 8 times serial BP+LSD-0 in process, and the container timing on the pinned runner decides the cap. The surface task is not tuned again. The grids of earlier runs are in this file's history.",
+  "_comment": "Not run, and not needed for the freeze if tuning stops at measure/tune-2, as issue #160 proposes: the extended Relay-BP grid of issue #3, for a cluster or, more slowly, for Actions (about 2,100 core-hours). It stays here because the timing and confirm runs read relay_n30_g010_bb's settings from it. measure/tune-1 (run 50700391735) picked stop_nconv 10 and measure/tune-2 (run 50906657986) stop_nconv 30 on the three qLDPC tasks, each the largest value tried, so this grid goes on to 50, 80 and 120, with 300 or 600 relay legs and 60 or 120 iterations per leg, at gamma0 0.1 and the bb interval. relay_n30_g010_bb, tune-2's pick, is the anchor between the two runs. Shots per basis and setting: 20,000, and 40,000 on 72-12-6, where stop_nconv 30 still had 6.3% fewer failures than 20. They come from the cluster seed range, apart from every other range. The tune stage never picks a setting above 8 times serial BP+LSD-0 in process, and the container timing on the pinned runner decides the cap. The surface task is not tuned again. The grids of earlier runs are in this file's history.",
   "seed_range": "cluster",
   "chunk": 500,
   "chunks": {
@@ -260,19 +248,24 @@
   }
  },
  "confirm": {
-  "_comment": "The surface task alone, and only the two candidates that cost little: about 1.4 runner-hours together. The strongest candidate is confirmed first. ebp_pymatching met the record rule in measure/confirm-1 (run 51318852605), so the other candidates would have to beat it, not BeliefMatching. Every variant screened on this task has more failures than ebp_pymatching on the screen's own shots, with the whole 95% interval below zero, so none of them is decoded here (about 100 runner-hours). That includes relay_n10_g065_bb, tune-1's surface pick, screened last in measure/sweep-5 (run 51331951617). The qLDPC tasks wait for the Relay-BP grid of issue #3, and their run replaces this list. screen_run names the best pinned baseline of each task, and timing_run timed both candidates.",
+  "_comment": "The three qLDPC tasks, and one candidate: relay_n30_g010_bb, measure/tune-2's pick (run 50906657986) and the strongest setting measured. The strongest candidate is judged first, and the others would then have to beat it. None measured does: on separate shots, relay_nconv5 and pdm_relay_nconv5, the two strongest variants of the screen, fail more often than it on every task, and the 95% interval of their reduction against it ends below the 5% bar. So neither is decoded here. chunks: the first 4 held-out chunks per basis of each qLDPC task, fixed before any result was seen, 16,000 shots per task and about 8 runner-hours in all. Every held-out chunk would take about 92. Simulated from the failure rates of the tuning and the screen, 4 chunks meet the record rule against bposd0 in more than 99% of runs, even if the setting were only as good as relay_nconv5. The surface task is done: measure/confirm-1 (run 51318852605) confirmed ebp_pymatching on the chunks listed for it. screen_run names the best pinned baseline of each task. timing_run is empty until the timing run above has finished: put its run id here before starting the confirm run, or the verdict is 'pin if timed'.",
   "screen_run": 51269507273,
-  "timing_run": 51269507030,
+  "timing_run": null,
   "variants": {
-   "surface-memory.49-1-7": [
-    "ebp_pymatching",
-    "pymatching_correlated"
+   "qldpc-memory.72-12-6": [
+    "relay_n30_g010_bb"
+   ],
+   "qldpc-memory.56-6-7": [
+    "relay_n30_g010_bb"
+   ],
+   "qldpc-memory.48-4-7": [
+    "relay_n30_g010_bb"
    ]
   },
   "chunks": {
-   "qldpc-memory.72-12-6": "10:32",
-   "qldpc-memory.56-6-7": "10:61",
-   "qldpc-memory.48-4-7": "10:50",
+   "qldpc-memory.72-12-6": "10:4",
+   "qldpc-memory.56-6-7": "10:4",
+   "qldpc-memory.48-4-7": "10:4",
    "surface-memory.49-1-7": "20:330"
   },
   "chunks_per_shard": {
@@ -287,6 +280,9 @@
     "pdm_relay_surface_nconv5"
    ],
    "by_task": {
+    "qldpc-memory.72-12-6": 4,
+    "qldpc-memory.56-6-7": 4,
+    "qldpc-memory.48-4-7": 4,
     "surface-memory.49-1-7": 33
    }
   }
