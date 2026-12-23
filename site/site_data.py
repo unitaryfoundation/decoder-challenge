@@ -40,6 +40,7 @@ BASELINE_METHODS = {
     "pymatching": "PyMatching",
     "beliefmatching": "BeliefMatching",
     "ebpmatching": "EBP+PyMatching",
+    "relaybp": "Relay-BP",
 }
 
 
@@ -274,15 +275,14 @@ def freeze_shots(board, task):
     """The shots, over both bases, behind the task's rate in freeze/main_run.json, or None when unknown.
 
     The file records rates only, so the count comes from the run sizes in freeze/params.json: every chunk
-    of the main run, less the ones the screen used for a baseline the confirm stage pinned (its record
-    names a run of its own)."""
+    of the main run or, for a baseline the confirm stage pinned (its record names a run of its own), the
+    held-out chunks that stage decoded, "start:count" per basis."""
     rec = ((board.get("main_run") or {}).get("best_baseline") or {}).get(task) or {}
     try:
-        chunks = board["freeze_params"]["main"]["chunks"][task]
-        if "run" in rec:
-            chunks -= board["freeze_params"]["sweep"]["chunks"][task]
+        params = board["freeze_params"]
+        chunks = int(params["confirm"]["chunks"][task].split(":")[1]) if "run" in rec else params["main"]["chunks"][task]
         return 2 * FREEZE_CHUNK * chunks
-    except (KeyError, TypeError):
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         return None
 
 

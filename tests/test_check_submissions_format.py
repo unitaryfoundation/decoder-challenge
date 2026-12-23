@@ -234,4 +234,9 @@ def test_the_generated_baselines_pass(tmp_path, monkeypatch):
     assert [d.name for d in subs] == sorted(f"baseline-{name}" for name in suite["baselines"])
     for d in subs:
         assert F.check_dir(str(d), F.ranked_tasks()) == [], d.name
+    # Relay-BP has iteration counts of its own, not suite.json's max_iter, and its module has no sweep variants.
+    relay = tmp_path / "submissions" / "baseline-relaybp"
+    assert "max_iter" not in json.loads((relay / "submission.json").read_text())["description"]
+    source = (relay / "decoder.py").read_text()
+    assert "relaybp = relay(" in source and "relay_nconv1" not in source and source.endswith("decoder = relaybp\n")
     assert json.loads((tmp_path / "submissions" / "baseline-bplsd0" / "submission.json").read_text())["track_id"] == "all"

@@ -52,6 +52,8 @@ def decoders(track, max_iter, phase):
     ds = {"bplsd0": B.bp_post("lsd", max_iter=max_iter), "bposd0": B.bp_post("osd", max_iter=max_iter)}
     if phase == "main" and track == "surface-memory":
         ds.update(pymatching=B.pymatching, beliefmatching=B.beliefmatching, ebpmatching=B.ebp_pymatching)
+    if phase == "main" and track == "qldpc-memory":
+        ds.update(relaybp=B.relaybp)
     return ds
 
 
