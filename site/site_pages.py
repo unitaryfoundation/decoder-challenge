@@ -13,7 +13,7 @@ import json
 from site_charts import running_best_svg, time_svg
 from site_data import (CODE_TEXT, REGIMES, TRACKS, draft_baseline, evidence_level, in_regime, is_draft,
                        is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
-                       replaces_instance_specific, task_budget, task_result, time_multiple, valid_rows)
+                       replaces_instance_specific, table_rows, task_budget, task_result, time_multiple, valid_rows)
 from site_limits import DISCORDANCE, POWER, limits
 from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, md_to_html, \
     page_footer, page_hero, safe_url
@@ -49,10 +49,12 @@ def board_table(cols, rows):
 
     ``cols`` is a list of (header HTML, plain-text label, class); every cell
     carries its column's label as ``data-label`` for the narrow-screen card
-    layout. ``rows`` is a list of cell-HTML lists.
+    layout. ``rows`` is a list of cell-HTML lists; a plain string in it is a
+    divider, one cell across the whole table.
     """
     head_cells = "".join(f"<th{f' class={c}' if c else ''}>{h}</th>" for h, _, c in cols)
-    body = "".join("<tr>" + "".join(f"<td data-label='{esc(lab)}'{f' class={c}' if c else ''}>{cell}</td>"
+    body = "".join(f"<tr class=divider><td colspan={len(cols)}>{row}</td></tr>" if isinstance(row, str) else
+                   "<tr>" + "".join(f"<td data-label='{esc(lab)}'{f' class={c}' if c else ''}>{cell}</td>"
                                     for (_, lab, c), cell in zip(cols, row)) + "</tr>" for row in rows)
     return (f"<div class=boardwrap><table class=board><thead><tr>{head_cells}</tr></thead>"
             f"<tbody>{body}</tbody></table></div>")
@@ -165,6 +167,10 @@ def entry_row(e, result, task, rel=""):
             time_cell(result), mem, authors_compact([str(a) for a in e.get("authors", [])])]
 
 
+UNRANKED = ("<b>Not ranked.</b> The LFRs below are point estimates, each from the entry's own fresh shots. They are "
+            "listed from low to high, and that order is not a ranking.")
+
+
 def leader_line(board, task, regime, rel=""):
     lead, initial = leader(board, task, regime)
     if not lead:
@@ -174,20 +180,23 @@ def leader_line(board, task, regime, rel=""):
     if e:
         name = f"<a href='{entry_href(lead['id'], rel)}'>{name}</a>"
     cross = bool(e and e["training_regime"] != regime)
+    pending = not (e and is_valid(e, task))
     return (f"<p class=leader>Reigning record: <b>{name}</b>"
             f"{' &middot; the best pinned baseline, provisional until freeze' if initial else ''}"
             f"{' &middot; a <code>general</code> record that also beat the instance-specific leader' if cross else ''}"
+            f"{' &middot; no valid official result on the board yet' if pending else ''}"
             "</p>")
 
 
 def regime_tables(board, task, rel=""):
     P = []
     for regime in REGIMES:
-        rows = valid_rows(board, task, regime)
+        records, unranked = table_rows(board, task, regime)
         P.append(f"<div class=regime>{regime_label(regime)}</div>")
         P.append(leader_line(board, task, regime, rel))
-        if rows:
-            P.append(board_table(BOARD_COLS, [entry_row(e, r, task, rel) for e, r in rows]))
+        if records or unranked:
+            rows = [[entry_row(e, r, task, rel) for e, r in group] for group in (records, unranked)]
+            P.append(board_table(BOARD_COLS, rows[0] + ([UNRANKED] if unranked else []) + rows[1]))
         else:
             P.append("<p class=note>No valid entries yet.</p>")
         P.append(progress_chart(board, task, regime))
@@ -489,9 +498,9 @@ def task_page(board, name):
     P.append("".join(draft_figures(board, name, card=False))
              + f"<dt>Source</dt><dd><a href='{REPO}/suite/suite.json'>suite/suite.json</a>, "
              f"<a href='{REPO}/suite/tasks/MANIFEST.json'>MANIFEST.json</a></dd></dl>")
-    P.append("<h2>Board</h2><p class=note>Each entry is scored on its own fresh shots, so the order within a table "
-             "is by point estimate only. Only a significant record, judged by a paired test on shared shots, replaces "
-             "the reigning record. &epsilon;<sub>r</sub> = 1 &minus; (1 &minus; P<sub>B</sub>)<sup>1/R</sup> and "
+    P.append("<h2>Board</h2><p class=note>The reigning record comes first, then any earlier records, newest first. "
+             "Every other entry is listed by LFR, which ranks nothing: each is scored on its own fresh shots. Only a "
+             "significant record, judged by a paired test on shared shots, replaces the reigning record. &epsilon;<sub>r</sub> = 1 &minus; (1 &minus; P<sub>B</sub>)<sup>1/R</sup> and "
              "Q = k / &epsilon;<sub>r</sub> are reported, never ranked, and assume independent rounds; Q is compared "
              "with the 10<sup>6</sup> MegaQuOp mark. Time is a multiple of serial BP+LSD-0's in the same job, with the "
              "seconds below it; it is never ranked either.</p>")
@@ -843,8 +852,8 @@ FAQ = [
      "commit, with as many rounds as the code distance. The qLDPC track, the flagship, has three codes with "
      "different constructions: a [[72,12,6]] bivariate bicycle code, a [[56,6,7]] two-block group-algebra code and a "
      "[[48,4,7]] generalized bicycle code with a one-flag syndrome circuit. The [[49,1,7]] rotated surface code is a "
-     "ranked reference: correlated matching is close to optimal there, so records are expected to be rare. The "
-     "noise is the board's uniform circuit-level recipe, rescaled to each task's physical error rate. Larger codes, "
+     "ranked reference. Its initial reigning record is EBP+PyMatching, matching with weights from extrinsic belief "
+     "propagation, which failed 23.0% less often than BeliefMatching on 1,320,000 held-out shots. The noise is the board's uniform circuit-level recipe, rescaled to each task's physical error rate. Larger codes, "
      "such as [[144,12,12]], are candidates for v0.2."),
     ("What is the difference between general and instance-specific?",
      "A <code>general</code> decoder works from the detector error model alone. An <code>instance_specific</code> "
