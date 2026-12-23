@@ -25,13 +25,25 @@ lint verdicts. emlint does not promise its circuit checks (the CIRC* rules)
 stable between releases, so their outcomes are recorded apart, under
 emlint_provisional, and compared only when the emlint version is the pinned one.
 
+A task may also carry these optional keys. One that leaves them out builds as
+described above, and every v0.1 task does.
+
+    noise        a recipe other than the uniform one: see noisy(). Its rates are multiples of the task's p.
+    source       {"generator": <a name in GENERATORS>, "distance": d, "rounds": r} instead of the pinned commit.
+    dem_options  {"approximate_disjoint_errors": true}: stim builds no model from HERALDED_ERASE or
+                 PAULI_CHANNEL_2 without it. emlint is given the same option.
+    redundancy   the number of redundant detectors, for a code whose track does not imply it.
+    emlint       circuit_role, profile or extra_checks, each replacing the track's own.
+
 --held-out builds codes of the held-out pool (held_out.json) instead of the tasks, the same way, and checks
 them against HELD_OUT_MANIFEST.json. An official run builds only the codes it drew.
 """
 
 import argparse
+import functools
 import hashlib
 import json
+import math
 import pathlib
 import subprocess
 import sys
@@ -76,9 +88,207 @@ def rescale(circuit, p):
     return out
 
 
+# The rates every recipe but the uniform one names, each a multiple of the task's p. A gate's rate is its
+# total error probability. idle is for a live qubit no operation touches between two TICKs, and
+# idle_readout replaces it where another qubit is measured or reset in that time.
+RATES = {"gate1", "gate2", "reset", "measure", "idle", "idle_readout"}
+RECIPES = {"si1000": set(), "biased": {"bias"}, "heralded_erasure": {"erasure_fraction"}}  # what each adds
+ANNOTATIONS = {"DETECTOR", "OBSERVABLE_INCLUDE", "QUBIT_COORDS", "TICK"}
+RESETS = {"R", "RX", "RY"}
+ARG_DIGITS = 6  # stim writes a circuit's arguments with no more significant digits than this
+
+
+def _arg(x):
+    return float(f"{x:.{ARG_DIGITS}g}")
+
+
+def check_recipe(noise):
+    """Refuse a recipe that leaves a parameter out, names an unknown one, or gives one a value it cannot take."""
+    model = noise.get("model")
+    if model not in RECIPES:
+        raise ValueError(f"unknown noise model {model!r}: use one of {sorted(RECIPES)}, "
+                         "or leave noise out for the uniform one")
+    for what, got, want in (("noise", set(noise), {"model", "rates"} | RECIPES[model]),
+                            ("noise rates", set(noise.get("rates", {})), RATES)):
+        if got != want:
+            raise ValueError(f"{model}: {what} must name exactly {sorted(want)}, not {sorted(got)}")
+    for key, x in [*noise["rates"].items(), *((k, noise[k]) for k in RECIPES[model])]:
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or x < 0:
+            raise ValueError(f"{model}: {key} must be a number, 0 or more, not {x!r}")
+    if noise.get("erasure_fraction", 0) > 1:
+        raise ValueError(f"{model}: erasure_fraction must be at most 1")
+
+
+def _channels(noise, rate, width):
+    """The channels for an error of total probability `rate` on one qubit (width 1) or a gate's pair (width 2)."""
+    if not _arg(rate):
+        return []
+    if noise["model"] == "biased":
+        # A share bias/(bias + 1) of the errors is dephasing, spread evenly over Z, or over IZ, ZI and ZZ.
+        # The other Paulis share the rest evenly.
+        z, other = rate * noise["bias"] / (noise["bias"] + 1), rate / (noise["bias"] + 1)
+        if width == 1:
+            return [("PAULI_CHANNEL_1", [_arg(other / 2), _arg(other / 2), _arg(z)])]
+        paulis = [a + b for a in "IXYZ" for b in "IXYZ"][1:]  # stim's order
+        return [("PAULI_CHANNEL_2", [_arg(z / 3 if set(q) <= set("IZ") else other / 12) for q in paulis])]
+    erased = rate * noise.get("erasure_fraction", 0)
+    return [(name, _arg(p)) for name, p in
+            (("HERALDED_ERASE", erased), (f"DEPOLARIZE{width}", rate - erased)) if _arg(p) > 0]
+
+
+def _layers(circuit):
+    """The circuit's instructions, in a list for each stretch between TICKs. Refuses what noisy() has no rate for."""
+    layers = [[]]
+    for inst in circuit:
+        gate = stim.gate_data(inst.name)
+        known = (inst.name in ANNOTATIONS or inst.name in RESETS or inst.name in MEASURES - {"MPP"}
+                 or gate.is_unitary and all(t.is_qubit_target for t in inst.targets_copy()))
+        if not known:
+            raise ValueError(f"{inst}: no recipe covers this instruction")
+        if inst.name == "TICK":
+            layers.append([])
+        else:
+            layers[-1].append(inst)
+    return layers
+
+
+def _qubits(inst):
+    return [] if inst.name in ANNOTATIONS else [t.value for t in inst.targets_copy()]
+
+
+def noisy(circuit, p, noise):
+    """The circuit with its reference noise replaced by the recipe `noise`, at the physical rate p.
+
+    The circuit must carry the reference recipe, as rescale() demands. That noise is removed, and the recipe
+    is put on every operation by its kind, so a recipe can tell a gate from an idle qubit, which the
+    reference channels do not. {"model": ..., "rates": {...}} gives RATES; the models are:
+
+    si1000            depolarizing gates and idling, and flips on resets and measurements. The published
+                      SI1000 has gate1 0.1, gate2 1, reset 2, measure 5, idle 0.1 and idle_readout 2. The
+                      circuit is not recompiled to SI1000's own gates (CZ and Z-basis readout): a CX counts
+                      as one two-qubit gate, and an X-basis reset or measurement as one operation.
+    biased            the same places, with Z errors favoured on gates and idling: `bias` is the ratio of the
+                      probability of an error of Z and I alone to that of any other. Flips keep their rates.
+    heralded_erasure  the share `erasure_fraction` of a gate or idling error is a HERALDED_ERASE, and the rest
+                      depolarizes. After a two-qubit gate each of its qubits is erased independently, with
+                      that probability. Resets and measurements only flip.
+
+    An erasure's herald is a measurement record, so every later record index is rewritten. Each herald is
+    also a detector, after all the circuit's own, whose numbers stay the same.
+    """
+    check_recipe(noise)
+    circuit = rescale(circuit, P_REF).without_noise()  # rescale only checks here
+    rate = {k: x * p for k, x in noise["rates"].items()}
+    layers = _layers(circuit)
+    # Per layer, the qubits whose next operation reads or uses their state: a reset discards it.
+    needed, after = set(), []
+    for layer in reversed(layers):
+        after.append(set(needed))
+        for inst in reversed(layer):
+            needed = needed - set(_qubits(inst)) if inst.name in RESETS else needed | set(_qubits(inst))
+    after.reverse()
+
+    out, touched = stim.Circuit(), set()
+    records, heralds, n = [], [], 0  # where each of the circuit's own records is now, the heralds, and the total
+
+    def add(channels, qubits):
+        nonlocal n
+        for name, arg in channels:
+            out.append(name, qubits, arg)
+            if name == "HERALDED_ERASE":
+                heralds.extend(range(n, n + len(qubits)))
+                n += len(qubits)
+
+    for i, layer in enumerate(layers):
+        if i:
+            out.append("TICK")
+        busy, readout = set(), False
+        for inst in layer:
+            qubits, targets, tag = _qubits(inst), inst.targets_copy(), inst.tag
+            busy |= set(qubits)
+            if inst.name in ANNOTATIONS:
+                moved = [stim.target_rec(records[t.value] - n) if t.is_measurement_record_target else t for t in targets]
+                out.append(stim.CircuitInstruction(inst.name, moved, inst.gate_args_copy(), tag=tag))
+                continue
+            gate = stim.gate_data(inst.name)
+            readout |= gate.is_reset or gate.produces_measurements
+            flip = _arg(rate["measure"]) if gate.produces_measurements else 0
+            out.append(stim.CircuitInstruction(inst.name, targets, [flip] if flip else [], tag=tag))
+            if gate.produces_measurements:
+                records.extend(range(n, n + len(targets)))
+                n += len(targets)
+            if gate.is_reset and _arg(rate["reset"]) > 0:
+                out.append("Z_ERROR" if inst.name.endswith("X") else "X_ERROR", qubits, _arg(rate["reset"]))
+            if gate.is_unitary:
+                width = 2 if gate.is_two_qubit_gate else 1
+                add(_channels(noise, rate[f"gate{width}"], width), qubits)
+        idle = sorted((touched & after[i]) - busy)
+        if busy and idle:
+            add(_channels(noise, rate["idle_readout" if readout else "idle"], 1), idle)
+        touched |= busy
+    for h in heralds:
+        out.append("DETECTOR", [stim.target_rec(h - n)])
+    return out
+
+
+def _stim_generated(name, distance, rounds):
+    return stim.Circuit.generated(name, distance=distance, rounds=rounds, **dict.fromkeys(
+        ("after_clifford_depolarization", "before_round_data_depolarization",
+         "before_measure_flip_probability", "after_reset_flip_probability"), P_REF))
+
+
+# The generated sources: the memory basis of each one's logical observable, and a function that returns
+# the circuit at the reference rate from the source's other parameters. A generator makes one basis only,
+# and there may be none for the other: stim's colour code comes in Z alone. Add a function here for a
+# family stim does not generate. The same parameters must always give the same circuit: the pinned stim
+# (requirements-build.txt) and the manifest's hash of the generated text hold it to that.
+GENERATORS = {f"stim:{name}": (basis, functools.partial(_stim_generated, name)) for name, basis in (
+    ("surface_code:rotated_memory_x", "X"), ("surface_code:rotated_memory_z", "Z"),
+    ("surface_code:unrotated_memory_x", "X"), ("surface_code:unrotated_memory_z", "Z"),
+    ("color_code:memory_xyz", "Z"))}
+
+
+def source_circuit(task, board, commit):
+    """The text of a task's source circuit, and the manifest's record of where it came from."""
+    source = task.get("source")
+    if source is None:
+        path = f"circuits/{task['code']}/memory_{task['basis'].lower()}.stim"
+        text = subprocess.run(["git", "-C", str(board), "show", f"{commit}:{path}"],
+                              check=True, capture_output=True, text=True).stdout
+        return text, {"source_path": path}
+    params = dict(source)
+    name = params.pop("generator", None)
+    if name not in GENERATORS:
+        raise SystemExit(f"{task['id']}: unknown generator {name!r}; one of {sorted(GENERATORS)}")
+    basis, make = GENERATORS[name]
+    if basis != task["basis"]:
+        raise SystemExit(f"{task['id']}: {name} makes a {basis}-basis circuit, not {task['basis']}")
+    return f"{make(**params)}\n", {"generator": source}
+
+
+# Every key a task may have. The last ones are optional: see the module docstring.
+TASK_KEYS = {"id", "track", "code", "basis", "p", "role", "redundancy", "noise", "source", "dem_options", "emlint"}
+OVERRIDES = {"circuit_role", "profile", "extra_checks"}
+
+
+def check_task(task):
+    """Refuse a key the builder does not read, so a misspelled one never builds the default instead."""
+    for what, got, known in (("", task, TASK_KEYS), ("emlint ", task.get("emlint", {}), OVERRIDES),
+                             ("dem_options ", task.get("dem_options", {}), {"approximate_disjoint_errors"})):
+        if set(got) - known:
+            raise SystemExit(f"{task['id']}: unknown {what}key {sorted(set(got) - known)}")
+    if any(not isinstance(x, bool) for x in task.get("dem_options", {}).values()):
+        raise SystemExit(f"{task['id']}: a dem_options value must be true or false")
+
+
 def decomposed(task):
     """Whether the task's model has its errors decomposed into edges, for matching decoders."""
     return task["track"] == "surface-memory"
+
+
+def dem_options(task):
+    """The options stim derives the task's model with. emlint derives the circuit's model with the same ones."""
+    return {"decompose_errors": decomposed(task), **task.get("dem_options", {})}
 
 
 DIGITS = 12  # significant digits kept in each mechanism's probability
@@ -141,22 +351,35 @@ def lint_settings(task):
     is how many detectors are combinations of the others: the redundant
     checks of the memory basis, (checks) - (n - k)/2. A two-block code (every
     qldpc-memory code) has n/2 checks per basis, so k/2 of them; the rotated
-    surface code has none. A qLDPC code of another family needs its own count.
+    surface code has none. A code of another family names its own count, as
+    "redundancy": each held-out code does (held_out.json), and a code with an
+    odd k or on a track that LINT does not list must. Heralds add none: each
+    is a detector that an error can set off alone. The task's "emlint"
+    replaces the track's profile, extra checks or circuit role.
     """
     k = int(task["code"].split("-")[1])
-    redundancy = task.get("redundancy")  # a held-out code names its own (held_out.json)
-    if redundancy is None and task["track"] == "qldpc-memory" and k % 2:
-        raise SystemExit(f"{task['code']}: a two-block code has an even k; give this family its own expected_redundancy")
+    redundancy, override = task.get("redundancy"), task.get("emlint", {})
+    if redundancy is None:
+        if task["track"] not in LINT:
+            raise SystemExit(f"{task['code']}: the track {task['track']} implies no redundancy; give the task its own")
+        if task["track"] == "qldpc-memory" and k % 2:
+            raise SystemExit(f"{task['code']}: a two-block code has an even k; give this family its own redundancy")
+        redundancy = k // 2 if task["track"] == "qldpc-memory" else 0
+    chosen = {**LINT.get(task["track"], {}), **override}
+    if not {"profile", "extra_checks"} <= set(chosen):
+        raise SystemExit(f"{task['code']}: the track {task['track']} has no emlint settings; "
+                         "give the task its own profile and extra_checks")
     return {
-        **LINT[task["track"]],
+        "profile": chosen["profile"],
+        "extra_checks": chosen["extra_checks"],
         "context": {
-            "circuit_role": "memory",
+            "circuit_role": chosen.get("circuit_role", "memory"),
             "complete_syndrome": True,
             "expected_observables": k,
-            "expected_redundancy": redundancy if redundancy is not None else k // 2 if task["track"] == "qldpc-memory" else 0,
+            "expected_redundancy": redundancy,
         },
         # Applied to the circuit only: the options its shipped model was derived with.
-        "dem_options": {"decompose_errors": decomposed(task)},
+        "dem_options": dem_options(task),
     }
 
 
@@ -191,8 +414,10 @@ def lint(path, layer, settings):
     for key, value in settings["context"].items():
         common += ["--context", f"{key}={value if isinstance(value, str) else json.dumps(value)}"]
     out = {"checks": {}, "provisional": {}}
-    for suffix, selection in (("", ["--profile", settings["profile"]]),
-                              ("-extra", ["--only", ",".join(settings["extra_checks"])])):
+    runs = [("", ["--profile", settings["profile"]])]
+    if settings["extra_checks"]:
+        runs.append(("-extra", ["--only", ",".join(settings["extra_checks"])]))
+    for suffix, selection in runs:
         report = _emlint_report(path, common + selection)
         path.with_name(f"{path.stem}.{layer}{suffix}.emlint.json").write_text(json.dumps(report, indent=1) + "\n")
         for x in report["results"]:
@@ -220,19 +445,23 @@ def build(board, check_lint=True, tasks=None):
     emlint = emlint_version() if check_lint else None
     manifest = {"source": suite["source"], "stim_version": stim.__version__, "emlint": emlint, "tasks": {}}
     for task in suite["tasks"] if tasks is None else tasks:
-        path = f"circuits/{task['code']}/memory_{task['basis'].lower()}.stim"
-        text = subprocess.run(["git", "-C", str(board), "show", f"{commit}:{path}"],
-                              check=True, capture_output=True, text=True).stdout
-        circuit = rescale(stim.Circuit(text), task["p"])
-        dem = circuit.detector_error_model(decompose_errors=decomposed(task))
+        check_task(task)
+        text, origin = source_circuit(task, board, commit)
+        circuit = stim.Circuit(text)
+        circuit = noisy(circuit, task["p"], task["noise"]) if "noise" in task else rescale(circuit, task["p"])
+        dem = circuit.detector_error_model(**dem_options(task))
         ctext, dtext = str(circuit) + "\n", dem_text(dem)
+        if stim.Circuit(ctext) != circuit:
+            raise SystemExit(f"{task['id']}: the written circuit is not the one the model was derived from; "
+                             f"stim writes {ARG_DIGITS} significant digits, so give p no more")
         if stim.DetectorErrorModel(dtext).approx_equals(dem, atol=1e-11) is False:
             raise SystemExit(f"{task['id']}: the written model does not match stim's")
         (TASKS / f"{task['id']}.stim").write_text(ctext)
         (TASKS / f"{task['id']}.dem").write_text(dtext)
         manifest["tasks"][task["id"]] = {
-            "source_path": path,
+            **origin,
             "source_sha256": sha256(text),
+            **({"noise": task["noise"]} if "noise" in task else {}),
             "circuit_sha256": sha256(ctext),
             "dem_sha256": sha256(dtext),
             "detectors": dem.num_detectors,
