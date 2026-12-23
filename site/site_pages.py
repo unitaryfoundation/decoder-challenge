@@ -544,8 +544,9 @@ def held_out_section(held):
     for code, r in sorted(held.items()):
         cl, ref = r["decoders"]["claimant"], r["decoders"]["reference"]
         pair = r.get("paired")
-        rows.append([esc(code), f"{r['p']:g}", f"DNF: {esc(cl.get('error') or 'no result')}" if cl.get("dnf")
-                     else _counts(cl["pooled"]), _counts(ref["pooled"]),
+        rows.append([esc(code), f"{r['p']:g}",
+                     *(f"DNF: {esc(d.get('error') or 'no result')}" if d.get("dnf") else _counts(d["pooled"])
+                       for d in (cl, ref)),
                      f"{pair['wins']:,} / {pair['losses']:,}" if pair else "-"])
     return ("<h2>Held-out codes</h2><p>Codes in no task, drawn at random from the "
             f"<a href='{REPO}/suite/held_out.json'>public pool</a> once the submission was fixed. Reported, never "

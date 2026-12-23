@@ -228,6 +228,33 @@ def test_an_entry_that_crashes_is_dnf_and_the_reference_still_counts(tiny):
     assert not r["decoders"]["reference"]["dnf"]
 
 
+def reference_ends(monkeypatch, status):
+    real = evaluate.decode_entry
+
+    def fake(run, entry, tids, dets, cap):
+        if entry is evaluate.CALIBRATION:
+            return {"preds": None, "error": status, "status": status, "wall_seconds": cap, "peak_memory_bytes": None}
+        return real(run, entry, tids, dets, cap)
+    monkeypatch.setattr(evaluate, "decode_entry", fake)
+
+
+def test_a_reference_that_times_out_is_dnf_and_does_not_hold_up_the_run(tiny, monkeypatch, capsys):
+    reference_ends(monkeypatch, "timeout")
+    r = json.loads((decode(tiny) / "result.json").read_text())
+    own, ref = r["decoders"]["claimant"], r["decoders"]["reference"]
+    assert ref["dnf"] and ref["timed_out"] and not own["dnf"] and "paired" not in r
+    assert own["cap_seconds"] == evaluate.CAP_MULTIPLIER * 600
+    adjudicate(tiny)
+    results = tiny / "results"
+    assert evaluate.main(["rescore", "--archive", str(results), "--envelope", str(results / "envelope.json")]) == 0
+
+
+def test_a_reference_that_crashes_is_an_evaluator_error(tiny, monkeypatch):
+    reference_ends(monkeypatch, "error")
+    with pytest.raises(SystemExit, match="the reference decoder failed"):
+        decode(tiny)
+
+
 def test_a_model_that_is_not_the_pinned_one_is_refused(tiny):
     (tiny / "tasks" / f"{TIDS[0]}.dem").write_text("error(0.1) D0 L0\n")
     with pytest.raises(SystemExit, match="not the pinned bytes"):

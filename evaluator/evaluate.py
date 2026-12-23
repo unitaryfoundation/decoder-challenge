@@ -608,8 +608,9 @@ def cmd_held_out(args):
 
     The cap is CAP_MULTIPLIER x the reference's whole wall-clock on the same shots and CPU, and at least
     HELD_OUT_MIN_CAP_S. The reference decodes every shot, so nothing is extrapolated. A reference that
-    does not finish is an evaluator error; an entry that does not is DNF here, with no rerun, since the
-    result is reported and never ranked."""
+    reaches its own cap is recorded as DNF, and the entry then gets CAP_MULTIPLIER x that cap: a slow runner
+    must not hold up a verdict that reads none of this. A reference that crashes is an evaluator error. An
+    entry that does not finish is DNF here, with no rerun, since the result is reported and never ranked."""
     s, pool = suite(), held_out.load()
     code = held_out.entry_of(args.code, pool)
     tids = [t["id"] for t in held_out.tasks(code)]
@@ -638,13 +639,14 @@ def cmd_held_out(args):
         run = Runner(args.image, wd)
         ref_cap = pool["reference_cap_seconds"]
         r = decode_entry(run, CALIBRATION, tids, dets, ref_cap)
-        if r["preds"] is None or not r["wall_seconds"]:
+        timed_out = r["preds"] is None and r.get("status") == "timeout"
+        if not timed_out and (r["preds"] is None or not r["wall_seconds"]):
             raise SystemExit(f"{args.code}: the reference decoder failed: {r['error']}")
         rec["decoders"]["reference"], ref = _decoder_record("baseline-bplsd0", r, ref_cap, tids, obs, nobs, arrays, "reference")
-        cap = max(HELD_OUT_MIN_CAP_S, CAP_MULTIPLIER * r["wall_seconds"])
+        cap = max(HELD_OUT_MIN_CAP_S, CAP_MULTIPLIER * (ref_cap if timed_out else r["wall_seconds"]))
         r = decode_entry(run, {"submission": args.submission, "decoder": args.decoder}, tids, dets, cap)
         rec["decoders"]["claimant"], own = _decoder_record(args.submission_id, r, cap, tids, obs, nobs, arrays, "claimant")
-    if own is not None:
+    if own is not None and ref is not None:
         rec["paired"] = {"wins": int((ref & ~own).sum()), "losses": int((own & ~ref).sum())}
     rec["all_zeros_failures"] = sum(int(np.unpackbits(obs[t], axis=1, bitorder="little")[:, :nobs[t]].any(axis=1).sum())
                                     for t in tids)
@@ -654,7 +656,7 @@ def cmd_held_out(args):
     write(out, "result.json", rec)
     print(json.dumps({"code": args.code, "claimant_dnf": own is None,
                       "claimant_failures": (rec["decoders"]["claimant"].get("pooled") or {}).get("failures"),
-                      "reference_failures": rec["decoders"]["reference"]["pooled"]["failures"]}))
+                      "reference_failures": (rec["decoders"]["reference"].get("pooled") or {}).get("failures")}))
     return 0
 
 

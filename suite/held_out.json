@@ -30,7 +30,7 @@
   "surface-memory": 1
  },
  "shots_per_basis": {
-  "qldpc-memory": 300,
+  "qldpc-memory": 200,
   "surface-memory": 1500
  },
  "reference_cap_seconds": 1800,
