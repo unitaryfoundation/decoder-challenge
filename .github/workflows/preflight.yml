@@ -20,7 +20,7 @@ concurrency:
 jobs:
   preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - name: check out the base branch as the trusted tree
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,10 +78,9 @@ jobs:
           field() { .venv/bin/python -c 'import json, sys; v = json.load(open(sys.argv[1]))[sys.argv[2]]
           print("\n".join(v) if isinstance(v, list) else v)' "$plan" "$1"; }
           dec=$(field decoder); reg=$(field training_regime)
-          mapfile -t tracks < <(field tracks)
           mapfile -t tasks < <(field tasks)
           .venv/bin/python evaluator/evaluate.py checks --submission "$sub" --decoder "$dec" --regime "$reg" \
-            --tracks "${tracks[@]}" --out ../preflight
+            --tasks "${tasks[@]}" --out ../preflight
           # A few shots on each task, so a decoder that breaks on one code fails here, not in an official run.
           # The claimant alone: the reigning record is not needed to see it run. A crash or a broken output
           # fails preflight. A timeout only warns: the fixed 900 s here is not the official cap, which is

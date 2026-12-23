@@ -567,6 +567,25 @@ def test_single_fault_gate_pass_rates_are_published_on_board(tmp_path):
     assert row["gate_z_no_flip"] == 1.0 and row["gate_z_flip"] == 0.987
 
 
+def test_the_entry_page_shows_single_fault_rates_on_the_declared_tasks(tmp_path):
+    root = tree(tmp_path)
+
+    def gate(flip):
+        return {"passed": flip >= 0.98, "bar": 0.98, "bases": {b: {
+            "empty_syndrome_trivial": True, "fraction_correct": {"no_flip": 1.0, "flip": flip}} for b in ("x", "z")}}
+    # An instance_specific entry has no [[25,1,5]] rates; a decoder that crashed on a task has a reason instead.
+    known = {"passed": False, "reason": "single faults failed on two tasks",
+             "tasks": {QL: gate(0.5), SURF: {"passed": False, "reason": "exit 1: <boom>"}}}
+    add_entry(root, "e1", {QL: task_result(QL, pooled(25))}, extra_env={"checks": {"passed": False, "checks": {
+        "known_answer": known, "unseen_model": {"passed": True}, "out_of_suite_qldpc": gate(0.99)}}})
+    build.build(tmp_path / "out", root=root)
+    entry = read(tmp_path, "entries/e1.html")
+    assert f"{QL}: failed: X no-flip 100.0%, flip 50.0% &middot; Z no-flip 100.0%, flip 50.0%" in entry
+    assert f"{SURF}: failed: exit 1: &lt;boom&gt;" in entry
+    assert "<dt>out-of-suite surface code</dt><dd>passed</dd>" in entry
+    assert "<dt>out-of-suite qLDPC code</dt><dd>passed (bar 98.0%): X no-flip 100.0%, flip 99.0%" in entry
+
+
 def test_entry_page_shows_each_decoders_calibrated_cap_and_cpu(tmp_path):
     root = tree(tmp_path)
     r = task_result(SURF, pooled(12), cap_seconds=8123.4, cpu_model="AMD EPYC 7763 64-Core Processor")

@@ -124,6 +124,118 @@
     "CIRC003": "pass"
    }
   },
+  "qldpc-memory.30-4-6-x-p0.003": {
+   "source_path": "circuits/30-4-6/memory_x.stim",
+   "source_sha256": "d2556bac9591a6f5b82678f031903e8cc0a73de23aa96b627ea37facba31c236",
+   "circuit_sha256": "c35aee8b8b5cefbc9c700dceecb0eec8f5c0367da6ecebdd86222af87edf81dc",
+   "dem_sha256": "fae2c4ae5f87d191f85d66d1f0ff55cf95cc392e9f1f0c200a231880acde6746",
+   "detectors": 360,
+   "observables": 4,
+   "mechanisms": 7740,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
+  "qldpc-memory.30-4-6-z-p0.003": {
+   "source_path": "circuits/30-4-6/memory_z.stim",
+   "source_sha256": "a3883d9ee98bcc8cfcc1a0a58cda3fba42194b7bee7dc975cf0b8afbd561ec4f",
+   "circuit_sha256": "75416ae436ad24e1c2c439f43f652903aa858f3075f94d4cb96da21ce732fe78",
+   "dem_sha256": "cbca96a669a64f4f0c695dff778a34dec3203ea3fbe6047d2afe97b77619e366",
+   "detectors": 360,
+   "observables": 4,
+   "mechanisms": 7740,
+   "emlint": {
+    "profile": "strict-dem",
+    "extra_checks": [
+     "observable_independence",
+     "detector_redundancy"
+    ],
+    "context": {
+     "circuit_role": "memory",
+     "complete_syndrome": true,
+     "expected_observables": 4,
+     "expected_redundancy": 2
+    },
+    "dem_options": {
+     "decompose_errors": false
+    },
+    "circuit": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    },
+    "dem": {
+     "DEM001": "pass",
+     "DEM002": "pass",
+     "DEM003": "pass",
+     "DEM004": "pass",
+     "DEM005": "pass",
+     "DEM006": "pass",
+     "DEM007": "pass",
+     "DEM008": "pass",
+     "DEM010": "pass",
+     "DEM011": "pass",
+     "DEM013": "pass"
+    }
+   },
+   "emlint_provisional": {
+    "CIRC001": "pass",
+    "CIRC002": "pass",
+    "CIRC003": "pass"
+   }
+  },
   "qldpc-memory.72-12-6-x-p0.004": {
    "source_path": "circuits/72-12-6/memory_x.stim",
    "source_sha256": "8f799ae5010ddc3377e7fa2425bd5833ed5ece638bb3e150442fad4369fd14f7",

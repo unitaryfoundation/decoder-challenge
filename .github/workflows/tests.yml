@@ -43,7 +43,7 @@ jobs:
       - name: evaluator smoke run (draft)
         run: |
           python evaluator/evaluate.py checks --submission baselines --decoder baselines:bplsd \
-            --regime general --out smoke
+            --regime general --tasks qldpc-memory.48-4-7 --out smoke
           python evaluator/evaluate.py task --submission baselines --submission-id baseline-bposd0 \
             --decoder baselines:bposd --regime general --task qldpc-memory.48-4-7 --stage A \
             --shots 200 --cap-seconds 1800 --draft-seed 1 --out smoke

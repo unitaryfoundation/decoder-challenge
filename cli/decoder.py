@@ -561,7 +561,7 @@ def cmd_preflight(args, out):
     summary.update(decoder=plan["decoder"], regime=plan["training_regime"], tasks={}, claims=plan["claims"])
     sub = cand / "submissions" / sid
     checks_code = out.run([py, "evaluator/evaluate.py", "checks", "--submission", sub, "--decoder", plan["decoder"],
-                           "--regime", plan["training_regime"], "--tracks", *plan["tracks"], "--out", res])
+                           "--regime", plan["training_regime"], "--tasks", *plan["tasks"], "--out", res])
     gates = {}
     try:
         rec = json.loads((res / "checks.json").read_text())

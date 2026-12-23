@@ -233,7 +233,7 @@ jobs:
   checks:
     needs: prepare
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 200
     outputs:
       passed: ${{ steps.evaluate.outputs.passed }}
     steps: &evaluator
@@ -278,7 +278,7 @@ jobs:
           plan=candidate/plan.json
           dec=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['decoder'])" "$plan")
           reg=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['training_regime'])" "$plan")
-          tracks=$(python -c "import json,sys; print(' '.join(json.load(open(sys.argv[1]))['tracks']))" "$plan")
+          tasks=$(python -c "import json,sys; print(' '.join(json.load(open(sys.argv[1]))['tasks']))" "$plan")
           sub="candidate/submissions/$SID"
           mkdir -p out
           # The result directory of this task's shard at a stage, as evaluator/shards.py names it.
@@ -288,7 +288,7 @@ jobs:
               # checks.json is written for every decoder failure, so a missing file is an evaluator or
               # host error: reading it fails this job, and no attempt is recorded.
               python evaluator/evaluate.py checks --submission "$sub" --decoder "$dec" --regime "$reg" \
-                --tracks $tracks --out out || true
+                --tasks $tasks --out out || true
               python -c "import json,pathlib; p=pathlib.Path('out/checks.json'); print('passed=' + str(json.loads(p.read_text()).get('passed') is True).lower())" >> "$GITHUB_OUTPUT" ;;
             stage-a|stage-b)
               stage=${JOB#stage-}; stage=$(echo "$stage" | tr a-z A-Z)

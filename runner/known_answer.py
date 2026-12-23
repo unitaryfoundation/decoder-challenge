@@ -6,6 +6,11 @@ predicts the observables of nearly all of them. The shots are split into two
 groups, faults that flip no observable and faults that flip one or more, and
 each group must reach the bar on its own, so neither the all-zeros decoder nor
 a constant one can pass by doing well on one group.
+
+On a model with many mechanisms a slow decoder cannot decode every one in
+time, so sample_faults picks a fixed number per group. The seed is public:
+the same faults are drawn every time, and a deterministic decoder always gets
+the same rates.
 """
 
 import numpy as np
@@ -16,6 +21,7 @@ BAR = 0.98
 
 def single_fault_shots(dem: stim.DetectorErrorModel):
     dets, obs = [], []
+    nd, no = dem.num_detectors, dem.num_observables  # each reads the whole model, so read them once
     for inst in dem.flattened():
         if inst.type != "error":
             continue
@@ -25,14 +31,20 @@ def single_fault_shots(dem: stim.DetectorErrorModel):
                 d ^= {t.val}
             elif t.is_logical_observable_id():
                 o ^= {t.val}
-        row = np.zeros(dem.num_detectors, dtype=bool)
+        row = np.zeros(nd, dtype=bool)
         row[list(d)] = True
-        orow = np.zeros(dem.num_observables, dtype=bool)
+        orow = np.zeros(no, dtype=bool)
         orow[list(o)] = True
         dets.append(row)
         obs.append(orow)
     dets, obs = np.array(dets), np.array(obs)
     return np.packbits(dets, axis=1, bitorder="little"), obs
+
+
+def sample_faults(obs, per_group, seed):
+    """Indices, in order, of `per_group` faults of each group, or of the whole group when it is smaller."""
+    rng, flips = np.random.default_rng(seed), obs.any(axis=1)
+    return np.sort(np.concatenate([rng.permutation(np.flatnonzero(mask))[:per_group] for mask in (~flips, flips)]))
 
 
 def gate(pred, obs):

@@ -15,10 +15,12 @@ its own calibrated cap. adjudicate pools a task's shards and tests once, on the
 pooled counts. A missing or repeated shard stops it, and a shard that is DNF
 makes the task DNF: partial results are never scored.
 
-- checks: the validity checks that need no fresh shots. The [[25,1,5]]
-  single-fault gate in both bases, an empty syndrome, the [[72,12,6]] smoke
-  check, determinism and shot permutation, and for `general` entries a smoke
-  check on a model the suite does not contain.
+- checks: the validity checks that need no fresh shots. The single-fault gate
+  in both bases, with an empty syndrome: on [[25,1,5]] and on the declared
+  qldpc-memory tasks for a `general` entry, on the declared tasks alone for an
+  `instance_specific` one. Then a smoke check with determinism and shot
+  permutation, and for `general` entries public smoke checks on models outside
+  the ranked tasks.
 - task: one task and one stage. It draws a fresh seed inside this process,
   samples both bases, calibrates the task's cap on this runner, runs the
   claimant in one container under that cap, and writes the task's result.
@@ -319,10 +321,12 @@ def calibrate_cap(run, tids, dets, shots, nominal):
 
 
 def unseen_model():
-    """A model no task contains: a distance-3 unrotated surface code memory at p = 0.003.
+    """A public model outside the suite: a distance-3 unrotated surface code memory at p = 0.003.
 
     It is decomposed, so matching decoders read it too. The entry must beat
     the all-zeros decoder on it, which needs a decoder that reads the model.
+    Nothing about it is secret: result envelopes call this check `unseen_model`
+    because the results already published do.
     """
     c = stim.Circuit.generated("surface_code:unrotated_memory_x", distance=3, rounds=3,
                                after_clifford_depolarization=0.003, before_measure_flip_probability=0.003,
@@ -330,41 +334,115 @@ def unseen_model():
     return c, c.detector_error_model(decompose_errors=True)
 
 
+def declared_tasks(args):
+    """The ranked tasks the entry declares: --tasks, or the task_ids of its submission.json."""
+    if args.tasks:
+        tasks = args.tasks
+    else:
+        try:
+            ids = json.loads((pathlib.Path(args.submission) / "submission.json").read_text())["task_ids"]
+            tasks = [t.split("@", 1)[0] for t in ids]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            raise SystemExit("checks needs the entry's declared tasks: pass --tasks, or a submission directory "
+                             "whose submission.json lists its task_ids")
+    unknown = sorted(set(tasks) - set(ranked_tasks()))
+    if unknown or not tasks:
+        raise SystemExit(f"unknown tasks: {unknown}" if unknown else "the entry declares no task")
+    return list(dict.fromkeys(tasks))
+
+
+def task_gate_cap(s, task, shots):
+    """The cap of a declared task's single-fault gate: GATE_CAP_S, or more where the task's own cap allows
+    more time per shot. `shots` is the gate's count over both bases. A decoder that is slow but inside the
+    task's cap, at its ceiling, is therefore not stopped by the gate."""
+    budget, nominal = s["shots_per_basis"].get(task), s["cap_seconds"].get(task)
+    if not budget or not nominal:
+        return GATE_CAP_S
+    return max(GATE_CAP_S, nominal * CAP_CEILING * shots / (2 * budget))
+
+
+def single_fault_gate(run, args, tids, sample=None, cap=None):
+    """The split single-fault gate on one code's models, one per basis, plus an empty syndrome per basis.
+
+    Every fault is decoded, or `sample` per group. `cap` maps the shot count to a time cap."""
+    models, dets, truth = {}, {}, {}
+    for tid in tids:
+        b = tid.split("-")[-2]
+        d, o = known_answer.single_fault_shots(stim.DetectorErrorModel(model_text(tid)))
+        if sample:
+            keep = known_answer.sample_faults(o, sample, args.check_seed)
+            d, o = d[keep], o[keep]
+        empty = np.zeros((1, d.shape[1]), dtype=np.uint8)
+        models[b], dets[b], truth[b] = model_text(tid), np.vstack([empty, d]), o
+    r = run.run(args.submission, args.decoder, models, dets,
+                cap(sum(map(len, dets.values()))) if cap else GATE_CAP_S)
+    gate = {"passed": False, "wall_seconds": r["wall_seconds"]}
+    if sample:
+        gate["faults_per_group"] = sample
+    if r["preds"] is None:
+        gate["reason"] = r["error"]
+        return gate
+    gate["bases"] = {}
+    for b, pred in r["preds"].items():
+        empty_ok = not pred[0].any()
+        passed, rates = known_answer.gate(pred[1:], truth[b])
+        gate["bases"][b] = {"empty_syndrome_trivial": empty_ok, "fraction_correct": rates,
+                            "passed": passed and empty_ok}
+    gate["passed"] = all(g["passed"] for g in gate["bases"].values())
+    gate["bar"] = known_answer.BAR
+    return gate
+
+
+def known_answer_check(run, s, args, tasks):
+    """The single-fault gate on what the entry declares.
+
+    An `instance_specific` entry is tested on each task it declares, and on no other code. A `general`
+    entry is tested on each `qldpc-memory` task it declares, and on [[25,1,5]], whatever its track: it
+    works from the model alone, so a code outside its tasks is a fair question. The [[25,1,5]] result
+    is at the top of the record, as in every earlier envelope, and the tasks' results are under `tasks`.
+    """
+    general = args.regime == "general"
+    gate = single_fault_gate(run, args, s["known_answer_tasks"]) if general else {"passed": True}
+    own = {}
+    for task in tasks:
+        if general and not task.startswith("qldpc-memory."):
+            continue
+        own[task] = single_fault_gate(run, args, [t["id"] for t in task_pair(task)], s["known_answer_sample"],
+                                      lambda shots, task=task: task_gate_cap(s, task, shots))
+    if own:
+        gate["tasks"] = own
+        failed = [t for t, g in own.items() if not g["passed"]]
+        if failed:
+            gate["passed"] = False
+            gate.setdefault("reason", "single faults failed on " + "; ".join(
+                f"{t} ({own[t]['reason']})" if own[t].get("reason") else t for t in failed))
+    return gate
+
+
+def smoke_task(s, args, tasks):
+    """The smoke check's model: the undecomposed [[72,12,6]], or the surface reference model for an entry on
+    the surface track only (where matching decoders, which need a decomposed model, apply). An
+    `instance_specific` entry that does not declare that code gets the Z basis of its first declared task."""
+    tid = s["smoke_task"] if any(t.startswith("qldpc-memory.") for t in tasks) else s["surface_smoke_task"]
+    if args.regime == "instance_specific" and tid.rsplit("-", 2)[0] not in tasks:
+        tid = next(t["id"] for t in task_pair(tasks[0]) if t["basis"] == "Z")
+    return tid
+
+
 def cmd_checks(args):
     s = suite()
     check_manifest()
-    rec = {"label": "draft" if not s["frozen"] else "official", "decoder": args.decoder, "tracks": args.tracks,
-           "training_regime": args.regime, "checks": {}}
+    tasks = declared_tasks(args)
+    tracks = sorted({t.split(".", 1)[0] for t in tasks})
+    rec = {"label": "draft" if not s["frozen"] else "official", "decoder": args.decoder, "tracks": tracks,
+           "tasks": tasks, "training_regime": args.regime, "checks": {}}
     with sandbox.work_dir(args.image, dir=os.environ.get("RUNNER_TEMP")) as wd:
         run = Runner(args.image, wd)
-        # 1. The split single-fault gate on [[25,1,5]], both bases, plus an empty syndrome per basis.
-        models, dets, truth = {}, {}, {}
-        for tid in s["known_answer_tasks"]:
-            b = tid.split("-")[-2]
-            dem = stim.DetectorErrorModel(model_text(tid))
-            d, o = known_answer.single_fault_shots(dem)
-            empty = np.zeros((1, d.shape[1]), dtype=np.uint8)
-            models[b], dets[b], truth[b] = model_text(tid), np.vstack([empty, d]), o
-        r = run.run(args.submission, args.decoder, models, dets, GATE_CAP_S)
-        gate = {"passed": False, "wall_seconds": r["wall_seconds"]}
-        if r["preds"] is None:
-            gate["reason"] = r["error"]
-        else:
-            gate["bases"] = {}
-            ok = True
-            for b, pred in r["preds"].items():
-                empty_ok = not pred[0].any()
-                passed, rates = known_answer.gate(pred[1:], truth[b])
-                gate["bases"][b] = {"empty_syndrome_trivial": empty_ok, "fraction_correct": rates, "passed": passed}
-                ok = ok and passed and empty_ok
-            gate["passed"] = ok
-            gate["bar"] = known_answer.BAR
-        rec["checks"]["known_answer"] = gate
+        # 1. The split single-fault gate, on the models the entry's regime and tasks call for.
+        rec["checks"]["known_answer"] = known_answer_check(run, s, args, tasks)
 
-        # 2. Smoke, determinism and permutation: the shots, then the same shots permuted. The smoke
-        # model is the undecomposed [[72,12,6]]; an entry that claims only the surface track (where
-        # matching decoders, which need a decomposed model, apply) uses the surface reference model.
-        tid = s["smoke_task"] if "qldpc-memory" in args.tracks else s["surface_smoke_task"]
+        # 2. Smoke, determinism and permutation: the shots, then the same shots permuted.
+        tid = smoke_task(s, args, tasks)
         circuit = stim.Circuit.from_file(str(TASKS / f"{tid}.stim"))
         b = tid.split("-")[-2]
         d, _ = circuit.compile_detector_sampler(seed=args.check_seed).sample(
@@ -383,7 +461,8 @@ def cmd_checks(args):
             smoke["passed"] = smoke["deterministic"] and smoke["permutation_consistent"]
         rec["checks"]["smoke"] = smoke
 
-        # 3. For general entries: a model the suite does not contain.
+        # 3. For general entries, the public out-of-suite smoke checks: a small decomposed surface code,
+        # and on the qldpc-memory track the single-fault gate on an undecomposed qLDPC code in no task.
         if args.regime == "general":
             c, dem = unseen_model()
             dd, oo = c.compile_detector_sampler(seed=args.check_seed).sample(
@@ -398,6 +477,10 @@ def cmd_checks(args):
                 zeros = int(truth.any(axis=1).sum())
                 un.update(failures=fails, all_zeros_failures=zeros, passed=fails < zeros)
             rec["checks"]["unseen_model"] = un
+            if "qldpc-memory" in tracks:
+                tids = s["out_of_suite_tasks"]
+                rec["checks"]["out_of_suite_qldpc"] = {
+                    "model": tids[0].rsplit("-", 2)[0], **single_fault_gate(run, args, tids, s["known_answer_sample"])}
     rec["passed"] = all(c["passed"] for c in rec["checks"].values())
     rec["environment"] = environment(args.image)
     rec["evaluator"] = evaluator_version()
@@ -1431,8 +1514,9 @@ def main(argv=None):
     p.add_argument("--decoder", required=True)
     p.add_argument("--regime", required=True, choices=["general", "instance_specific"])
     p.add_argument("--check-seed", type=int, default=20261219, help="the checks' shots are public")
-    p.add_argument("--tracks", nargs="+", default=["qldpc-memory", "surface-memory"],
-                   help="the tracks the entry claims; picks the smoke model")
+    p.add_argument("--tasks", nargs="+", metavar="TASK",
+                   help="the tasks the entry declares, <track>.<code>: they pick the models it is checked on "
+                        "(default: the task_ids of its submission.json)")
     p = sub.add_parser("task", parents=[common])
     p.add_argument("--submission", required=True)
     p.add_argument("--submission-id", default="claimant")
