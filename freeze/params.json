@@ -259,19 +259,13 @@
   }
  },
  "confirm": {
-  "_comment": "The surface task alone. Its candidates are the variants the screens could not rule out (runs 50707839498, 51218802698 and 51269507273) and tune-1's surface pick, relay_n10_g065_bb. The qLDPC tasks wait for the Relay-BP grid of issue #3, and their run replaces this list, so the surface task's held-out chunks are decoded once. screen_run names the best pinned baseline of each task, and timing_run timed all eight variants. A surface job takes 33 chunks: at the screen's speed, 66 chunks of bposd_cs7_iter100 would take up to 4.5 hours of the 5.5 a job has.",
+  "_comment": "The surface task alone, and only the two candidates that cost little: about 1.4 runner-hours together. The strongest candidate is confirmed first. ebp_pymatching met the record rule in measure/confirm-1 (run 51318852605), so the other candidates would have to beat it, not BeliefMatching. Every variant screened on this task has more failures than ebp_pymatching on the screen's own shots, with the whole 95% interval below zero, so none of them is decoded here (about 100 runner-hours). relay_n10_g065_bb, tune-1's surface pick, has not been screened. The qLDPC tasks wait for the Relay-BP grid of issue #3, and their run replaces this list. screen_run names the best pinned baseline of each task, and timing_run timed both candidates.",
   "screen_run": 51269507273,
   "timing_run": 51269507030,
   "variants": {
    "surface-memory.49-1-7": [
     "ebp_pymatching",
-    "pymatching_correlated",
-    "bposd_cs7",
-    "bposd_cs10",
-    "bposd_cs7_iter100",
-    "bposd_cs7_s0750",
-    "relay_surface_nconv5",
-    "relay_n10_g065_bb"
+    "pymatching_correlated"
    ]
   },
   "chunks": {
