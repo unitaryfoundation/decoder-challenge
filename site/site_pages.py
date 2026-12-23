@@ -454,8 +454,8 @@ def home_page(board):
                  "<p class=note>Pass rates on the [[25,1,5]] model of the single-fault gate in both groups "
                  "(faults that flip no observable, and faults that flip one or more), in both memory bases. "
                  f"Every pinned baseline must clear {_pct(board['suite'].get('known_answer_bar', 0.98))} "
-                 "in both groups, on this model and on 50 faults per group of each qLDPC task it declares. Each entry's "
-                 "page shows its rates on the tasks.</p>")
+                 "in both groups, on this model and on 50 faults per group of each qLDPC task it declares. An entry's "
+                 "page shows its rates on the tasks, unless its result is older than that check.</p>")
         P.append(board_table([("Baseline", "Baseline", ""), ("X no-flip", "X no-flip", "num"),
                               ("X flip", "X flip", "num"), ("Z no-flip", "Z no-flip", "num"),
                               ("Z flip", "Z flip", "num"), ("Status", "Status", "")], baselines))
