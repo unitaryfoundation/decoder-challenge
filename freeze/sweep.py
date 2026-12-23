@@ -60,7 +60,8 @@ stage, timed or not. The confirm stage judges a variant as an entry would be
 judged against the reigning record (RULES.md, "Significant records"), so a
 method that could take a record is a baseline first. The first half of the
 planned held-out chunks of each basis stands for seed A and the second half for
-seed B (see record_rule). A variant that meets the three conditions is pinned
+seed B (see record_rule). From suite version 0.2 a record must also hold up in
+each basis, and so must a variant here. A variant that meets every condition is pinned
 ("pin") when a timing receipt puts it within the cap ("pin if timed" when only
 the timing is missing), and its held-out count is the one published.
 A variant run on fewer chunks than planned (a lost job) is reported on the
@@ -413,14 +414,21 @@ def time_ratios(timing):
     return {t: {n: statistics.median(v) for n, v in d.items()} for t, d in ratios.items()}
 
 
-def record_rule(a, b):
-    """The three conditions of a significant record (RULES.md), on two disjoint sets of held-out shots.
-    `a` and `b` are paired_reduction results: `a` stands for seed A and `b` for seed B."""
+def record_rule(a, b, bases=None, margin=None):
+    """The conditions of a significant record (RULES.md), on two disjoint sets of held-out shots.
+    `a` and `b` are paired_reduction results: `a` stands for seed A and `b` for seed B. `margin` is the
+    per-basis condition of the suite version (stats.basis_margin), None before 0.2; `bases` then gives the
+    counts it reads, over both sets: {basis: (variant failures, baseline failures)}."""
     p_a, p_b = (stats.mcnemar_one_sided(x["wins"], x["losses"]) for x in (a, b))
     pooled = stats.relative_reduction(a["failures"] + b["failures"], a["baseline_failures"] + b["baseline_failures"])
     met = (p_a <= ALPHA_A and p_b <= ALPHA_B and a["reduction"] is not None and a["reduction"] >= BAR
            and pooled is not None and pooled >= BAR)
-    return {"seed_a": {**a, "p": p_a}, "seed_b": {**b, "p": p_b}, "reduction_pooled": pooled, "met": bool(met)}
+    out = {"seed_a": {**a, "p": p_a}, "seed_b": {**b, "p": p_b}, "reduction_pooled": pooled, "met": bool(met)}
+    if margin is not None:
+        out["per_basis"] = stats.basis_condition({k: v for k, (v, _) in bases.items()},
+                                                 {k: b for k, (_, b) in bases.items()}, margin)
+        out["met"] = out["met"] and out["per_basis"]["met"]
+    return out
 
 
 def verdict(r, ratio, stage, complete=True):
@@ -513,8 +521,11 @@ def cmd_derive(args):
             if args.stage == "confirm":
                 first = np.concatenate([np.full(c["shots"], c["chunk"] in plan[:len(plan) // 2])
                                         for t in tids for c in got[t]])
-                r["record_rule"] = record_rule(paired_reduction(fail[first], base[first]),
-                                               paired_reduction(fail[~first], base[~first]))
+                basis = np.concatenate([np.full(c["shots"], t.split("-")[-2].upper()) for t in tids for c in got[t]])
+                r["record_rule"] = record_rule(
+                    paired_reduction(fail[first], base[first]), paired_reduction(fail[~first], base[~first]),
+                    bases={b: (int(fail[basis == b].sum()), int(base[basis == b].sum())) for b in np.unique(basis).tolist()},
+                    margin=stats.basis_margin(common.suite()["version"]))
             ratio = ratios.get(task, {}).get(v)
             r.update(shots=int(len(fail)), time_ratio=ratio, within_cap=None if ratio is None else ratio <= CAP_MULTIPLIER,
                      verdict=verdict(r, ratio, args.stage, complete=not any(missing.values())), missing_chunks={t: ids for t, ids in missing.items() if ids})
@@ -535,7 +546,7 @@ def cmd_derive(args):
                              f"| {'-' if ratio is None else f'{ratio:.2f}×'} | over cap | - |")
         summary["tasks"][task] = entry
     lines += ["", "Verdicts: *ruled out*, the interval's upper end is below 5%; *clears*, the point estimate is 5% or "
-              "more; *can't tell*, neither; *pin*, at the confirm stage it meets the three conditions of a "
+              "more; *can't tell*, neither; *pin*, at the confirm stage it meets the conditions of a "
               "significant record; *over cap*, the time "
               "ratio is above 10; *(untimed)*, no timing receipt yet, so the cap is unchecked. The intervals are "
               "approximate (freeze/sweep.py). "

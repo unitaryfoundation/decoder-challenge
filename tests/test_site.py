@@ -301,6 +301,24 @@ def test_entry_page_shows_measured_derived_and_both_seeds(tmp_path):
     assert "href='https://example.org/r'>this official run</a>" in entry
 
 
+def test_entry_page_shows_the_per_basis_condition_only_where_it_was_judged(tmp_path):
+    root = tree(tmp_path)
+    r = task_result(SURF, pooled(12))
+    r["stage_b"] = {"claimant": {"pooled": pooled(14)}, "leader": {"pooled": pooled(30)}}
+    add_entry(root, "old", {SURF: r}, record=[SURF])
+    add_entry(root, "new", {SURF: r}, record=[SURF])
+    p = root / "board" / "results" / "new.json"
+    env = json.loads(p.read_text())
+    basis = {"X": {"claimant_failures": 5, "leader_failures": 10, "reduction": 0.5, "holds": True},
+             "Z": {"claimant_failures": 11, "leader_failures": 10, "reduction": -0.1, "holds": False}}
+    env["envelope"]["verdicts"][SURF]["per_basis"] = {"margin": 0.05, "bases": basis, "met": False}
+    p.write_text(json.dumps(env))
+    build.build(tmp_path / "out", root=root)
+    assert ("<dt>Reduction per basis, seeds A+B</dt><dd>X 50.0% &middot; Z -10.0% (too much worse); does not hold up in "
+            "both bases (at most 5% worse than the leader in each)</dd>") in read(tmp_path, "entries/new.html")
+    assert "Reduction per basis" not in read(tmp_path, "entries/old.html")
+
+
 def test_attempts_count_per_author_and_task(tmp_path):
     root = tree(tmp_path)
     add_entry(root, "try1", {SURF: task_result(SURF, pooled(30))}, authors=["@Alice"])

@@ -703,3 +703,83 @@ def test_a_repeated_shard_is_refused(tmp_path):
     (d / "result.json").write_text((tmp_path / f"{TASK}.A" / "result.json").read_text())
     with pytest.raises(SystemExit, match="second result for shard 0"):
         evaluate.load_results(tmp_path, "A", shards={TASK: 1})
+
+
+# ---------------------------------------------------------------- the per-basis condition, from suite version 0.2
+
+
+def at_version(monkeypatch, version):
+    s = dict(evaluate.suite(), version=version)
+    monkeypatch.setattr(evaluate, "suite", lambda: s)
+
+
+def by_basis(tmp, stage, claimant, leader, leader_is=None):
+    """A clear pooled improvement (200 wins, 100 losses), with the given (X, Z) failures per decoder."""
+    r = result(TASK, stage, sum(claimant), sum(leader), wins=200, losses=100)
+    r.update(leader="baseline", leader_is="is-entry" if leader_is else "baseline")
+    if leader_is:
+        r["decoders"]["leader_is"] = {"dnf": False, "pooled": {"failures": sum(leader_is), "shots": 20_000}}
+        r["paired_is"] = {"wins": 200, "losses": 100}
+    ids = {"claimant": "t", "leader": "baseline", "leader_is": "is-entry"}
+    for role, counts in (("claimant", claimant), ("leader", leader), ("leader_is", leader_is)):
+        if counts:
+            r["decoders"][role].update(id=ids[role], bases={
+                f"{TASK}-{b}-p0.004": {"failures": f, "shots": 10_000} for b, f in zip("xz", counts)})
+    write(tmp, r)
+
+
+def test_from_0_2_a_record_must_hold_up_in_each_basis(tmp_path, monkeypatch):
+    at_version(monkeypatch, "0.2.0")
+    for stage in ("A", "B"):
+        by_basis(tmp_path, stage, (350, 530), (500, 500))  # 12% better pooled, 6% worse in Z
+    env = adjudicate(tmp_path, "final", regime="general")
+    v = env["verdicts"][TASK]
+    assert env["basis_margin"] == 0.05 and v["reduction_pooled"] == pytest.approx(0.12) and v["p_seed_b"] < 0.05
+    assert not v["significant_record"] and "in the Z basis" in v["reason"] and not v["replaces_instance_specific"]
+    assert v["per_basis"]["bases"]["Z"] == {"claimant_failures": 1060, "leader_failures": 1000,
+                                            "reduction": pytest.approx(-0.06), "holds": False}
+    assert v["per_basis"]["bases"]["X"]["holds"] and not v["per_basis"]["met"]
+
+
+def test_the_basis_condition_reads_both_seeds_pooled(tmp_path, monkeypatch):
+    at_version(monkeypatch, "0.2.0")
+    by_basis(tmp_path, "A", (350, 540), (500, 500))  # 8% worse in Z on seed A alone, 4% on both
+    by_basis(tmp_path, "B", (350, 500), (500, 500))
+    v = adjudicate(tmp_path, "final", regime="general")["verdicts"][TASK]
+    assert v["significant_record"] and v["per_basis"]["met"] and "reason" not in v and v["replaces_instance_specific"]
+
+
+def test_the_basis_condition_applies_against_the_instance_specific_leader_too(tmp_path, monkeypatch):
+    at_version(monkeypatch, "0.2.0")
+    for stage in ("A", "B"):
+        by_basis(tmp_path, stage, (400, 480), (500, 500), leader_is=(550, 450))  # 6.7% worse than it in Z
+    v = adjudicate(tmp_path, "final", regime="general")["verdicts"][TASK]
+    assert v["significant_record"] and not v["replaces_instance_specific"]
+    vi = v["against_instance_specific"]
+    assert "in the Z basis" in vi["reason"] and not vi["per_basis"]["met"] and v["per_basis"]["met"]
+
+
+def test_before_0_2_the_bases_change_no_verdict_and_add_no_field(tmp_path, monkeypatch):
+    at_version(monkeypatch, "0.1.0")
+    for stage in ("A", "B"):
+        by_basis(tmp_path, stage, (350, 530), (500, 500))
+    env = adjudicate(tmp_path, "final", regime="general")
+    assert env["verdicts"][TASK]["significant_record"]
+    assert "per_basis" not in env["verdicts"][TASK] and "basis_margin" not in env
+
+
+def test_the_bases_of_a_sharded_task_are_pooled_over_its_shards(tmp_path, monkeypatch):
+    at_version(monkeypatch, "0.2.0")
+    for stage in ("A", "B"):
+        for k in range(2):
+            r = result(TASK, stage, 440, 500, wins=200, losses=100)
+            r.update(shard=k, claimant="claimant", leader="leader", arrays={"t": {"dets_sha256": f"{stage}{k}"}})
+            for role, counts in (("claimant", (175, 265)), ("leader", (250, 250))):
+                r["decoders"][role].update(id=role, bases={
+                    f"{TASK}-{b}-p0.004": {"failures": f, "shots": 10_000} for b, f in zip("xz", counts)})
+            d = tmp_path / evaluate.unit_name(TASK, stage, k)
+            d.mkdir()
+            (d / "result.json").write_text(json.dumps(r))
+    ra, rb = (evaluate.load_results(tmp_path, s, shards={TASK: 2})[TASK] for s in "AB")
+    v = evaluate.seed_b(ra, rb, margin=0.05)
+    assert v["per_basis"]["bases"]["Z"]["claimant_failures"] == 4 * 265 and not v["significant_record"]

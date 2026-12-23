@@ -60,7 +60,8 @@ def mde(failures, r):
     Up to EXACT_UP_TO expected leader failures F, the power comes from the exact test on both seeds.
     Above it, from a normal approximation: with r·F discordant shots, the estimated reduction on one seed is about N(delta, r/F). A record needs, on seed A, the McNemar
     z-score above z(ALPHA_A) and the estimate at least EFFECT_BAR; on seed B, the z-score above
-    z(ALPHA_B); and the mean of the two estimates at least EFFECT_BAR (RULES.md, three conditions).
+    z(ALPHA_B); and the mean of the two estimates at least EFFECT_BAR (RULES.md, the first
+    three conditions; the per-basis one, from 0.2, does not measurably change the power at the limit).
     At F = 5,300·r this gives about 6.3%, the figure RULES.md quotes. The relative reduction is
     (wins - losses) / F, at most the discordance ratio r, so a larger one cannot occur: None when F is
     zero or no reduction up to r reaches the power."""
