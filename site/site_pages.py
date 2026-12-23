@@ -451,10 +451,11 @@ def home_page(board):
                               _pct(fz.get("no_flip")), _pct(fz.get("flip")), status_cell])
     if baselines:
         P.append("<h2>Pinned baselines: single-fault gate</h2>"
-                 "<p class=note>Pass rates on the [[25,1,5]] single-fault gate in both groups "
+                 "<p class=note>Pass rates on the [[25,1,5]] model of the single-fault gate in both groups "
                  "(faults that flip no observable, and faults that flip one or more), in both memory bases. "
                  f"Every pinned baseline must clear {_pct(board['suite'].get('known_answer_bar', 0.98))} "
-                 "in both groups.</p>")
+                 "in both groups, on this model and on 50 faults per group of each qLDPC task it declares. Each entry's "
+                 "page shows its rates on the tasks.</p>")
         P.append(board_table([("Baseline", "Baseline", ""), ("X no-flip", "X no-flip", "num"),
                               ("X flip", "X flip", "num"), ("Z no-flip", "Z no-flip", "num"),
                               ("Z flip", "Z flip", "num"), ("Status", "Status", "")], baselines))
@@ -510,23 +511,40 @@ def task_page(board, name):
     return "\n".join(P)
 
 
+# The checks whose key in the envelope is not what they are called on the page.
+CHECK_NAMES = {"known_answer": "single faults", "unseen_model": "out-of-suite surface code",
+               "out_of_suite_qldpc": "out-of-suite qLDPC code"}
+
+
+def _fault_rates(gate):
+    """'X no-flip 100.0%, flip 99.0% ...' for each basis of one single-fault gate, or '' without rates."""
+    parts = []
+    bases = gate.get("bases") if isinstance(gate.get("bases"), dict) else {}
+    for b in sorted(bases):
+        info = bases[b] if isinstance(bases[b], dict) else {}
+        fc = info.get("fraction_correct") if isinstance(info.get("fraction_correct"), dict) else {}
+        seg = f"{esc(b.upper())} no-flip {_pct(fc.get('no_flip'))}, flip {_pct(fc.get('flip'))}"
+        if info.get("empty_syndrome_trivial") is False:
+            seg += " (empty syndrome failed)"
+        parts.append(seg)
+    return " &middot; ".join(parts)
+
+
 def _check_detail(name, v):
     status = "passed" if v.get("passed") else "failed"
-    if v.get("reason"):
-        return f"{status}: {esc(v['reason'])}"
-    if name == "known_answer" and isinstance(v.get("bases"), dict) and v["bases"]:
-        parts = []
-        for b in sorted(v["bases"]):
-            info = v["bases"][b] if isinstance(v["bases"][b], dict) else {}
-            fc = info.get("fraction_correct") if isinstance(info.get("fraction_correct"), dict) else {}
-            seg = f"{esc(b.upper())} no-flip {_pct(fc.get('no_flip'))}, flip {_pct(fc.get('flip'))}"
-            if info.get("empty_syndrome_trivial") is False:
-                seg += " (empty syndrome failed)"
-            parts.append(seg)
+    text = f"{status}: {esc(v['reason'])}" if v.get("reason") else status
+    if name not in ("known_answer", "out_of_suite_qldpc"):
+        return text
+    rates = _fault_rates(v)
+    if rates:
         bar = v.get("bar")
         bar_s = f" (bar {_pct(bar)})" if isinstance(bar, (int, float)) else ""
-        return f"{status}{bar_s}: " + " &middot; ".join(parts)
-    return status
+        text = f"{text}{bar_s}: {rates}"
+    for task, gate in sorted((v.get("tasks") if isinstance(v.get("tasks"), dict) else {}).items()):
+        if isinstance(gate, dict):
+            own = _fault_rates(gate) or esc(str(gate.get("reason") or "no result"))
+            text += f"<br>{esc(task)}: {'passed' if gate.get('passed') else 'failed'}: {own}"
+    return text
 
 
 def fresh_pair_note(url):
@@ -598,7 +616,7 @@ def entry_page(board, sid):
     checks = env.get("checks") or {}
     if checks:
         P.append("<h2>Validity checks</h2><dl class=facts>"
-                 + "".join(f"<dt>{esc(k.replace('_', ' '))}</dt><dd>{_check_detail(k, v)}</dd>"
+                 + "".join(f"<dt>{esc(CHECK_NAMES.get(k, k.replace('_', ' ')))}</dt><dd>{_check_detail(k, v)}</dd>"
                            for k, v in checks.get("checks", {}).items()) + "</dl>")
     P.append("<h2>Results</h2>")
     task_runs = env.get("task_runs") or {}
@@ -760,12 +778,14 @@ def rules_page(board):
     P = _shell("Rules", "rules.html", f"How entries are evaluated and ranked. <a href='{REPO}/RULES.md'>RULES.md</a> "
                "and the evaluator in <code>evaluator/</code> are binding.", board["status"], "")
     P.append("<main class=wrap id=main tabindex=-1>")
-    P.append("<h2>Valid</h2><p>The decoder gets at least 98% of the [[25,1,5]] single faults right in each of two "
+    P.append("<h2>Valid</h2><p>The decoder gets at least 98% of single faults right in each of two "
              "groups (faults that flip no observable, and faults that flip one), in both bases. It returns correctly "
              "shaped output, including on an empty syndrome, and passes the smoke check. It is deterministic and "
              "consistent under shot permutation. It finishes every shot within the task's cap, and its LFR is below "
-             "the all-zeros decoder's on the same shots. A <code>general</code> entry also passes a smoke check on a "
-             "model the suite does not contain.</p>")
+             "the all-zeros decoder's on the same shots. A <code>general</code> entry is tested on the "
+             "single faults of [[25,1,5]] and of each qLDPC task it declares, and an <code>instance_specific</code> one "
+             "on those of its declared tasks alone. A <code>general</code> entry also passes public smoke checks on "
+             "codes in no ranked task.</p>")
     P.append("<h2>Ranked</h2><p>Block logical failure rate: the fraction of shots in which any logical observable "
              "is predicted wrongly, pooled over the X and Z memory bases, on the full declared shot set. "
              "<code>general</code> and <code>instance_specific</code> entries are ranked separately.</p>")
@@ -858,7 +878,7 @@ FAQ = [
     ("What is the difference between general and instance-specific?",
      "A <code>general</code> decoder works from the detector error model alone. An <code>instance_specific</code> "
      "decoder was tuned or trained on these tasks. Each submission declares one, and the two are ranked "
-     "separately. v0.1 checks the declaration with a code review and a smoke check on an unseen model. A "
+     "separately. v0.1 checks the declaration with a code review and public smoke checks on codes in no ranked task. A "
      "<code>general</code> record also replaces the instance-specific leader if it beats that leader under the "
      "same rule; an instance-specific record never replaces the general leader. From v0.2, each official run also "
      "scores a <code>general</code> entry on codes drawn at random from a public pool of codes that are in no task. "

@@ -162,10 +162,20 @@ def test_the_correctness_gate_matches_the_suite_and_the_manifest():
     smoke = rows["Smoke"]["Model"]
     assert smoke.startswith(f"{SUITE['smoke_shots']} shots of `{SUITE['smoke_task']}`")
     assert f"`{SUITE['surface_smoke_task']}`" in smoke
+    n = f"{SUITE['known_answer_sample']} faults per group and basis"
+    assert n in rows["Single faults on the declared tasks"]["Model"]
+    ox, oz = SUITE["out_of_suite_tasks"]
+    out, mx, mz = next(t for t in SUITE["tasks"] if t["id"] == ox), MANIFEST[ox], MANIFEST[oz]
+    model = rows["Out-of-suite qLDPC code"]["Model"]
+    assert model.startswith(f"`[[{out['code'].replace('-', ',')}]]` ") and f"`{ox}`, `{oz}`" in model
+    assert f"at p = {out['p']}, {distance(out['code'])} rounds, both bases" in model
+    assert f"{mx['detectors']} detectors, {mx['observables']} observables" in model
+    assert f"{mx['mechanisms']:,} / {mz['mechanisms']:,} mechanisms in X / Z" in model
+    assert n in rows["Out-of-suite qLDPC code"]["What it asks"]
     family, kwargs = unseen_model_call()
     (p,) = {kwargs[k] for k in kwargs if k != "distance" and k != "rounds"}
     assert family == "surface_code:unrotated_memory_x"
-    assert rows["Unseen model"]["Model"] == (f"a distance-{kwargs['distance']} unrotated surface code memory "
+    assert rows["Out-of-suite surface code"]["Model"] == (f"a distance-{kwargs['distance']} unrotated surface code memory "
                                              f"at p = {p}, which no task contains")
 
 
