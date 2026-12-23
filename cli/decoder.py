@@ -571,7 +571,7 @@ def cmd_preflight(args, out):
     summary.update(decoder=plan["decoder"], regime=plan["training_regime"], tasks={}, claims=plan["claims"])
     sub = cand / "submissions" / sid
     checks_code = out.run([py, "evaluator/evaluate.py", "checks", "--submission", sub, "--decoder", plan["decoder"],
-                           "--regime", plan["training_regime"], "--tracks", *plan["tracks"], "--out", res])
+                           "--regime", plan["training_regime"], "--tasks", *plan["tasks"], "--out", res])
     gates = {}
     try:
         rec = json.loads((res / "checks.json").read_text())
@@ -957,7 +957,7 @@ def print_bench(out, sid, args, task, row):
         out.say(f"  no comparison: {row['no_comparison']}")
     if t := row["timing"]:
         out.say(f"  time at {t['budget_shots_per_basis']} shots per basis: ~{t['projected_seconds']:,.0f} s, "
-                f"{t['ratio_to_serial']:.2f}x serial BP+LSD-0 (cap {t['cap_ratio']}x, ~{t['local_cap_seconds']:,.0f} s "
+                f"{t['ratio_to_serial']:.2g}x serial BP+LSD-0 (cap {t['cap_ratio']}x, ~{t['local_cap_seconds']:,.0f} s "
                 f"on this machine; from {t['serial_shots_per_basis']} serial shots per basis)"
                 + ("" if t["within_cap"] else "  OVER THE CAP")
                 + ("; measured outside the container, so only indicative" if args.unsandboxed else ""))

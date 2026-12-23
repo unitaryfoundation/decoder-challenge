@@ -29,7 +29,7 @@ def test_the_task_table_matches_the_suite():
     found = re.findall(r"^\| `([\w.-]+)` \| ([\d.]+) \| ([\d,]+) \| ([\d,]+) s \|$", CURRENT, re.M)
     rows = {m[0]: m[1:] for m in found}
     assert len(found) == len(rows) == CURRENT.count("\n| `")  # no task twice, and no row the pattern misses
-    rates = {f"{t['track']}.{t['code']}": t["p"] for t in SUITE["tasks"] if t["role"] != "known_answer"}
+    rates = {f"{t['track']}.{t['code']}": t["p"] for t in SUITE["tasks"] if t["role"] not in ("known_answer", "out_of_suite")}
     assert set(rows) == set(rates) == set(SUITE["shots_per_basis"])
     for name, (p, shots, cap) in rows.items():
         assert float(p) == rates[name]

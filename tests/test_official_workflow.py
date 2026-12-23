@@ -747,7 +747,7 @@ def test_the_rerun_job_reruns_the_decode_that_was_dnf(tmp_path, role, mode):
     # interpreter, and the evaluator call is recorded instead of run.
     (tmp_path / "candidate").mkdir()
     (tmp_path / "candidate" / "plan.json").write_text(json.dumps(
-        {"decoder": "dec:decoder", "training_regime": "general", "tracks": ["qldpc-memory"]}))
+        {"decoder": "dec:decoder", "training_regime": "general", "tasks": ["qldpc-memory.72-12-6"]}))
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     log = tmp_path / "calls"

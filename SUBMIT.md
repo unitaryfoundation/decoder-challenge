@@ -85,7 +85,8 @@ docker build -t decoder-challenge-worker:local -f container/Dockerfile .
 # uv pip and uv run use the .venv in this directory; output goes to a scratch directory.
 out=$(mktemp -d)
 
-# The validity checks: the single-fault gate, the smoke check, determinism.
+# The validity checks: the single-fault gate, the smoke checks, determinism. They read the declared
+# tasks from submission.json (step 3); before you have one, pass --tasks <track>.<code> [...].
 uv run python evaluator/evaluate.py checks --submission submissions/my-decoder \
   --decoder decoder:decoder --regime general --out "$out/check"
 

@@ -16,6 +16,11 @@
   "surface-memory.25-1-5-z-p0.001"
  ],
  "known_answer_bar": 0.98,
+ "known_answer_sample": 50,
+ "out_of_suite_tasks": [
+  "qldpc-memory.30-4-6-x-p0.003",
+  "qldpc-memory.30-4-6-z-p0.003"
+ ],
  "smoke_task": "qldpc-memory.72-12-6-z-p0.004",
  "smoke_shots": 20,
  "surface_smoke_task": "surface-memory.49-1-7-z-p0.002",
@@ -98,6 +103,22 @@
    "basis": "Z",
    "p": 0.001,
    "role": "known_answer"
+  },
+  {
+   "id": "qldpc-memory.30-4-6-x-p0.003",
+   "track": "qldpc-memory",
+   "code": "30-4-6",
+   "basis": "X",
+   "p": 0.003,
+   "role": "out_of_suite"
+  },
+  {
+   "id": "qldpc-memory.30-4-6-z-p0.003",
+   "track": "qldpc-memory",
+   "code": "30-4-6",
+   "basis": "Z",
+   "p": 0.003,
+   "role": "out_of_suite"
   },
   {
    "id": "qldpc-memory.72-12-6-x-p0.004",
