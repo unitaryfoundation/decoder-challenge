@@ -165,5 +165,5 @@ def test_no_lint_takes_the_whole_pinned_lint_record(monkeypatch, capsys):
     built["emlint"] = None  # as build() leaves it without linting
     for entry in built["tasks"].values():
         del entry["emlint"], entry["emlint_provisional"]
-    monkeypatch.setattr(build, "build", lambda board, check_lint: built)
+    monkeypatch.setattr(build, "build", lambda board, check_lint, tasks=None: built)
     assert build.main(["--board", "unused", "--no-lint"]) == 0, capsys.readouterr().err

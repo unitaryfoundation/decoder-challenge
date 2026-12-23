@@ -3,6 +3,7 @@
     python evaluator/evaluate.py checks     --submission DIR --decoder MOD:ATTR --regime general --out OUT
     python evaluator/evaluate.py task       --submission DIR --decoder MOD:ATTR --task T --stage A --out OUT
     python evaluator/evaluate.py held-out   --submission DIR --decoder MOD:ATTR --code TRACK.CODE --out OUT
+    python evaluator/evaluate.py reported   --submission DIR --decoder MOD:ATTR --task NAME --out OUT
     python evaluator/evaluate.py adjudicate --claim CLAIM.json --results OUT --stage A|final --out OUT
     python evaluator/evaluate.py rescore    --archive ARRAYS.tar.gz --envelope board/results/<id>.json [--run N]
 
@@ -35,6 +36,11 @@ makes the task DNF: partial results are never scored.
   `general` entry from suite version 0.2. Serial BP+LSD-0 decodes fresh shots
   first; its wall-clock sets the entry's cap and its failures are what the
   entry's are shown against. Reported only: it changes no verdict.
+- reported: one reported-only task (evaluator/reported.py), from suite version
+  0.2, decoded the same way next to the reference suite/reported.json names.
+  Its shots may come from another circuit than the decoder's model describes;
+  the result records both, with their hashes. It changes no verdict either,
+  and a lost result does not hold one up.
 - adjudicate: the significance rule. At stage A it applies Holm–Bonferroni
   over the 4 ranked tasks and the 5% bar, and lists the tasks that go on to
   seed B. At `final` it adds the seed-B replication test and the pooled 5%
@@ -81,15 +87,17 @@ sys.path.insert(0, str(ROOT / "evaluator"))
 import contract  # noqa: E402
 import held_out  # noqa: E402
 import known_answer  # noqa: E402
+import reported  # noqa: E402
 import sandbox  # noqa: E402
 from shards import unit_name  # noqa: E402
 import stats  # noqa: E402
 import worker_image  # noqa: E402
 
-EVALUATOR_FILES = ("evaluator/evaluate.py", "evaluator/stats.py", "evaluator/shards.py", "evaluator/held_out.py", "runner/worker.py", "runner/sandbox.py",
+EVALUATOR_FILES = ("evaluator/evaluate.py", "evaluator/stats.py", "evaluator/shards.py", "evaluator/held_out.py", "evaluator/reported.py", "runner/worker.py", "runner/sandbox.py",
                    "runner/contract.py", "runner/known_answer.py", "runner/worker_image.py",
                    "container/Dockerfile", "container/requirements.txt", "suite/build.py", "suite/suite.json",
-                   "suite/tasks/MANIFEST.json", "suite/held_out.json", "suite/HELD_OUT_MANIFEST.json")
+                   "suite/tasks/MANIFEST.json", "suite/held_out.json", "suite/HELD_OUT_MANIFEST.json",
+                   "suite/reported.json", "suite/REPORTED_MANIFEST.json")
 FAMILY_ALPHA = 0.01
 REPLICATION_ALPHA = 0.05
 BAR = 0.05
@@ -110,7 +118,7 @@ CALIBRATION_MIN_SHOTS = 300
 # flagged.
 CAP_CEILING = 1.5
 UNSEEN_SHOTS = 2000
-# The least a held-out decode is given: the reference can take seconds on a small code, and an entry's imports
+# The least a held-out or reported-only decode is given: the reference can take seconds on a small code, and an entry's imports
 # and compilation do not shrink with it.
 HELD_OUT_MIN_CAP_S = 600
 
@@ -658,11 +666,11 @@ def cmd_task(args):
     return 0
 
 
-# ---------------------------------------------------------------- held-out codes
+# ---------------------------------------------------------------- held-out codes and reported-only tasks
 
 
 def _decoder_record(entry_id, r, cap, tids, obs, nobs, arrays, role):
-    """A decode of one held-out code as result.json records it, with its failure masks saved, and the mask
+    """A decode of one held-out code or reported-only task as result.json records it, with its failure masks saved, and the mask
     over both bases (None if it is DNF)."""
     d = {"id": entry_id, "dnf": r["preds"] is None, "error": r["error"], "timed_out": r.get("status") == "timeout",
          "cap_seconds": cap, "wall_seconds": r["wall_seconds"], "peak_memory_bytes": r["peak_memory_bytes"], "bases": {}}
@@ -686,47 +694,45 @@ def held_out_manifest():
     return json.loads(held_out.MANIFEST.read_text())["tasks"]
 
 
-def cmd_held_out(args):
-    """One held-out code: fresh shots in both bases, decoded by serial BP+LSD-0 and then by the entry.
-
-    The cap is CAP_MULTIPLIER x the reference's whole wall-clock on the same shots and CPU, and at least
-    HELD_OUT_MIN_CAP_S. The reference decodes every shot, so nothing is extrapolated. A reference that
-    reaches its own cap is recorded as DNF, and the entry then gets CAP_MULTIPLIER x that cap: a slow runner
-    must not hold up a verdict that reads none of this. A reference that crashes is an evaluator error. An
-    entry that does not finish is DNF here, with no rerun, since the result is reported and never ranked."""
-    s, pool = suite(), held_out.load()
-    code = held_out.entry_of(args.code, pool)
-    tids = [t["id"] for t in held_out.tasks(code)]
-    pinned = held_out_manifest()
+def check_built(tids, pinned, rebuild):
+    """Refuse a circuit or model that is not the pinned one. `rebuild` is the suite/build.py option that builds it."""
     for tid in tids:
         for ext, key in ((".stim", "circuit_sha256"), (".dem", "dem_sha256")):
             p = TASKS / f"{tid}{ext}"
             if not p.exists() or sha256_bytes(p.read_bytes()) != pinned[tid][key]:
-                raise SystemExit(f"{p.name}: missing or not the pinned bytes; run suite/build.py --held-out {args.code}")
-    shots = args.shots or pool["shots_per_basis"][code["track"]]
-    out = pathlib.Path(args.out) / held_out.unit(args.code)
-    arrays = out / "arrays"
+                raise SystemExit(f"{p.name}: missing or not the pinned bytes; run suite/build.py {rebuild}")
+
+
+def beside_reference(args, rec, out, sources, shots, reference, reference_id, ref_cap, reference_may_crash=False):
+    """Fresh shots of `sources` ({model the decoders get: circuit the shots come from}), decoded by the
+    reference and then by the entry. Fills `rec` and writes it under `out`.
+
+    The cap is CAP_MULTIPLIER x the reference's whole wall-clock on the same shots and CPU, and at least
+    HELD_OUT_MIN_CAP_S. The reference decodes every shot, so nothing is extrapolated. A reference that
+    reaches its own cap is recorded as DNF, and the entry then gets CAP_MULTIPLIER x that cap: a slow runner
+    must not hold up a verdict that reads none of this. A reference that crashes is an evaluator error,
+    unless `reference_may_crash`: it is then DNF too. An entry that does not finish is DNF here, with no
+    rerun, since the result is reported and never ranked."""
+    tids, arrays = list(sources), out / "arrays"
     arrays.mkdir(parents=True, exist_ok=True)
     seeds, dets, obs, nobs = {}, {}, {}, {}
     for i, tid in enumerate(tids):
         seeds[tid] = args.draft_seed + i if args.draft_seed is not None else fresh_seed()
-        dets[tid], obs[tid], nobs[tid] = sample(tid, shots, seeds[tid])
+        dets[tid], obs[tid], nobs[tid] = sample(sources[tid], shots, seeds[tid])
         np.save(arrays / f"{tid}.dets.npy", dets[tid])
         np.save(arrays / f"{tid}.obs.npy", obs[tid])
-    draft = args.draft_seed is not None or not s["frozen"]
-    rec = {"label": "draft" if draft else "official", "held_out": True, "code": args.code, "track": code["track"],
-           "p": code["p"], "shots_per_basis": shots,
+    draft = args.draft_seed is not None or not suite()["frozen"]
+    rec = {"label": "draft" if draft else "official", **rec, "shots_per_basis": shots,
            "arrays": {t: {"dets_sha256": sha_array(dets[t]), "obs_sha256": sha_array(obs[t])} for t in tids},
            "decoders": {}}
     with sandbox.work_dir(args.image, dir=os.environ.get("RUNNER_TEMP")) as wd:
         run = Runner(args.image, wd)
-        ref_cap = pool["reference_cap_seconds"]
-        r = decode_entry(run, CALIBRATION, tids, dets, ref_cap)
-        timed_out = r["preds"] is None and r.get("status") == "timeout"
-        if not timed_out and (r["preds"] is None or not r["wall_seconds"]):
-            raise SystemExit(f"{args.code}: the reference decoder failed: {r['error']}")
-        rec["decoders"]["reference"], ref = _decoder_record("baseline-bplsd0", r, ref_cap, tids, obs, nobs, arrays, "reference")
-        cap = max(HELD_OUT_MIN_CAP_S, CAP_MULTIPLIER * (ref_cap if timed_out else r["wall_seconds"]))
+        r = decode_entry(run, reference, tids, dets, ref_cap)
+        dnf = r["preds"] is None and (reference_may_crash or r.get("status") == "timeout")
+        if not dnf and (r["preds"] is None or not r["wall_seconds"]):
+            raise SystemExit(f"{out.name}: the reference decoder failed: {r['error']}")
+        rec["decoders"]["reference"], ref = _decoder_record(reference_id, r, ref_cap, tids, obs, nobs, arrays, "reference")
+        cap = max(HELD_OUT_MIN_CAP_S, CAP_MULTIPLIER * (ref_cap if dnf else r["wall_seconds"]))
         r = decode_entry(run, {"submission": args.submission, "decoder": args.decoder}, tids, dets, cap)
         rec["decoders"]["claimant"], own = _decoder_record(args.submission_id, r, cap, tids, obs, nobs, arrays, "claimant")
     if own is not None and ref is not None:
@@ -737,10 +743,47 @@ def cmd_held_out(args):
     rec["environment"] = environment(args.image)
     rec["evaluator"] = evaluator_version()
     write(out, "result.json", rec)
-    print(json.dumps({"code": args.code, "claimant_dnf": own is None,
+    print(json.dumps({"unit": out.name, "claimant_dnf": own is None,
                       "claimant_failures": (rec["decoders"]["claimant"].get("pooled") or {}).get("failures"),
                       "reference_failures": (rec["decoders"]["reference"].get("pooled") or {}).get("failures")}))
     return 0
+
+
+def cmd_held_out(args):
+    """One held-out code: fresh shots in both bases, decoded by serial BP+LSD-0 and then by the entry."""
+    pool = held_out.load()
+    code = held_out.entry_of(args.code, pool)
+    tids = [t["id"] for t in held_out.tasks(code)]
+    check_built(tids, held_out_manifest(), f"--held-out {args.code}")
+    rec = {"held_out": True, "code": args.code, "track": code["track"], "p": code["p"]}
+    return beside_reference(args, rec, pathlib.Path(args.out) / held_out.unit(args.code), {t: t for t in tids},
+                            args.shots or pool["shots_per_basis"][code["track"]], CALIBRATION, "baseline-bplsd0",
+                            pool["reference_cap_seconds"])
+
+
+def reported_models(entry, pinned):
+    """What a reported-only result records of its models: per basis, the circuit the shots were sampled from
+    and the model the decoders were given, each with its SHA-256."""
+    return {n["id"]: {"sampled_from": {"id": s["id"], "circuit_sha256": pinned[s["id"]]["circuit_sha256"]},
+                      "decoded_with": {"id": n["id"], "dem_sha256": pinned[n["id"]]["dem_sha256"]}}
+            for n, s in reported.models(entry)}
+
+
+def cmd_reported(args):
+    """One reported-only task: fresh shots, decoded by the file's reference and then by the entry."""
+    doc = reported.load()
+    entry, pinned = reported.entry_of(args.task, doc), reported.manifest()
+    check_built([t["id"] for t in reported.tasks(entry)], pinned, f"--reported {args.task}")
+    for n, s in reported.models(entry):
+        reported.check_pair(args.task, pinned[n["id"]], pinned[s["id"]])
+    rec = {"reported": True, "name": args.task, "about": entry["about"], "track": entry["track"],
+           "code": entry["code"], "p": entry["p"], "mismatched": "sampling" in entry,
+           "models": reported_models(entry, pinned)}
+    reference = {"submission": str(ROOT / "baselines"), "decoder": doc["reference"]["decoder"]}
+    return beside_reference(args, rec, pathlib.Path(args.out) / reported.unit(args.task),
+                            {n["id"]: s["id"] for n, s in reported.models(entry)},
+                            args.shots or entry["shots_per_basis"], reference, doc["reference"]["id"],
+                            doc["reference_cap_seconds"], reference_may_crash=True)
 
 
 def load_held_out(results, codes):
@@ -754,6 +797,17 @@ def load_held_out(results, codes):
         if r.get("code") != c:
             raise SystemExit(f"{p.parent.name} holds a result of {r.get('code')!r}")
         out[c] = r
+    return out
+
+
+def load_reported(results, names):
+    """{name: result} of the reported-only tasks the plan lists. A lost job leaves {"missing": why} in its
+    place: it is shown as a gap, and holds up no verdict."""
+    out = {}
+    for name in names:
+        p = pathlib.Path(results) / reported.unit(name) / "result.json"
+        r = json.loads(p.read_text()) if p.exists() else {}
+        out[name] = r if r.get("name") == name else {"missing": "its job left no result"}
     return out
 
 
@@ -1290,6 +1344,8 @@ def cmd_adjudicate(args):
     if claim.get("held_out") and checks.get("passed"):
         # Reported only: nothing below reads it. An entry that failed the checks was given no fresh shots.
         out["held_out"] = load_held_out(args.results, claim["held_out"])
+    if claim.get("reported") and checks.get("passed"):
+        out["reported"] = load_reported(args.results, claim["reported"])  # reported only, likewise
     for task, v in verdicts.items():
         if v["significant_record"] and not out["valid_tasks"].get(task):
             v["significant_record"] = False
@@ -1424,7 +1480,7 @@ def _check_archive(results):
     dirs = sorted(results.glob("*/result.json"))
     for p in dirs:
         r = json.loads(p.read_text())
-        if r.get("held_out"):
+        if r.get("held_out") or r.get("reported"):
             continue
         if p.parent.name == unit_name(r["task"], r["stage"], r.get("shard", 0)):
             base_inputs[(r["task"], r["stage"], r.get("shard", 0))] = r["arrays"]
@@ -1439,10 +1495,13 @@ def _check_archive(results):
     for p in dirs:
         r = json.loads(p.read_text())
         job, d, n = p.parent.name, p.parent / "arrays", r["shots_per_basis"]
-        if r.get("held_out"):  # one job per code, which holds both decodes
-            unit, base = held_out.unit(r["code"]), r["arrays"]
+        # One job per held-out code or reported-only task, which holds both decodes.
+        alone = held_out.unit(r["code"]) if r.get("held_out") else reported.unit(r["name"]) if r.get("reported") else None
+        pinned = held_out_manifest() if r.get("held_out") else reported.manifest() if r.get("reported") else {}
+        if alone:
+            unit, base = alone, r["arrays"]
             if job != unit:
-                problems.append(f"{job}: holds a result of {r['code']}")
+                problems.append(f"{job}: holds a result of {unit}")
         else:
             unit = unit_name(r["task"], r["stage"], r.get("shard", 0))
             base = base_inputs.get((r["task"], r["stage"], r.get("shard", 0)))
@@ -1450,6 +1509,12 @@ def _check_archive(results):
             problems.append(f"{job}: no {unit} job to compare its inputs with")
         elif base != r["arrays"]:
             problems.append(f"{job}: decoded other inputs than {unit}")
+        if r.get("reported"):
+            for tid, m in r["models"].items():
+                src, dec = m["sampled_from"], m["decoded_with"]
+                if (pinned.get(src["id"], {}).get("circuit_sha256") != src["circuit_sha256"]
+                        or pinned.get(dec["id"], {}).get("dem_sha256") != dec["dem_sha256"]):
+                    problems.append(f"{job}: the models of {tid} are not the ones suite/REPORTED_MANIFEST.json pins")
         arrays = {}
         for tid, h in r["arrays"].items():
             for kind in ("dets", "obs"):
@@ -1458,8 +1523,8 @@ def _check_archive(results):
                     problems.append(f"{job}: {tid}.{kind}.npy does not match its hash")
                 arrays[(tid, kind)] = a
         if all(arrays.get((t, "obs")) is not None for t in r["arrays"]):
-            # A held-out model is built only in the job that decodes it, so its manifest gives the count.
-            nobs = {t: held_out_manifest()[t]["observables"] if r.get("held_out")
+            # Such a job's model is built there only, so its manifest gives the count.
+            nobs = {t: pinned[t]["observables"] if alone
                     else stim.DetectorErrorModel(model_text(t)).num_observables for t in r["arrays"]}
             zeros = sum(int(np.unpackbits(arrays[(t, "obs")], axis=1, bitorder="little")[:, :nobs[t]]
                             .any(axis=1).sum()) for t in r["arrays"])
@@ -1489,7 +1554,7 @@ def _check_archive(results):
                     problems.append(f"{job}: {role} failures on {tid} differ from the recorded count")
             intact[role] = ok and not dec["dnf"] and set(bases) == set(r["arrays"])
         # Paired counts a single job recorded for itself (separate jobs' are recomputed in load_results).
-        for key, role in ((("paired", "reference"),) if r.get("held_out")
+        for key, role in ((("paired", "reference"),) if alone
                           else (("paired", "leader"), ("paired_is", "leader_is"))):
             if r.get(key) is not None and intact.get("claimant") and intact.get(role):
                 if _paired(p.parent, p.parent, r, role) != r[key]:
@@ -1544,6 +1609,13 @@ def main(argv=None):
     p.add_argument("--code", required=True, help="<track>.<code>, from suite/held_out.json; both bases run")
     p.add_argument("--shots", type=int, help="shots per basis instead of the pool's, for development")
     p.add_argument("--draft-seed", type=int, help="a fixed seed instead of a fresh one; the result is draft")
+    p = sub.add_parser("reported", parents=[common])
+    p.add_argument("--submission", required=True)
+    p.add_argument("--submission-id", default="claimant")
+    p.add_argument("--decoder", required=True)
+    p.add_argument("--task", required=True, help="a name in suite/reported.json; every basis it has runs")
+    p.add_argument("--shots", type=int, help="shots per basis instead of the task's, for development")
+    p.add_argument("--draft-seed", type=int, help="a fixed seed instead of a fresh one; the result is draft")
     p = sub.add_parser("adjudicate")
     p.add_argument("--claim", required=True, help="JSON naming the claimed tasks, fixed before the run")
     p.add_argument("--results", required=True)
@@ -1556,7 +1628,8 @@ def main(argv=None):
     p.add_argument("--run", type=int, default=0,
                    help="which run of a board record: 0 its first run (default), N its Nth fresh_seed_pair_runs entry")
     args = ap.parse_args(argv)
-    return {"checks": cmd_checks, "task": cmd_task, "held-out": cmd_held_out, "adjudicate": cmd_adjudicate, "rescore": cmd_rescore}[args.cmd](args)
+    return {"checks": cmd_checks, "task": cmd_task, "held-out": cmd_held_out,
+            "reported": cmd_reported, "adjudicate": cmd_adjudicate, "rescore": cmd_rescore}[args.cmd](args)
 
 
 if __name__ == "__main__":

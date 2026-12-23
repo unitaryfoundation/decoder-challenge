@@ -3,6 +3,7 @@
     python evaluator/official.py prepare --candidate DIR --id ID --commit SHA --out PLAN.json [--rerun] [--unclaimed]
     python evaluator/official.py stage-b --plan PLAN.json --stage-a stage-a.json   # prints a job matrix
     python evaluator/official.py held-out --plan PLAN.json   # prints a job matrix
+    python evaluator/official.py reported --plan PLAN.json   # prints a job matrix
     python evaluator/official.py dnf     --results DIR --stage A|B [--plan PLAN.json]   # prints a job matrix
     python evaluator/official.py leader-is --results DIR --stage A|B --plan PLAN.json   # prints a job matrix
     python evaluator/official.py archive --results DIR --out ARCHIVE.tar.gz [--commit SHA]   # prints its SHA-256
@@ -72,6 +73,7 @@ import check_submissions_format as submission_format  # noqa: E402
 from attribution import HANDLE  # noqa: E402
 from check_submission_scope import SUBMISSION_ID_RE, is_submission_file  # noqa: E402
 import held_out  # noqa: E402
+import reported  # noqa: E402
 from shards import unit_name  # noqa: E402
 BOARD = ROOT / "board"
 SUBMISSIONS = ROOT / "submissions"
@@ -253,6 +255,11 @@ def cmd_prepare(args):
     # pair is the same attempt, whose first run drew its codes already.
     if held_out.in_force(version) and sub["training_regime"] == "general" and not protocol:
         plan["held_out"] = held_out.draw(plan["tracks"])
+    # The reported-only tasks, from the same version on. The first run of an attempt decoded them too.
+    if held_out.in_force(version) and not protocol:
+        names = reported.for_run(plan["tracks"], plan["training_regime"], tasks)
+        if names:
+            plan["reported"] = names
     if protocol:
         plan["protocol_rerun"] = protocol
     pathlib.Path(args.out).write_text(json.dumps(plan, indent=1) + "\n")
@@ -307,6 +314,12 @@ def cmd_held_out(args):
     """The held-out job matrix: one job per code the plan drew."""
     plan = json.loads(pathlib.Path(args.plan).read_text())
     print(json.dumps({"include": [{"code": c} for c in plan.get("held_out", [])]}))
+
+
+def cmd_reported(args):
+    """The reported-only job matrix: one job per task the plan lists."""
+    plan = json.loads(pathlib.Path(args.plan).read_text())
+    print(json.dumps({"include": [{"task": t} for t in plan.get("reported", [])]}))
 
 
 def cmd_dnf(args):
@@ -580,6 +593,8 @@ def main(argv=None):
     p.add_argument("--stage-a", required=True, help="adjudicate's stage-a.json")
     p = sub.add_parser("held-out")
     p.add_argument("--plan", required=True, help="the run's plan.json (prepare): the codes it drew")
+    p = sub.add_parser("reported")
+    p.add_argument("--plan", required=True, help="the run's plan.json (prepare): the reported-only tasks it decodes")
     p = sub.add_parser("dnf")
     p.add_argument("--results", required=True)
     p.add_argument("--stage", required=True, choices=["A", "B"])
@@ -602,7 +617,8 @@ def main(argv=None):
     if args.cmd == "publish" and bool(args.archive_url) != bool(args.archive_sha256):
         ap.error("--archive-url and --archive-sha256 go together")
     {"prepare": cmd_prepare, "dnf": cmd_dnf, "leader-is": cmd_leader_is, "publish": cmd_publish,
-     "archive": cmd_archive, "stage-b": cmd_stage_b, "held-out": cmd_held_out}[args.cmd](args)
+     "archive": cmd_archive, "stage-b": cmd_stage_b, "held-out": cmd_held_out,
+     "reported": cmd_reported}[args.cmd](args)
 
 
 if __name__ == "__main__":

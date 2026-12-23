@@ -40,15 +40,16 @@ jobs:
         run: |
           git clone --quiet --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge "$RUNNER_TEMP/qldpc"
           python suite/build.py --board "$RUNNER_TEMP/qldpc" --write-built built-MANIFEST.json
-      - name: build and check the held-out pool
+      - name: build and check the held-out pool and the reported-only tasks
         # Minutes of work, so a pull request does it only if it changes what the pool is built from or with.
         env:
           EVENT: ${{ github.event_name }}
         run: |
-          if [ "$EVENT" = pull_request ] && git diff --quiet HEAD^1 HEAD -- suite evaluator/held_out.py container/requirements.txt; then
-            echo "nothing the held-out pool is built from has changed"
+          if [ "$EVENT" = pull_request ] && git diff --quiet HEAD^1 HEAD -- suite evaluator/held_out.py evaluator/reported.py container/requirements.txt; then
+            echo "nothing the held-out pool or the reported-only tasks are built from has changed"
           else
             python suite/build.py --board "$RUNNER_TEMP/qldpc" --held-out all
+            python suite/build.py --board "$RUNNER_TEMP/qldpc" --reported all
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

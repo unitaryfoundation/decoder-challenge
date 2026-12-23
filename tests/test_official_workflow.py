@@ -30,7 +30,7 @@ def job(name):
 
 JOBS = re.findall(r"^  ([a-z][a-z0-9-]*):\n    (?:runs-on|needs):", WF.split("\njobs:\n", 1)[1], re.M)
 # The jobs that run only when an earlier job's matrix plans them, with that job.
-PLANNER = {"held-out": "prepare", "rerun-a": "dnf-a", "is-a": "plan-is-a", "stage-b": "decide-a", "rerun-b": "dnf-b", "is-b": "plan-is-b"}
+PLANNER = {"held-out": "prepare", "reported": "prepare", "rerun-a": "dnf-a", "is-a": "plan-is-a", "stage-b": "decide-a", "rerun-b": "dnf-b", "is-b": "plan-is-b"}
 B_JOBS = {"stage-b", "leader-b", "dnf-b", "rerun-b", "plan-is-b", "is-b"}
 
 
@@ -88,7 +88,7 @@ def simulate(planned=(), checks_pass=True, forced=None):
             outputs[name, "passed"] = str(checks_pass).lower()
         for target, planner in PLANNER.items():
             if planner == name:
-                outputs[name, "held_out" if target == "held-out" else "matrix"] = json.dumps({"include": [{"task": "t", "shard": 0}] if target in planned else []})
+                outputs[name, {"held-out": "held_out", "reported": "reported"}.get(target, "matrix")] = json.dumps({"include": [{"task": "t", "shard": 0}] if target in planned else []})
     return results
 
 
@@ -97,7 +97,7 @@ PLANS = [{j for k, j in enumerate(PLANNER) if n >> k & 1} for n in range(2 ** le
 
 def expected_jobs(planned):
     out = {"prepare", "checks", "stage-a", "leader-a", "dnf-a", "plan-is-a", "decide-a", "final", "publish"}
-    out |= planned & {"held-out", "rerun-a", "is-a"}
+    out |= planned & {"held-out", "reported", "rerun-a", "is-a"}
     if "stage-b" in planned:
         out |= {"stage-b", "leader-b", "dnf-b", "plan-is-b"} | planned & {"rerun-b", "is-b"}
     return out
@@ -128,7 +128,7 @@ def test_each_job_runs_exactly_when_it_is_planned(planned):
 def test_a_planned_job_that_did_not_succeed_holds_the_verdict(outcome):
     # A gap is never a loss: whatever else is planned, decide-a and final wait for the job's rerun.
     for planned in PLANS:
-        for name in expected_jobs(planned) - {"publish"}:
+        for name in expected_jobs(planned) - {"publish", "reported"}:
             results = simulate(planned, forced={name: outcome})
             if name != "final":
                 assert results["final"] == "skipped", (name, planned)
@@ -136,6 +136,16 @@ def test_a_planned_job_that_did_not_succeed_holds_the_verdict(outcome):
             # The held-out results are reported only: final waits for them, and no verdict does.
             if name != "held-out" and "decide-a" not in ancestors(name) | {name}:
                 assert results["decide-a"] == "skipped", (name, planned)
+
+
+@pytest.mark.parametrize("outcome", ["failure", "cancelled", "skipped"])
+def test_a_reported_only_job_that_did_not_succeed_holds_nothing(outcome):
+    for planned in PLANS:
+        if "reported" in planned:
+            results = simulate(planned, forced={"reported": outcome})
+            assert {j: r for j, r in results.items() if j != "reported"} == {
+                j: r for j, r in simulate(planned).items() if j != "reported"}
+    assert "reported" in needs("final") and "needs.reported" not in WF  # waited for, never read
 
 
 def test_an_entry_that_fails_the_checks_is_published_with_no_fresh_shots():
@@ -676,7 +686,8 @@ def test_the_plan_step_writes_the_matrix_and_passes_no_rerun_by_default(tmp_path
     assert p.returncode == 0, p.stderr
     outputs = dict(line.split("=", 1) for line in out.splitlines())
     assert json.loads(outputs["matrix"])["include"]
-    assert json.loads(outputs["held_out"]) == {"include": []}  # nothing is drawn before suite version 0.2
+    # Nothing is drawn or reported before suite version 0.2.
+    assert json.loads(outputs["held_out"]) == json.loads(outputs["reported"]) == {"include": []}
     assert json.loads((tmp_path / "candidate" / "plan.json").read_text())["rerun"] is False
 
 

@@ -67,10 +67,27 @@ def leaderboard_rows(board):
     return rows
 
 
+def reported_rows(board):
+    """The reported-only tasks of every entry. Apart from the leaderboard's rows, so no reader ranks them."""
+    rows = []
+    for sid in board["order"]:
+        e = board["entries"][sid]
+        for name, r in sorted((e["envelope"].get("reported") or {}).items()):
+            row = {"task": name, "submission_id": sid, "ranked": False, "missing": r.get("missing")}
+            if not r.get("missing"):
+                row.update(label=r.get("label"), p=r["p"], mismatched=bool(r.get("mismatched")), models=r.get("models"),
+                           reference_id=r["decoders"]["reference"]["id"], paired=r.get("paired"))
+                for role, d in (("entry", r["decoders"]["claimant"]), ("reference", r["decoders"]["reference"])):
+                    row[role] = {"dnf": bool(d.get("dnf")), "wall_seconds": d.get("wall_seconds"),
+                                 **{k: (d.get("pooled") or {}).get(k) for k in ("failures", "shots", "lfr", "wilson95")}}
+            rows.append(row)
+    return rows
+
+
 def leaderboard_json(board):
     return json.dumps({"challenge": SITE_NAME, "suite_version": board["suite"]["version"], "status": board["status"],
                        "draft": board["status"] != "frozen", "leaders": board["leaders"],
-                       "entries": leaderboard_rows(board)}, indent=1, sort_keys=True) + "\n"
+                       "entries": leaderboard_rows(board), "reported_only": reported_rows(board)}, indent=1, sort_keys=True) + "\n"
 
 
 _FORMULA_TRIGGERS = "=+-@\t\r"
