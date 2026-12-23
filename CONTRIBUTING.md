@@ -58,6 +58,8 @@ Every workflow pins the actions it uses to a full commit. Once a month Dependabo
 
 The tasks are defined in `suite/suite.json` and built by `suite/build.py` from the pinned commit of qldpc-challenge. Only `suite/tasks/MANIFEST.json` is committed; the circuits and models are rebuilt and must match it byte for byte. `suite/build.py --update` rewrites the manifest after a deliberate change.
 
+The held-out pool is in `suite/held_out.json`, with its own manifest, `suite/HELD_OUT_MANIFEST.json`. Rebuild and check it with `suite/build.py --held-out all`, and add `--update` after adding a code. Add codes only with a new suite version, and never change or remove one: old results are re-scored against that manifest. Each new code must meet the rule in `suite/held_out.json`, or the change must say why the rule changed.
+
 A frozen task is never edited. A later change becomes a new task version, which resets the attempt counts on that task alone ([`RULES.md`](RULES.md), "Significant records").
 
 A pull request that changes the suite, the rules or how the evaluator judges a result adds a line to the current version's section of [`CHANGELOG.md`](CHANGELOG.md). A new version starts a new section, and `version` in `CITATION.cff` follows `suite/suite.json`. If one task gets a version of its own, that change gets a section and a tag of its own too, both named `<track>.<code>-v<version>`. When a version is frozen, tag the freezing commit `v<version>` and publish a release whose notes are its section: the board's footer links to that release as soon as `frozen` is true in `suite/suite.json`, so publish it right after that commit is merged. Tags starting with `official/` are the archived arrays of official runs.
