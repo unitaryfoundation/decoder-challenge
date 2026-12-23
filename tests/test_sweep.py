@@ -71,7 +71,7 @@ def test_a_pick_with_no_settings_stops_the_plan_and_the_run(monkeypatch):
 def test_the_timed_decoder_of_a_pick_is_the_tuned_one(tmp_path):
     """The container imports baselines from the directory timing.py mounts, so import it from there."""
     assert timing.submission_for("bplsd", None, tmp_path) == ROOT / "baselines"
-    name = "relay_n10_g010_bb_l600"
+    name = "relay_n30_g010_bb_l600"
     kw = sweep.variant_settings(name)
     d = timing.submission_for(name, kw, tmp_path)
     code = ("import sys, json; sys.path.insert(0, sys.argv[1]); import baselines as B; seen = {}\n"
@@ -91,7 +91,7 @@ def test_a_tune_job_takes_at_most_chunks_per_job_chunks(monkeypatch, per):
         assert [j["chunks"] for j in plan.plan("tune") if j["basis"] == basis] == want
 
 
-@pytest.mark.parametrize("groups", [{"n10": "relay_n10_"}, {"all": "relay_", "n10": "relay_n10_"}])
+@pytest.mark.parametrize("groups", [{"n30": "relay_n30_"}, {"all": "relay_", "n30": "relay_n30_"}])
 def test_groups_that_drop_or_repeat_a_setting_are_refused(monkeypatch, groups):
     params = json.loads(json.dumps(plan.PARAMS))
     params["tune"]["groups"] = groups
@@ -106,6 +106,7 @@ def test_the_planner_knows_the_tuning_grid_without_importing_it(monkeypatch):
         params = json.loads(json.dumps(plan.PARAMS))
         if grid is None:
             params["tune"].pop("grid", None)
+            params["tune"].pop("leave_out", None)  # it names settings of the grid
         monkeypatch.setattr(plan, "PARAMS", params)
         monkeypatch.setattr(sweep, "PARAMS", params)
         jobs = plan.plan("tune")
@@ -118,7 +119,41 @@ def test_the_planner_knows_the_tuning_grid_without_importing_it(monkeypatch):
                     covered = sorted(int(c.split(":")[0]) + k for c in spans for k in range(int(c.split(":")[1])))
                     assert covered == list(range(n))
                 names = {x for j in mine for x in j["names"].split(",")}
-                assert sorted(names) == sorted(sweep.tune_settings())
+                assert sorted(names) == sweep.tune_names(task)
+                assert len(jobs) <= 256
+
+
+def test_a_task_tunes_the_grid_without_the_settings_left_out_for_it(monkeypatch):
+    grid = set(sweep.tune_settings())
+    left = plan.PARAMS["tune"]["leave_out"]["qldpc-memory.72-12-6"]
+    assert left["why"] and set(left["settings"]) == {n for n in grid if n.endswith("_i120")}
+    assert set(sweep.tune_names("qldpc-memory.72-12-6")) == grid - set(left["settings"])
+    assert set(sweep.tune_names("qldpc-memory.56-6-7")) == grid
+    params = json.loads(json.dumps(plan.PARAMS))
+    params["tune"]["leave_out"]["qldpc-memory.72-12-6"]["settings"] = ["relay_n9_g010_bb"]
+    monkeypatch.setattr(plan, "PARAMS", params)
+    with pytest.raises(SystemExit, match="not in the tuning grid.*relay_n9_g010_bb"):
+        plan.plan("tune")
+
+
+def test_the_extended_grid_starts_at_the_last_pick_on_unused_seeds():
+    tune = plan.PARAMS["tune"]
+    assert tune["seed_range"] == "cluster" and "relay_n30_g010_bb" in tune["grid"]
+    assert {s["stop_nconv"] for s in tune["grid"].values()} == {30, 50, 80, 120}
+
+
+def test_run_only_limits_the_screen_and_an_empty_timing_list_plans_no_job(monkeypatch):
+    params = json.loads(json.dumps(plan.PARAMS))
+    only = params["sweep"]["run_only"]
+    for track, names in only.items():
+        assert set(names) <= set(params["sweep"]["variants"][track])
+    assert {j["variant"] for j in plan.plan("sweep")} == {v for vs in only.values() for v in vs}
+    monkeypatch.setattr(plan, "PARAMS", params)
+    params["timing"]["decoders"]["qldpc-memory"] = []
+    assert {j["task"] for j in plan.plan("timing")} == {TASK}
+    del params["sweep"]["run_only"]
+    assert {(j["task"], j["variant"]) for j in plan.plan("sweep")} == {
+        (t, v) for t in params["sweep"]["chunks"] for v in params["sweep"]["variants"][t.rsplit(".", 1)[0]]}
 
 
 def test_the_tuning_grid_is_named_by_what_it_runs_on_its_own_seeds(monkeypatch):
@@ -224,13 +259,21 @@ def test_the_surface_task_gets_upstreams_surface_settings():
     assert B.PDM_LDPC_DELTA == pytest.approx(2.154e-3, 1e-3)
 
 
-def test_correlated_matching_is_screened_and_timed_on_the_surface_task_only():
+@pytest.mark.parametrize("name", ["pymatching_correlated", "ebp_pymatching"])
+def test_the_matching_methods_are_screened_and_timed_on_the_surface_task_only(name):
     for lists in (plan.PARAMS["sweep"]["variants"], plan.PARAMS["timing"]["decoders"]):
-        assert "pymatching_correlated" in lists["surface-memory"]
-        assert "pymatching_correlated" not in lists["qldpc-memory"]
+        assert name in lists["surface-memory"]
+        assert name not in lists["qldpc-memory"]
 
 
-def test_correlated_matching_uses_the_correlations_and_keeps_the_output_contract():
+def test_extrinsic_bp_refuses_a_model_that_is_not_graphlike():
+    with pytest.raises(ValueError, match="not graphlike"):
+        B.ebp_pymatching.compile_decoder_for_dem(dem=stim.DetectorErrorModel("error(0.1) D0 D1 D2 L0"))
+
+
+@pytest.mark.parametrize("name", ["pymatching_correlated", "ebp_pymatching"])
+def test_the_matching_methods_beat_plain_matching_and_keep_the_output_contract(name):
+    decoder = getattr(B, name)
     circuit = stim.Circuit.generated("surface_code:rotated_memory_x", distance=5, rounds=5,
                                      after_clifford_depolarization=0.008, before_measure_flip_probability=0.008,
                                      after_reset_flip_probability=0.008, before_round_data_depolarization=0.008)
@@ -240,11 +283,11 @@ def test_correlated_matching_uses_the_correlations_and_keeps_the_output_contract
     def run(decoder, d):
         return decoder.compile_decoder_for_dem(dem=dem).decode_shots_bit_packed(bit_packed_detection_event_data=d)
 
-    pred = run(B.pymatching_correlated, dets)
+    pred = run(decoder, dets)
     assert pred.dtype == np.uint8 and pred.shape == obs.shape
-    assert run(B.pymatching_correlated, dets[:0]).shape == (0, obs.shape[1])
+    assert run(decoder, dets[:0]).shape == (0, obs.shape[1])
     order = np.random.default_rng(0).permutation(len(dets))
-    assert np.array_equal(run(B.pymatching_correlated, dets[order]), pred[order])
+    assert np.array_equal(run(decoder, dets[order]), pred[order])
     plain = run(B.pymatching, dets)
     assert np.any(pred != obs, axis=1).sum() < np.any(plain != obs, axis=1).sum()
 
@@ -377,6 +420,7 @@ def pinned(mini, monkeypatch):
     params["sweep"]["chunks"][TASK] = 2
     params["confirm"]["chunks"][TASK] = "2:1"
     params["sweep"]["variants"] = {"surface-memory": ["relay_surface_nconv1", "bplsd_cs7"]}
+    params["sweep"].pop("run_only", None)
     params["sweep"]["over_cap_by_timing"] = {}
     params["confirm"]["variants"] = {TASK: ["relay_surface_nconv1"]}
     params["tune"]["chunks"] = {TASK: 2}
@@ -393,6 +437,14 @@ def screen(src, out, variants=("relay_surface_nconv1", "bplsd_cs7"), chunks="0:2
         for v in variants:
             sweep.main(["run", "--stage", stage, "--task", TASK, "--basis", b, "--variant", v, "--chunks", chunks,
                         "--source", str(src), "--out", str(out), "--workers", "2"])
+
+
+@needs_suite
+def test_a_screen_of_no_variant_still_names_the_best_pinned_baseline(pinned, tmp_path):
+    sweep.PARAMS["sweep"]["run_only"] = {"qldpc-memory": ["bposd_cs7"]}
+    sweep.main(["derive", "--stage", "screen", "--out", str(tmp_path), "--source", str(pinned)])
+    entry = json.loads((tmp_path / "screen-summary.json").read_text())["tasks"][TASK]
+    assert entry["best_pinned"] in entry["pinned"] and entry["variants"] == {}
 
 
 @needs_suite

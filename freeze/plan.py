@@ -20,6 +20,15 @@ def shards(total, per):
     return [f"{s}:{min(per, total - s)}" for s in range(0, total, per)]
 
 
+def tune_names(task, grid):
+    """The settings of `grid` that `task` tunes: all but those tune.leave_out lists for it."""
+    out = PARAMS["tune"].get("leave_out", {}).get(task, {}).get("settings", [])
+    unknown = sorted(set(out) - set(grid))
+    if unknown:
+        raise SystemExit(f"tune.leave_out {task}: not in the tuning grid: {unknown}")
+    return sorted(set(grid) - set(out))
+
+
 def relay_grid_names():
     """The names of baselines.RELAY_GRID, without importing it: the plan job has no numpy or relay-bp.
     tests/test_sweep.py checks that the two agree."""
@@ -45,7 +54,7 @@ def plan(phase):
         p = PARAMS["timing"]
         check_relay_names(d for ds in p["decoders"].values() for d in ds)
         return [{"task": n, "repeat": r, "decoders": " ".join(p["decoders"][tracks[n]])}
-                for n in names for r in range(p["repeats"])]
+                for n in names if p["decoders"][tracks[n]] for r in range(p["repeats"])]
     if phase == "pilot":
         p = PARAMS["pilot"]
         return [{"task": n, "basis": b, "max_iter": it, "chunks": c}
@@ -61,14 +70,16 @@ def plan(phase):
                 for c in shards(p["chunks"][n], p["chunks_per_shard"].get(n, p["chunks"][n]))]
     if phase == "sweep":
         # One job per task, basis, variant and chunk range, on the first `chunks` chunks of the main run.
+        # sweep.run_only, when present, lists the variants this run decodes; the others ran before.
         p = PARAMS["sweep"]
+        variants = p.get("run_only") or p["variants"]
         missing = [n for n in names if n not in p["chunks"]]
         if missing:
             raise SystemExit(f"params.json has no sweep size for {missing}")
-        check_relay_names(v for vs in p["variants"].values() for v in vs)
+        check_relay_names(v for vs in variants.values() for v in vs)
         jobs = []
         for n in names:
-            for v in p["variants"][tracks[n]]:
+            for v in variants.get(tracks[n], []):
                 per = p["chunks_per_shard"].get(v, p["chunks"][n])
                 jobs += [{"task": n, "basis": b, "variant": v, "chunks": c}
                          for b in ("X", "Z") for c in shards(p["chunks"][n], per)]
@@ -82,11 +93,13 @@ def plan(phase):
         stray = [x for x in grid if sum(x.startswith(prefix) for prefix in p["groups"].values()) != 1]
         if stray:
             raise SystemExit(f"tune.groups must put each setting of the grid in exactly one group: {stray}")
+        per = p.get("chunks_per_job")  # one number, or one per task
+        per = per if isinstance(per, dict) else dict.fromkeys(names, per)
         return [{"task": n, "basis": b, "group": g,
-                 "names": ",".join(sorted(x for x in grid if x.startswith(prefix))),
+                 "names": ",".join(x for x in tune_names(n, grid) if x.startswith(prefix)),
                  "chunks": c, "chunk": p["chunk"]}
                 for n in names if n in p["chunks"] for b in ("X", "Z") for g, prefix in p["groups"].items()
-                for c in shards(p["chunks"][n], p.get("chunks_per_job") or p["chunks"][n])]
+                for c in shards(p["chunks"][n], per.get(n) or p["chunks"][n])]
     if phase == "confirm":
         # The screen's survivors and the tuned Relay-BP, on the held-out main-run chunks.
         p = PARAMS["confirm"]
