@@ -96,13 +96,14 @@
     "relay_surface_nconv5",
     "pdm_relay_surface_nconv1",
     "pdm_relay_surface_nconv5",
-    "pdm_bplsd"
+    "pdm_bplsd",
+    "relay_n10_g065_bb"
    ]
   },
-  "_run_only": "The variants the next screen run decodes. The others ran before: in measure/sweep-2 (run 50707839498) and, on the surface task, correlated matching and the retuned BP+OSD ones in measure/sweep-3 (run 51218802698). Without this list the screen decodes all of sweep.variants.",
+  "_run_only": "The variants the next screen run decodes. The others ran before: in measure/sweep-2 (run 50707839498), measure/sweep-3 (run 51218802698) and measure/sweep-4 (run 51269507273). relay_n10_g065_bb is tune-1's surface pick, compared with ebpmatching from the two runs' failure masks on the same shots. Without this list the screen decodes all of sweep.variants.",
   "run_only": {
    "surface-memory": [
-    "ebp_pymatching"
+    "relay_n10_g065_bb"
    ]
   },
   "over_cap_by_timing": {
