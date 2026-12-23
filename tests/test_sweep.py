@@ -235,14 +235,30 @@ def test_a_members_seed_never_replaces_the_ensembles(monkeypatch):
 def test_the_tune_jobs_get_the_chunk_size_and_confirm_needs_the_screen_run(monkeypatch):
     assert {j["chunk"] for j in plan.plan("tune")} == {plan.PARAMS["tune"]["chunk"]}
     params = json.loads(json.dumps(plan.PARAMS))
-    params["confirm"]["variants"] = {TASK: ["relay_surface_nconv1"]}
+    params["confirm"].update(variants={TASK: ["relay_surface_nconv1"]}, screen_run=None)
     monkeypatch.setattr(plan, "PARAMS", params)
     with pytest.raises(SystemExit, match="no confirm.screen_run"):
         plan.plan("confirm")
     params["confirm"]["screen_run"] = 1
     jobs = plan.plan("confirm")
-    # The surface task's 330 held-out chunks per basis run 66 to a job, whatever the variant.
-    assert [j["chunks"] for j in jobs if j["basis"] == "X"] == ["20:66", "86:66", "152:66", "218:66", "284:66"]
+    # The surface task's 330 held-out chunks per basis run 33 to a job, whatever the variant.
+    assert [j["chunks"] for j in jobs if j["basis"] == "X"] == [f"{s}:33" for s in range(20, 350, 33)]
+
+
+def test_the_confirm_run_covers_each_candidates_held_out_chunks_once_and_times_them_all():
+    p = plan.PARAMS["confirm"]
+    jobs = plan.plan("confirm")
+    assert len(jobs) <= 256 and {j["task"] for j in jobs} == set(p["variants"])
+    for task, variants in p["variants"].items():
+        track = plan.common.task_pair(task)[0]["track"]
+        assert set(variants) <= set(plan.PARAMS["timing"]["decoders"][track])
+        start, count = (int(x) for x in p["chunks"][task].split(":"))
+        for v in variants:
+            for b in ("X", "Z"):
+                got = [int(j["chunks"].split(":")[0]) + k for j in jobs
+                       if (j["task"], j["variant"], j["basis"]) == (task, v, b)
+                       for k in range(int(j["chunks"].split(":")[1]))]
+                assert got == list(range(start, start + count)), (task, v, b)
 
 
 def test_variants_the_timing_puts_over_the_cap_are_not_screened():
