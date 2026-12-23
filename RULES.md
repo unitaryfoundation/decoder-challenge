@@ -10,7 +10,7 @@ Every circuit is a memory experiment from [`unitaryfoundation/qldpc-challenge`](
 | --- | --- | --- |
 | `qldpc-memory` | ranked | `[[72,12,6]]` bivariate bicycle at p = 0.004; `[[56,6,7]]` two-block group-algebra code at p = 0.004; `[[48,4,7]]` generalized bicycle with one flag at p = 0.0035 |
 | `surface-memory` | ranked, reference | rotated surface code `[[49,1,7]]` at p = 0.002 |
-| correctness gate | not ranked | `[[25,1,5]]` single-fault check, and a 20-shot `[[72,12,6]]` smoke check |
+| correctness gate | not ranked | single-fault checks on `[[25,1,5]]`, `[[30,4,6]]` and the declared tasks, and a 20-shot `[[72,12,6]]` smoke check |
 
 Surface-code models have their errors decomposed into edges, so matching decoders apply. qLDPC models are not decomposed.
 
@@ -36,7 +36,7 @@ The decoder runs in one pinned image, built from [`container/`](container/). The
 
 A maintainer who neither asked for the package nor wrote it decides, and records the answer and its reasons on the request. [`CONTRIBUTING.md`](CONTRIBUTING.md) ("Adding a package to the worker image") lists what they check. A new image must not change the results already on the board. An image that only adds packages, and gives the same per-shot failures as before for the reigning records and the pinned baselines, keeps the suite version. Any other change to the image needs a new suite version.
 
-**Training regime.** Every submission declares `general` (it works from the detector error model alone) or `instance_specific` (it was tuned or trained on these tasks). The two are labelled and ranked separately. v0.1 checks the declaration with a code review and a small smoke check on an unseen model, and makes no other claim about generalization.
+**Training regime.** Every submission declares `general` (it works from the detector error model alone) or `instance_specific` (it was tuned or trained on these tasks). The two are labelled and ranked separately. v0.1 checks the declaration with a code review and small public out-of-suite smoke checks ("Valid entries", below), and makes no other claim about generalization.
 
 ## How it runs
 
@@ -85,9 +85,13 @@ The go/no-go check ([`runner/gonogo.py`](runner/gonogo.py)) runs a suite of host
 
 On a task, an entry is **valid** when:
 
-1. **Single faults.** On the `[[25,1,5]]` model, in both bases, it decodes at least 98% of single faults correctly in each of two groups, scored separately: faults that flip no observable, and faults that flip one. Neither the all-zeros decoder nor a constant one can pass.
-2. **Output.** It returns correctly shaped output, including on an empty syndrome, and passes the `[[72,12,6]]` smoke check.
-3. **Generalization smoke check.** If it declares `general`, it passes the smoke check on an unseen model.
+1. **Single faults.** On each model below, in both bases, it decodes at least 98% of single faults correctly in each of two groups, scored separately: faults that flip no observable, and faults that flip one or more. Neither the all-zeros decoder nor a constant one can pass. The models depend on what the entry declares:
+   - a `general` entry: every fault of `[[25,1,5]]`, whatever its track, and 50 faults per group on each `qldpc-memory` task it declares;
+   - an `instance_specific` entry: 50 faults per group on each task it declares. It is never asked to decode a code outside its declared tasks.
+
+   The 50 faults are drawn once with a public seed, so every entry gets the same ones. One miss in a group passes, and two fail.
+2. **Output.** It returns correctly shaped output, including on an empty syndrome, and passes a 20-shot smoke check: on `[[72,12,6]]`, on `[[49,1,7]]` for an entry on the surface track only, or on its first declared task for an `instance_specific` entry that declares neither.
+3. **Out-of-suite smoke checks.** If it declares `general`, it fails less often than the all-zeros decoder on 2,000 shots of a distance-3 unrotated surface code. If it also enters `qldpc-memory`, it passes the single-fault check, on 50 faults per group, on the undecomposed `[[30,4,6]]` twisted-torus bivariate bicycle code at p = 0.003. Neither code is in a ranked task, but both are public, as are the shots. Passing shows that the decoder reads a model it is given, not that it works well on unseen codes.
 4. **Determinism.** Identical inputs give identical outputs, and permuting the shots permutes the predictions.
 5. **Time.** It finishes within the cap.
 6. **Better than nothing.** Its LFR is strictly below the all-zeros decoder's on the same shots.
@@ -117,7 +121,7 @@ Claims on one `(task, training_regime)` are judged one at a time. No official ru
 The result envelope records an evidence level for each task (`evidence_level`), and the board shows it next to the entry. Each level requires the one before it:
 
 1. `structurally_valid`: the entry passed the preflight, and on seed A it returned output that passes the output contract for every shot within the cap (it is not DNF).
-2. `correctness_checked`: the validity checks also pass (single faults, output, the generalization smoke check, determinism).
+2. `correctness_checked`: the validity checks also pass (single faults, output, the out-of-suite smoke checks, determinism).
 3. `statistically_validated`: it is a valid entry on the task, scored on the full declared shot set. It is not a significant record.
 4. `reproduced`: it is a significant record, so it replicated on seed B.
 

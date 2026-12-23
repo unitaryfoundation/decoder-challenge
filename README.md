@@ -25,7 +25,7 @@ Every circuit is a memory experiment from [`unitaryfoundation/qldpc-challenge`](
 | `qldpc-memory` | `[[56,6,7]]` two-block group-algebra | 0.004 | 7 | ranked | BP+OSD-0, 2.85% | 670 |
 | `qldpc-memory` | `[[48,4,7]]` generalized bicycle, one flag | 0.0035 | 7 | ranked | BP+OSD-0, 3.19% | 1,070 |
 | `surface-memory` | `[[49,1,7]]` rotated surface code | 0.002 | 7 | ranked, reference | EBP+PyMatching, 0.35% | 9,400 |
-| correctness gate | `[[25,1,5]]` single-fault check, and a 20-shot `[[72,12,6]]` smoke check | | | not ranked | | |
+| correctness gate | single-fault checks on `[[25,1,5]]`, `[[30,4,6]]` and the declared tasks, and a 20-shot `[[72,12,6]]` smoke check | | | not ranked | | |
 
 The baseline figures are the block logical failure rates of each task's best pinned baseline in the main freeze run (`max_iter` 30, both bases pooled) or, on the surface task, on the held-out shots of the confirm run that pinned it, recorded in [`freeze/main_run.json`](freeze/main_run.json). The draft time cap is 9,000 s per task. Each official job scales it to its own runner: the cap is 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, measured in the same job, on the same CPU. The minimum detectable effect of each task is published at freeze.
 
@@ -33,7 +33,7 @@ The pinned baselines are serial BP+LSD-0 and BP+OSD-0 on every task, and PyMatch
 
 ## What counts
 
-- **Valid:** on a task, the entry passes the `[[25,1,5]]` single-fault gate (at least 98% in each of two groups, in both bases), returns correctly shaped output and passes the smoke check, is deterministic and consistent under shot permutation, finishes within the cap, and beats the all-zeros decoder. A `general` entry also passes a smoke check on an unseen model. Valid entries are listed on the board.
+- **Valid:** on a task, the entry passes the single-fault gate (at least 98% in each of two groups, in both bases), returns correctly shaped output and passes the smoke check, is deterministic and consistent under shot permutation, finishes within the cap, and beats the all-zeros decoder. The single-fault gate runs on `[[25,1,5]]` and the declared `qldpc-memory` tasks for a `general` entry, and on the declared tasks alone for an `instance_specific` one. A `general` entry also passes public smoke checks on codes outside the ranked tasks. Valid entries are listed on the board.
 - **Ranked:** the block logical failure rate, the fraction of shots in which any logical observable is predicted wrongly, pooled over both bases. Wall-clock, peak memory, the per-round failure rate and the memory quop proxy are reported, never ranked.
 - **Significant record:** a valid entry that replaces the reigning record. On fresh shots (seed A), a one-sided paired exact test against the reigning record on the same shots rejects under Holm–Bonferroni at family-wise α = 0.01 over the 4 ranked tasks. The relative LFR reduction is at least 5% on seed A and on seeds A and B pooled. The same test rejects at one-sided α = 0.05 on a second fresh seed (seed B). Each author has at most three official attempts per task and task version.
 - **General and instance-specific:** every submission declares `general` (it works from the detector error model alone) or `instance_specific` (it was tuned or trained on these tasks). The two are ranked separately. A `general` record also replaces the `instance_specific` leader if it passes the same test against that leader too.

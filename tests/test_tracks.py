@@ -31,6 +31,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TRACKS = (ROOT / "TRACKS.md").read_text()
 README = (ROOT / "README.md").read_text()
+RULES = (ROOT / "RULES.md").read_text()
 SUITE = json.loads((ROOT / "suite" / "suite.json").read_text())
 MANIFEST = json.loads((ROOT / "suite" / "tasks" / "MANIFEST.json").read_text())["tasks"]
 MAIN_RUN = json.loads((ROOT / "freeze" / "main_run.json").read_text())
@@ -285,10 +286,15 @@ def test_the_readme_figures_outside_the_tables_match_their_sources():
     gate = next(r for r in table(README, "Track") if r["Track"] == "correctness gate")
     kx = next(t for t in SUITE["tasks"] if t["id"] == SUITE["known_answer_tasks"][0])
     smoke = next(t for t in SUITE["tasks"] if t["id"] == SUITE["smoke_task"])
-    assert gate["Code"] == (f"`[[{kx['code'].replace('-', ',')}]]` single-fault check, and a {SUITE['smoke_shots']}-shot "
-                            f"`[[{smoke['code'].replace('-', ',')}]]` smoke check")
-    assert (f"passes the `[[{kx['code'].replace('-', ',')}]]` single-fault gate (at least "
-            f"{SUITE['known_answer_bar']:.0%} in each of two groups") in README
+    out = next(t for t in SUITE["tasks"] if t["id"] == SUITE["out_of_suite_tasks"][0])
+    known, extra, smoked = (f"`[[{t['code'].replace('-', ',')}]]`" for t in (kx, out, smoke))
+    assert gate["Code"] == (f"single-fault checks on {known}, {extra} and the declared tasks, and a "
+                            f"{SUITE['smoke_shots']}-shot {smoked} smoke check")
+    assert (f"passes the single-fault gate (at least {SUITE['known_answer_bar']:.0%} in each of two groups") in README
+    assert f"The single-fault gate runs on {known} and the declared `qldpc-memory` tasks" in README
+    assert RULES.count(f"{SUITE['known_answer_sample']} faults per group") == 3
+    assert f"{extra} twisted-torus bivariate bicycle code at p = {out['p']}" in RULES.replace("undecomposed ", "")
+    assert f"on {constant('UNSEEN_SHOTS'):,} shots of a distance-3 unrotated surface code" in RULES
     assert f"(`max_iter` {MAIN_RUN['max_iter']}, both bases pooled)" in README
     (nominal,) = set(SUITE["cap_seconds"].values())
     assert f"The draft time cap is {nominal:,} s per task." in README
