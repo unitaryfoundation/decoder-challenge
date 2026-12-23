@@ -82,7 +82,10 @@ def test_prepare_fixes_the_claim_and_lists_tasks(tmp_path, board, capsys):
 
 def test_an_unclaimed_run_is_prepared_as_any_other(tmp_path, board):
     c = candidate(tmp_path, [])
-    assert prepare(c, tmp_path, "--unclaimed") == prepare(c, tmp_path)
+    plans = [prepare(c, tmp_path, *extra) for extra in (("--unclaimed",), ())]
+    for plan in plans:
+        plan.pop("held_out", None)  # drawn at random for each run, from suite version 0.2
+    assert plans[0] == plans[1]
 
 
 @pytest.mark.parametrize("extra", [(), ("--rerun",)])
