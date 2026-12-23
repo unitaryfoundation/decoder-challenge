@@ -1,0 +1,27 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.1.0",
+ "track_id": "surface-memory",
+ "task_ids": [
+  "surface-memory.49-1-7@0.1.0"
+ ],
+ "submission_id": "baseline-ebpmatching",
+ "authors": [
+  "@MathysRennela",
+  "@vprusso"
+ ],
+ "baseline": true,
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "description": "Pinned baseline: PyMatching with extrinsic BP weights, 20 BP iterations, damping 0.5.",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "71aad55d40f4176ddcbbdb871ad8312b722ab9008dc0075fa5091891cbb17950"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/decoder-challenge",
+  "source_revision": "839f9203a3dc81460c78c2354ecae8356b1437a2"
+ }
+}
