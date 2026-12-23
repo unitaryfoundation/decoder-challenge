@@ -315,10 +315,13 @@ def draft_figures(board, name, card=True):
     base = draft_baseline(board, name) if board["status"] != "frozen" else None
     if base:
         method, lfr = base
-        run = (board.get("main_run") or {}).get("run")
+        main = board.get("main_run") or {}
+        # A baseline the confirm stage pinned after the main run names its own run and stage.
+        rec = main["best_baseline"][name]
+        run, stage = rec.get("run", main.get("run")), esc(rec.get("stage", "main freeze run"))
         linked = isinstance(run, int) and not isinstance(run, bool)
-        where = "main freeze run" if card or not linked else (
-            f"<a href='{REPO_ROOT}/actions/runs/{run}'>main freeze run</a>")
+        where = stage if card or not linked else (
+            f"<a href='{REPO_ROOT}/actions/runs/{run}'>{stage}</a>")
         rows.append(f"<dt>Best baseline</dt><dd>{esc(method)}, LFR {pct(lfr)} ({where}) {DRAFT_CHIP}</dd>")
     shots, cap = task_budget(board, name)
     shards = board["suite"].get("shards", 1)

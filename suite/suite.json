@@ -49,6 +49,13 @@
     "surface-memory"
    ],
    "settings": "BeliefMatching, 20 BP iterations"
+  },
+  "ebpmatching": {
+   "module": "baselines:ebp_pymatching",
+   "tracks": [
+    "surface-memory"
+   ],
+   "settings": "PyMatching with extrinsic BP weights, 20 BP iterations, damping 0.5"
   }
  },
  "max_iter": 30,

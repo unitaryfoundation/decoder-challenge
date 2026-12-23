@@ -37,6 +37,7 @@ BASELINE_METHODS = {
     "bposd0": "BP+OSD-0",
     "pymatching": "PyMatching",
     "beliefmatching": "BeliefMatching",
+    "ebpmatching": "EBP+PyMatching",
 }
 
 
@@ -253,7 +254,7 @@ def task_budget(board, task):
 
 
 def draft_baseline(board, task):
-    """(method name, pooled LFR) of the task's best baseline in the main freeze run, or None."""
+    """(method name, pooled LFR) of the task's best baseline in the freeze runs, or None."""
     best = (board.get("main_run") or {}).get("best_baseline")
     rec = best.get(task) if isinstance(best, dict) else None
     if not isinstance(rec, dict) or not isinstance(rec.get("lfr"), (int, float)):

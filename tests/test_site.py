@@ -602,7 +602,7 @@ def test_cards_name_the_leader_by_method_and_share_one_row_when_the_regimes_agre
     index = read(tmp_path, "index.html")
     ql, surf = card(index, QL), card(index, SURF)
     assert "<dt>Leader, both regimes</dt><dd>BP+OSD-0 (baseline)</dd>" in ql and "Leader, general" not in ql
-    assert "<dt>Leader, both regimes</dt><dd>BeliefMatching (baseline)</dd>" in surf
+    assert "<dt>Leader, both regimes</dt><dd>EBP+PyMatching (baseline)</dd>" in surf
     assert "<dt>Best LFR on the board</dt><dd>-</dd>" in ql
     assert "<dt>Code</dt><dd>72 physical qubits, 12 logical, distance 6</dd>" in ql
     assert "Model (Z)" not in index and "mech." not in index
@@ -628,7 +628,7 @@ def task_card(tmp_path, task):
 def test_a_best_lfr_that_is_not_the_leaders_names_its_entry_and_says_why(tmp_path):
     root = tree(tmp_path)
     add_baseline(root, "baseline-bposd0", QL, 44)
-    add_baseline(root, "baseline-beliefmatching", SURF, 12)
+    add_baseline(root, "baseline-ebpmatching", SURF, 12)
     build.build(tmp_path / "out", root=root)
     # The leader's own rate is the best one: nothing to explain.
     assert "<dt>Best LFR on the board</dt><dd>2.20%</dd>" in task_card(tmp_path, QL)
@@ -658,11 +658,12 @@ def test_cards_and_task_pages_show_the_freeze_runs_baselines_as_draft(tmp_path):
     index = read(tmp_path, "index.html")
     chip = "<span class='lvl draft'>draft</span>"
     assert f"<dt>Best baseline</dt><dd>BP+OSD-0, LFR 4.79% (main freeze run) {chip}</dd>" in card(index, QL)
-    assert f"<dt>Best baseline</dt><dd>BeliefMatching, LFR 0.46% (main freeze run) {chip}</dd>" in card(index, SURF)
+    assert f"<dt>Best baseline</dt><dd>EBP+PyMatching, LFR 0.35% (confirm run) {chip}</dd>" in card(index, SURF)
     assert f"<dt>Shots per basis</dt><dd>530 {chip}</dd>" in card(index, QL)
     assert f"<dt>Time cap</dt><dd>9,000 s (2.5 h) {chip}</dd>" in card(index, QL)
     task = read(tmp_path, f"tasks/{QL}.html")
     assert "BP+OSD-0, LFR 4.79%" in task and "/actions/runs/50594975794'" in task
+    assert "/actions/runs/51318852605'>confirm run</a>" in read(tmp_path, f"tasks/{SURF}.html")
     assert "minimum detectable effect" in task and "Smallest detectable improvement" in task
 
 

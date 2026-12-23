@@ -70,7 +70,7 @@ A `general` significant record also replaces the `instance_specific` leader on t
 
 ## Baselines
 
-The pinned baselines are in [`baselines/baselines.py`](baselines/baselines.py), and their settings are recorded under `baselines` in `suite/suite.json`. Each is also an ordinary entry, `submissions/baseline-<name>/`.
+The pinned baselines are in [`baselines/baselines.py`](baselines/baselines.py), and their settings are recorded under `baselines` in `suite/suite.json`. Each is also an ordinary entry, `submissions/baseline-<name>/`, added in a pull request of its own.
 
 | Baseline | Settings | Tasks |
 | --- | --- | --- |
@@ -78,17 +78,18 @@ The pinned baselines are in [`baselines/baselines.py`](baselines/baselines.py), 
 | BP+OSD-0 (`bposd0`) | serial min-sum BP, scaling 0.625, OSD order 0, priors from the model | all four |
 | PyMatching (`pymatching`) | PyMatching 2 on the decomposed model | `surface-memory.49-1-7` |
 | BeliefMatching (`beliefmatching`) | BeliefMatching, 20 BP iterations | `surface-memory.49-1-7` |
+| EBP+PyMatching (`ebpmatching`) | PyMatching with extrinsic BP weights, 20 BP iterations, damping 0.5 | `surface-memory.49-1-7` |
 
 The BP iteration count is pinned at freeze; its draft value is 30. Serial BP+LSD-0 also sets each job's time cap.
 
-Each task's reigning record starts as its best pinned baseline. The draft values come from the main freeze run (`max_iter` 30, both bases pooled), recorded in [`freeze/main_run.json`](freeze/main_run.json), and [`board/leaders.json`](board/leaders.json) names the initial leaders:
+Each task's reigning record starts as its best pinned baseline. The draft values come from the main freeze run (`max_iter` 30, both bases pooled), recorded in [`freeze/main_run.json`](freeze/main_run.json). The surface task's come from the confirm run [51318852605](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51318852605), which pinned EBP+PyMatching on 1,320,000 held-out shots of the main run. There it failed 23.0% less often than BeliefMatching, the best baseline until then (0.46%). [`board/leaders.json`](board/leaders.json) names the initial leaders:
 
 | Task | Best baseline (draft) | LFR (draft) |
 | --- | --- | ---: |
 | `qldpc-memory.72-12-6` | BP+OSD-0 | 4.79% |
 | `qldpc-memory.56-6-7` | BP+OSD-0 | 2.85% |
 | `qldpc-memory.48-4-7` | BP+OSD-0 | 3.19% |
-| `surface-memory.49-1-7` | BeliefMatching | 0.46% |
+| `surface-memory.49-1-7` | EBP+PyMatching | 0.35% |
 
 The board can order the two BP baselines differently. This paragraph describes their board records of 20 December 2026, `baseline-bplsd0` from official run [50668619108](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/50668619108) and `baseline-bposd0` from official run [50673526764](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/50673526764); a rerun replaces a record, and the freeze reruns every baseline. The two entries, [`submissions/baseline-bplsd0/`](submissions/baseline-bplsd0/) and [`submissions/baseline-bposd0/`](submissions/baseline-bposd0/), ran on the small draft shot budgets above, each on fresh shots of its own, and there BP+LSD-0 comes out ahead on `[[56,6,7]]` (36 failures of 1,340 shots, 2.69%, against 41, 3.06%) and on `[[48,4,7]]` (69 of 2,140, 3.22%, against 78, 3.64%). That gap is the draw of shots and nothing else. Each record also scores the reigning record on the same shots as the entry, and when `baseline-bposd0` ran, the reigning record on every qLDPC task was `baseline-bplsd0`, the initial leader until `board/leaders.json` moved the qLDPC tasks to BP+OSD-0, the main freeze run's best baseline, on 21 December. So [`board/results/baseline-bposd0.json`](board/results/baseline-bposd0.json) scores both decoders on the same shots, and on every qLDPC task they fail the same number of them: 55 and 55 on `[[72,12,6]]`, 41 and 41 on `[[56,6,7]]`, 78 and 78 on `[[48,4,7]]`. The record's `claimant` and `leader` under each task in `envelope.tasks` hold these counts in `pooled.failures`, and their per-basis `mask_sha256`, the digest of which shots failed, are equal too: the two decoders fail on exactly the same shots. The order of their rows on the board is not informative. The reigning record is the one this table and `board/leaders.json` name, until the freeze measures it again.
 
