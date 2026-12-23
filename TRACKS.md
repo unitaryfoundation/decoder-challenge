@@ -54,16 +54,18 @@ These models are never ranked. They decide whether an entry is valid.
 | Check | Model | What it asks |
 | --- | --- | --- |
 | Single faults | `[[25,1,5]]` rotated surface code at p = 0.001, 5 rounds, both bases (`surface-memory.25-1-5-x-p0.001`, `surface-memory.25-1-5-z-p0.001`; 120 detectors, 1 observable; 1,970 / 1,967 mechanisms in X / Z, one single-fault shot each) | At least 98% of single faults decoded correctly in each of two groups, faults that flip no observable and faults that flip one, in both bases; an empty syndrome decodes to no flip. |
-| Smoke | 20 shots of `qldpc-memory.72-12-6-z-p0.004`, or of `surface-memory.49-1-7-z-p0.002` for an entry on the surface track only | Correctly shaped output, the same output on the same shots, and permuted predictions when the shots are permuted. |
-| Unseen model | a distance-3 unrotated surface code memory at p = 0.003, which no task contains | For a `general` entry only: fewer failures than the all-zeros decoder. |
+| Single faults on the declared tasks | the models of each declared `qldpc-memory` task for a `general` entry, and of each declared task for an `instance_specific` one; 50 faults per group and basis, drawn once with a public seed | The same 98% in each group and basis. An `instance_specific` entry gets this row instead of the one above: it is never asked to decode a code outside its declared tasks. |
+| Smoke | 20 shots of `qldpc-memory.72-12-6-z-p0.004`, or of `surface-memory.49-1-7-z-p0.002` for an entry on the surface track only; an `instance_specific` entry that declares neither gets its first declared task | Correctly shaped output, the same output on the same shots, and permuted predictions when the shots are permuted. |
+| Out-of-suite surface code | a distance-3 unrotated surface code memory at p = 0.003, which no task contains | For a `general` entry only: fewer failures than the all-zeros decoder. |
+| Out-of-suite qLDPC code | `[[30,4,6]]` twisted-torus bivariate bicycle code at p = 0.003, 6 rounds, both bases, not decomposed (`qldpc-memory.30-4-6-x-p0.003`, `qldpc-memory.30-4-6-z-p0.003`; 360 detectors, 4 observables; 7,740 / 7,740 mechanisms in X / Z), which no ranked task contains | For a `general` entry on `qldpc-memory` only: the same 98% on 50 faults per group and basis. |
 
-[`evaluator/evaluate.py`](evaluator/evaluate.py) runs all three in its `checks` command.
+[`evaluator/evaluate.py`](evaluator/evaluate.py) runs them in its `checks` command. The out-of-suite models and their shots are public, so passing shows that a decoder reads the model it is given, not that it works well on unseen codes.
 
 ## Training regimes
 
 Every submission declares one of two regimes, and each `(task, regime)` has its own reigning record:
 
-- **`general`:** the decoder works from the detector error model alone. It must also pass the unseen-model check. From v0.2, official runs also score it on codes drawn from a public held-out pool, and report the results without ranking them ([`RULES.md`](RULES.md), "Held-out codes").
+- **`general`:** the decoder works from the detector error model alone. It must also pass the public out-of-suite smoke checks above. From v0.2, official runs also score it on codes drawn from a public held-out pool, and report the results without ranking them ([`RULES.md`](RULES.md), "Held-out codes").
 - **`instance_specific`:** the decoder was tuned or trained on these tasks.
 
 A `general` significant record also replaces the `instance_specific` leader on that task if it passes the same test against that leader. An `instance_specific` record never replaces the `general` leader.
