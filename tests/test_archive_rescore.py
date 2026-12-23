@@ -322,3 +322,40 @@ def test_rescore_run_n_checks_a_fresh_seed_pair_run_against_its_own_archive(run,
     assert report["problems"] == [] and report["envelope_sha256_matches"] is True
     with pytest.raises(SystemExit, match="holds 1 fresh-seed-pair run"):
         evaluate.main(argv + ["--run", "2"])
+
+
+def worse_in_z(run, version, monkeypatch):
+    """Publish the run under a suite version, after making the claimant worse than the leader in Z alone."""
+    for stage in ("A", "B"):
+        d = run / f"{TASK}.{stage}"
+        r = json.loads((d / "result.json").read_text())
+        leader = np.unpackbits(np.load(d / "arrays" / f"{TIDS[1]}.fail-leader.npy"), bitorder="little")[:N].astype(bool)
+        m = leader.copy()
+        m[np.flatnonzero(~leader)[:60]] = True  # about 12% more failures than the leader's 500
+        packed = np.packbits(m, bitorder="little")
+        np.save(d / "arrays" / f"{TIDS[1]}.fail-claimant.npy", packed)
+        cl = r["decoders"]["claimant"]
+        cl["bases"][TIDS[1]] = {"failures": int(m.sum()), "shots": N, "mask_sha256": evaluate.sha_array(packed)}
+        cl["pooled"]["failures"] = sum(b["failures"] for b in cl["bases"].values())
+        r["paired"] = evaluate._paired(d, d, r, "leader")
+        (d / "result.json").write_text(json.dumps(r))
+    s = dict(evaluate.suite(), version=version)
+    monkeypatch.setattr(evaluate, "suite", lambda: s)
+    evaluate.main(["adjudicate", "--claim", str(run.parent / "plan.json"), "--results", str(run), "--stage", "final",
+                   "--checks", str(run / "checks.json"), "--out", str(run)])
+    return json.loads((run / "envelope.json").read_text())
+
+
+@pytest.mark.parametrize("published, now, record", [
+    ("0.1.0", "0.2.0", True), ("0.2.0", "0.2.0", False), ("0.2.0", "0.3.0", False),
+])
+def test_a_result_is_rescored_under_the_rules_it_was_published_under(run, tmp_path, capsys, monkeypatch, published,
+                                                                     now, record):
+    env = worse_in_z(run, published, monkeypatch)
+    assert env["verdicts"][TASK]["significant_record"] is record
+    s = dict(evaluate.suite(), version=now)
+    monkeypatch.setattr(evaluate, "suite", lambda: s)
+    capsys.readouterr()
+    code, report = rescore(run, tmp_path, capsys, env=env)
+    assert code == 0 and report["problems"] == [] and report["verdicts"] == {TASK: record, **{
+        t: False for t in report["verdicts"] if t != TASK}}

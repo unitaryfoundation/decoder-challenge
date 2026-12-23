@@ -86,6 +86,31 @@ Publish and pin again after any change to those three files. That change must al
 
 `.github/workflows/pinned-image.yml` runs the go/no-go check on the pinned image every week and after every push to `main` that changes `suite/suite.json`, since the required checks never run it. If the image cannot be pulled or fails the check, the run fails and opens one issue, which the next passing run closes.
 
+### Adding a package to the worker image
+
+Requests for a compiled package come in through the package request form ([`.github/ISSUE_TEMPLATE/5-package-request.yml`](.github/ISSUE_TEMPLATE/5-package-request.yml)). [`RULES.md`](RULES.md) ("Compiled packages") says what a package needs. One maintainer who neither asked for the package nor wrote it decides. They check, and record on the request:
+
+- **Source.** The source is public and readable, and matches the release: same version, at a tag or commit. Read the compiled part and anything that runs on import. It must not reach the network, start other programs or read outside its own files and inputs.
+- **Origin of the wheel.** The project's own release process built it. A PyPI attestation that names the source repository settles this. Without one, find the build workflow and its run for that release, or refuse the package.
+- **Licence.** It covers the compiled parts and any library bundled in the wheel, and allows redistribution in a public image.
+- **Dependencies.** Add the package to `container/requirements.in` and compile `container/requirements.txt` with the command in that file's header. The diff may only add packages. If an existing pin moves, the change needs a new suite version. Every added dependency gets the same checks.
+- **Size.** Note the image's size before and after. Every official job pulls it.
+- **Isolation.** `runner/gonogo.py` passes on the new image. The `gonogo` job runs it on the pull request.
+- **Same results.** On an x86-64 Linux machine, decode archived shots again in the new image: for each task, one seed-A shard of the reigning record and of each pinned baseline, from the archive its board result links. Take `--shard` and the decoder from that result. Each basis's `mask_sha256` in the new `result.json` must equal the archived one:
+
+  ```sh
+  uv run python evaluator/evaluate.py task --submission submissions/<id> --submission-id <id> \
+    --decoder <module>:<attribute> --regime <regime> --task <task> --stage A --shard <k> \
+    --claimant-only --inputs-from <the archived job's directory> --cap-seconds 9000 \
+    --image <the new image> --out "$(mktemp -d)"
+  ```
+
+  If a hash differs, decode the same shots in the current image on the same machine. If that gives the archived hash, the new image changes results, and it needs a new suite version. If it gives the new hash, the machine is the cause.
+
+If all of it holds, the suite version stays, and the package goes in as any image change does: a pull request that edits the requirements and sets `worker_image` to null, then publish and pin as above. Wait until no official run is in progress or waiting, and add several approved packages in one image rather than one image each. Name the package and its version in `CHANGELOG.md`. No package joins under this process before v0.2.
+
+An approved package stays in the image while any entry on the board uses it. If a security problem forces its removal, that is a new suite version.
+
 ## The baselines
 
 The pinned baselines are in `baselines/baselines.py`, with their settings recorded under `baselines` in `suite/suite.json`. `freeze/make_baselines.py` writes each one as an ordinary submission, `submissions/baseline-<name>/`, so it goes through the same pull request, preflight, official run and board as any other entry. Only maintainers may add a submission with `"baseline": true`.

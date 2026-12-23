@@ -367,6 +367,16 @@ def test_the_record_rule_needs_all_three_conditions(a, b, met):
     assert r["met"] is met, (r["seed_a"]["p"], r["seed_a"]["reduction"], r["seed_b"]["p"], r["reduction_pooled"])
 
 
+@pytest.mark.parametrize("bases, margin, met", [
+    ({"X": (900, 1100), "Z": (1100, 1100)}, 0.05, True),
+    ({"X": (800, 1100), "Z": (1200, 1100)}, 0.05, False),  # 9% worse in Z
+    ({"X": (800, 1100), "Z": (1200, 1100)}, None, True),  # before suite version 0.2
+])
+def test_the_record_rule_also_reads_each_basis_from_0_2(bases, margin, met):
+    r = sweep.record_rule(counts(400, 300), counts(400, 300), bases=bases, margin=margin)
+    assert r["met"] is met and ("per_basis" in r) is (margin is not None)
+
+
 def test_a_confirm_with_missing_chunks_is_never_pinned():
     r = {"reduction": 0.20, "reduction_ci95": [0.10, 0.30], "record_rule": {"met": True}}
     assert sweep.verdict(r, 0.6, "confirm", complete=False) == "incomplete"
@@ -464,7 +474,7 @@ def test_a_screen_of_no_variant_still_names_the_best_pinned_baseline(pinned, tmp
 
 
 @needs_suite
-def test_screen_then_confirm_on_held_out_chunks(pinned, tmp_path):
+def test_screen_then_confirm_on_held_out_chunks(pinned, tmp_path, monkeypatch):
     out = tmp_path / "out"
     screen(pinned, out)
     sweep.main(["derive", "--stage", "screen", "--out", str(out), "--source", str(pinned)])
@@ -481,6 +491,15 @@ def test_screen_then_confirm_on_held_out_chunks(pinned, tmp_path):
     assert c["best_pinned"] == entry["best_pinned"] and v["shots"] == 80
     for key in ("failures", "baseline_failures", "wins", "losses"):  # the two halves are the held-out shots
         assert v["record_rule"]["seed_a"][key] + v["record_rule"]["seed_b"][key] == v[key]
+    assert "per_basis" not in v["record_rule"]
+    # The same receipts under suite version 0.2: each basis is read too, and the two make up the total.
+    monkeypatch.setattr(sweep.common, "suite", lambda s=dict(sweep.common.suite(), version="0.2.0"): s)
+    sweep.main(["derive", "--stage", "confirm", "--out", str(out), "--source", str(pinned),
+                "--screen", str(out / "screen-summary.json")])
+    v = json.loads((out / "confirm-summary.json").read_text())["tasks"][TASK]["variants"]["relay_surface_nconv1"]
+    b = v["record_rule"]["per_basis"]["bases"]
+    assert set(b) == {"X", "Z"} and sum(x["claimant_failures"] for x in b.values()) == v["failures"]
+    assert sum(x["leader_failures"] for x in b.values()) == v["baseline_failures"]
 
 
 @needs_suite

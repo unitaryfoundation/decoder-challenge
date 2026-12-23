@@ -31,7 +31,8 @@ makes the task DNF: partial results are never scored.
 - adjudicate: the significance rule. At stage A it applies Holm–Bonferroni
   over the 4 ranked tasks and the 5% bar, and lists the tasks that go on to
   seed B. At `final` it adds the seed-B replication test and the pooled 5%
-  bar, and writes the result envelope with its SHA-256. The envelope lists
+  bar (and, from suite version 0.2, the condition that neither basis is more
+  than 5% worse than the leader's), and writes the result envelope with its SHA-256. The envelope lists
   every protocol rerun (protocol_reruns), and the claimed tasks whose
   reigning record stayed DNF, which are owed a fresh seed pair
   (fresh_seed_pair_tasks; see official.py prepare). It refuses to go on when
@@ -885,10 +886,22 @@ def stage_a(claim, results, leader="leader"):
     return rows
 
 
-def seed_b(ra, rb, fresh_pair=True):
+def _basis_failures(*decs):
+    """{basis: failures} of one decoder, summed over its records on each seed."""
+    out = {}
+    for d in decs:
+        for tid, b in d["bases"].items():
+            basis = tid.split("-")[-2].upper()
+            out[basis] = out.get(basis, 0) + b["failures"]
+    return out
+
+
+def seed_b(ra, rb, fresh_pair=True, margin=None):
     """The replication test and the pooled bar, for a task that passed seed A against the leader in `ra`.
     `fresh_pair`: a DNF leader owes the claim a fresh seed pair (the reigning record; not the
-    instance_specific leader, which can only fail to be replaced)."""
+    instance_specific leader, which can only fail to be replaced). `margin`: the per-basis condition of the
+    suite version the run is judged under (stats.basis_margin), or None where it does not apply; the verdict
+    then has no `per_basis`."""
     if ra is None or rb is None:
         # cmd_adjudicate refuses to go on before this: a missing seed is a lost job, never a verdict.
         raise ValueError("the replication test needs a result on both seeds")
@@ -914,8 +927,16 @@ def seed_b(ra, rb, fresh_pair=True):
     fa, la = ra["decoders"]["claimant"]["pooled"]["failures"], ra["decoders"]["leader"]["pooled"]["failures"]
     fb, lb = rb["decoders"]["claimant"]["pooled"]["failures"], rb["decoders"]["leader"]["pooled"]["failures"]
     pooled_red = stats.relative_reduction(fa + fb, la + lb)
-    return {"p_seed_b": pb, "reduction_pooled": pooled_red,
-            "significant_record": bool(pb <= REPLICATION_ALPHA and pooled_red is not None and pooled_red >= BAR)}
+    out = {"p_seed_b": pb, "reduction_pooled": pooled_red,
+           "significant_record": bool(pb <= REPLICATION_ALPHA and pooled_red is not None and pooled_red >= BAR)}
+    if margin is not None:
+        out["per_basis"] = per_basis = stats.basis_condition(
+            *(_basis_failures(ra["decoders"][role], rb["decoders"][role]) for role in ("claimant", "leader")), margin)
+        if out["significant_record"] and not per_basis["met"]:
+            worse = " and ".join(b for b, x in per_basis["bases"].items() if not x["holds"])
+            out.update(significant_record=False, reason=f"on seeds A and B pooled, it fails over {margin:.0%} more "
+                                                        f"often than the leader in the {worse} basis")
+    return out
 
 
 FRESH_PAIR_REASON = ("the reigning record was DNF on seed %s, and again on its rerun on the same inputs: "
@@ -981,9 +1002,14 @@ def cmd_adjudicate(args):
     s = suite()
     # Draft unless the suite is frozen: with no stage-A results (failed checks), `a` is empty.
     draft = not s["frozen"] or any(r["label"] == "draft" for r in a.values())
+    # The rules a result is judged under are those of its suite version: rescoring one published under an
+    # earlier version passes that version, so a later rule never changes an old verdict.
+    margin = stats.basis_margin(getattr(args, "rules_version", None) or s["version"])
     out = {"label": "draft" if draft else "official", "task_version": s["version"],
            "task_versions": {name: task_version(name, s) for name in ranked_tasks()},
            "claim": claim, "family": ranked_tasks(), "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
+    if margin is not None:
+        out["basis_margin"] = margin
     general = claim.get("training_regime") == "general"
     rows_is = stage_a(claim, a, leader="instance_specific") if general else {}
     # Stage B is loaded once, for the missing-decode check and the verdicts alike.
@@ -1017,7 +1043,7 @@ def cmd_adjudicate(args):
         if row["claimed"] and row.get("leader_dnf") and not row.get("claimant_dnf"):
             v.update(reason=FRESH_PAIR_REASON % "A", rerun_fresh_seed_pair=True)
         if row["to_seed_b"]:
-            v.update(seed_b(a[task], b.get(task)))
+            v.update(seed_b(a[task], b.get(task), margin=margin))
         if general and row["claimed"]:
             # A general record also replaces the instance_specific leader if it passes the
             # same rule against that leader, on the same seed-A and seed-B shots.
@@ -1027,7 +1053,7 @@ def cmd_adjudicate(args):
                 vi["note"] = "the instance_specific leader was DNF on seed A"
             if v["significant_record"] and ri["to_seed_b"]:
                 vi = seed_b(against(a[task], "instance_specific"), against(b.get(task), "instance_specific"),
-                            fresh_pair=False)
+                            fresh_pair=False, margin=margin)
             v["replaces_instance_specific"] = vi["significant_record"]
             v["against_instance_specific"] = vi
         verdicts[task] = v
@@ -1116,7 +1142,7 @@ def cmd_rescore(args):
     result.json records. Each decoder's failures are recounted from its per-shot failure mask, pooled
     and per basis, and the all-zeros failures from the observables; paired counts are recounted from
     the masks, and every job of a task must have decoded the same inputs. Then the adjudication reruns
-    on the archive, and the rescored envelope is compared field by field with the published one, whose
+    on the archive, under the rules of the suite version the envelope names, and the rescored envelope is compared field by field with the published one, whose
     own hash is checked too. Any difference exits 1, except in the fields read from suite.json
     (SUITE_FIELDS), which are reported as notes.
 
@@ -1160,7 +1186,8 @@ def cmd_rescore(args):
             claim.write_text(json.dumps(env["claim"]))
             with contextlib.redirect_stdout(io.StringIO()):
                 cmd_adjudicate(argparse.Namespace(claim=str(claim), results=str(results), stage="final",
-                                                  checks=str(results / "checks.json"), out=str(out)))
+                                                  checks=str(results / "checks.json"), out=str(out),
+                                                  rules_version=env.get("task_version")))
             again = json.loads((out / "envelope.json").read_text())
     if again is None:
         report = {"problems": problems, "notes": notes, "verdicts": None}
