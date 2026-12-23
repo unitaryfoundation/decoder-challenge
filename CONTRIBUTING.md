@@ -167,8 +167,6 @@ The next official run uses it. To stop using it, delete the variable. To replace
 
 Every Monday, `.github/workflows/rescore.yml` re-scores each result on the board from its archived arrays (`evaluator/rescore_board.py`). It never changes the board. If a result links no archive, or its archive is gone, altered or no longer gives the published envelope, the job opens or updates the issue "A board result no longer re-scores"; close it by hand once a later run passes. The entry pages show the last outcome. After a change to how the evaluator judges a result, start the job by hand (`gh workflow run rescore.yml --ref main`), since it re-scores old results with the evaluator on `main`.
 
-`TRACKS.md` has one paragraph on the two BP baselines' board records, and it names the official runs it describes. `test_the_bp_baseline_paragraph_matches_the_board_results` in `tests/test_tracks.py` checks its figures only while `board/results/baseline-bplsd0.json` and `board/results/baseline-bposd0.json` still carry those runs in `run_url`. A results pull request that replaces either record (a rerun, or the freeze rerunning every baseline) therefore passes `tests`, and the test reports a skip saying the paragraph describes superseded records. Never edit `TRACKS.md` on the bot's branch for it. Once the results pull request is merged, open a trusted pull request that either updates the paragraph to the new records (their runs, counts and leaders, and what they still show) so the test runs again, or removes the paragraph together with that test. Do the same when a skip shows up in any `tests` run.
-
 ## The board
 
 `site/build.py` builds the board into a directory with the standard library only:
