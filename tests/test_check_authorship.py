@@ -220,16 +220,30 @@ def test_explicit_paths_skip_the_diff(tmp_path):
 
 
 
-def test_a_bot_opened_results_pr_with_no_submission_passes(repo):
-    # The official run's results pull request is opened by github-actions[bot] and adds only board/.
+# The official run's results pull request is opened with the workflow token, or by the results App.
+BOTS = ["github-actions[bot]", "decoder-challenge-results[bot]"]
+
+
+@pytest.mark.parametrize("bot", BOTS)
+def test_a_bot_opened_results_pr_with_no_submission_passes(repo, bot):
+    # It changes board/, and the manifest when a record moved.
     write_file(repo, "board/results/x.json", "{}\n")
-    assert run(repo, "github-actions[bot]") == 0
+    write_file(repo, "board/leaders.json", "{}\n")
+    write_file(repo, "verify/validator_manifest.json", "{}\n")
+    assert run(repo, bot, "--maintainers", MAINTAINERS) == 0
 
 
-def test_a_bot_can_never_add_a_submission(repo, capsys):
-    write_submission(repo, "bob-bp", envelope(authors=["@github-actions"]))
-    assert run(repo, "github-actions[bot]", "--maintainers", MAINTAINERS) == 1
-    assert "do not include @github-actions[bot]" in capsys.readouterr().out
+@pytest.mark.parametrize("bot", BOTS)
+def test_a_bot_can_never_add_a_submission(repo, capsys, bot):
+    write_submission(repo, "bob-bp", envelope(authors=["@" + bot.removesuffix("[bot]")]))
+    assert run(repo, bot, "--maintainers", MAINTAINERS) == 1
+    assert f"do not include @{bot}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("bot", BOTS)
+def test_a_bot_can_never_change_a_workflow(repo, bot):
+    write_file(repo, ".github/workflows/tests.yml", "on: push\n")
+    assert run(repo, bot, "--maintainers", MAINTAINERS) == 1
 
 
 @pytest.mark.parametrize("author", ["github actions[bot]", "[bot]", "a[bot]x", "bob[robot]"])

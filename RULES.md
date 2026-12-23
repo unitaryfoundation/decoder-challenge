@@ -36,7 +36,7 @@ The decoder runs in one pinned image, built from [`container/`](container/). The
 
 A maintainer who neither asked for the package nor wrote it decides, and records the answer and its reasons on the request. [`CONTRIBUTING.md`](CONTRIBUTING.md) ("Adding a package to the worker image") lists what they check. A new image must not change the results already on the board. An image that only adds packages, and gives the same per-shot failures as before for the reigning records and the pinned baselines, keeps the suite version. Any other change to the image needs a new suite version.
 
-**Training regime.** Every submission declares `general` (it works from the detector error model alone) or `instance_specific` (it was tuned or trained on these tasks). The two are labelled and ranked separately. v0.1 checks the declaration with a code review and small public out-of-suite smoke checks ("Valid entries", below), and makes no other claim about generalization.
+**Training regime.** Every submission declares `general` (it works from the detector error model alone) or `instance_specific` (it was tuned or trained on these tasks). The two are labelled and ranked separately. v0.1 checks the declaration with a code review and small public out-of-suite smoke checks ("Valid entries", below), and makes no other claim about generalization. From v0.2, official runs also score `general` entries on held-out codes ("Held-out codes", below).
 
 ## How it runs
 
@@ -80,6 +80,18 @@ The go/no-go check ([`runner/gonogo.py`](runner/gonogo.py)) runs a suite of host
 - **Measured by the evaluator:** total wall-clock (from the container's own start and finish times), peak memory (from the container's cgroup), and the timeout rate.
 - **Self-reported:** the split between compile and decode time. It comes from the submission's `meta.json`.
 - **Derived from the pooled LFR, for information:** the per-round failure rate ε_r = 1 − (1 − P_B)^(1/R) over R rounds, and the memory quop proxy Q = k / ε_r for k logical qubits. Neither is a headline number.
+
+## Held-out codes
+
+From v0.2, each official run of a `general` entry also scores it on codes that are in no task. These results are reported and never ranked: they change no verdict, no validity check and no evidence level.
+
+- **The pool is public.** [`suite/held_out.json`](suite/held_out.json) lists the codes, and [`suite/HELD_OUT_MANIFEST.json`](suite/HELD_OUT_MANIFEST.json) pins their circuits and models, built and linted as the tasks' are. They were picked by a rule in that file, not by how any decoder does on them.
+- **The draw is random.** Once the submission is fixed, the run draws three `qldpc-memory` codes or one `surface-memory` code, depending on the track, from the operating system's randomness. An entry that enters both tracks gets both draws. Nobody can know the codes before the submission is fixed. Running the same submission again (a deliberate rerun) draws again, and the board links the earlier run. The fresh seed pair of an attempt draws none, because its first run did.
+- **What runs.** On each code, serial BP+LSD-0 decodes fresh shots first, at the pool's shot budget in both bases, and the entry decodes the same shots in the same job. The entry's cap is 10× the reference's wall-clock, and at least 10 minutes. The reference has 30 minutes. If it does not finish, it is shown as DNF and the entry's cap is 10× that limit. An entry that does not finish is shown as DNF on that code, with no rerun.
+- **What is shown.** Both failure rates, and how many shots only one of the two gets right. A few hundred shots can show that a decoder fails on a new code, but not rank two good decoders.
+- **How the pool changes.** Codes may be added with a new suite version. None is changed or removed, so old results can always be re-scored. A code that becomes a task is no longer drawn.
+
+The pool being public has a limit: an entry tuned to every code in it would still look general here. Tuning to the pool makes an entry `instance_specific`.
 
 ## Valid entries
 
@@ -152,5 +164,5 @@ Before freeze, the freeze measurements check that no retuned baseline clears the
 - Custom images, native code and GPUs. For v0.2, see "Compiled packages" above.
 - Latency ranking, streaming and real-time decoding, and lattice surgery.
 - Biased, SI1000 and erasure noise.
-- Held-out codes, which are a v0.2 commitment.
+- Held-out codes: scored from v0.2 ("Held-out codes", above).
 - Larger codes: `[[90,4,9]]`, `[[96,4,10]]`, `[[130,14,6]]` and `[[144,12,12]]` are v0.2 candidates.

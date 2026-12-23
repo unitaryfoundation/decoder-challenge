@@ -1,7 +1,8 @@
 """Bookkeeping for an official run: what to run before it starts, and what to record after.
 
-    python evaluator/official.py prepare --candidate DIR --id ID --commit SHA --out PLAN.json [--rerun]
+    python evaluator/official.py prepare --candidate DIR --id ID --commit SHA --out PLAN.json [--rerun] [--unclaimed]
     python evaluator/official.py stage-b --plan PLAN.json --stage-a stage-a.json   # prints a job matrix
+    python evaluator/official.py held-out --plan PLAN.json   # prints a job matrix
     python evaluator/official.py dnf     --results DIR --stage A|B [--plan PLAN.json]   # prints a job matrix
     python evaluator/official.py leader-is --results DIR --stage A|B --plan PLAN.json   # prints a job matrix
     python evaluator/official.py archive --results DIR --out ARCHIVE.tar.gz [--commit SHA]   # prints its SHA-256
@@ -23,6 +24,8 @@
   ``protocol_rerun``): it runs and claims only those tasks, and does not
   count as a new attempt. The attempt's settled tasks are not run again.
   The job matrices hold one job per task and shard (plan ``shards``).
+  --unclaimed says the run is outside the queue of claiming runs: prepare
+  refuses it for an entry that claims a task, and for a baseline.
 - dnf lists the decodes that were DNF at a stage, as a job matrix for the
   rerun on the same inputs on a fresh runner: each task whose claimant was
   DNF (role claimant), and each claimed task whose reigning record was DNF
@@ -68,6 +71,7 @@ from check_result_bindings import tree_sha256  # noqa: E402  one digest for the 
 import check_submissions_format as submission_format  # noqa: E402
 from attribution import HANDLE  # noqa: E402
 from check_submission_scope import SUBMISSION_ID_RE, is_submission_file  # noqa: E402
+import held_out  # noqa: E402
 from shards import unit_name  # noqa: E402
 BOARD = ROOT / "board"
 SUBMISSIONS = ROOT / "submissions"
@@ -197,6 +201,15 @@ def cmd_prepare(args):
     claims = sub.get("claims", [])
     if not set(claims) <= set(tasks):
         raise SystemExit("every claimed task must be one of the entry's tasks")
+    if args.unclaimed:
+        # Claims are judged one at a time (RULES.md), and official.yml picks a run's queue from this input
+        # alone. A fresh-seed-pair run claims the tasks it is owed, so its entry is refused here too.
+        if claims:
+            raise SystemExit(f"--unclaimed: {args.id} claims {', '.join(claims)}, so its run must wait for the other "
+                             "claiming runs: start it again without the unclaimed input")
+        if sub.get("baseline"):
+            raise SystemExit(f"--unclaimed: {args.id} is a baseline, which runs in every shard of every task: "
+                             "start it again without the unclaimed input")
     version = suite_version()
     suite = load_suite()
     versions = {t: task_version(t, suite) for t in tasks}
@@ -236,6 +249,10 @@ def cmd_prepare(args):
     # A claimed task is decoded in the suite's shards, and so is every task of a baseline, whose rows the
     # claims are read against. An unclaimed task is not tested for a record, so it gets one shard.
     plan["shards"] = {t: suite["shards"] if t in claims or plan["baseline"] else 1 for t in tasks}
+    # The held-out codes a general entry is scored on, drawn now that the submission is fixed. A fresh seed
+    # pair is the same attempt, whose first run drew its codes already.
+    if held_out.in_force(version) and sub["training_regime"] == "general" and not protocol:
+        plan["held_out"] = held_out.draw(plan["tracks"])
     if protocol:
         plan["protocol_rerun"] = protocol
     pathlib.Path(args.out).write_text(json.dumps(plan, indent=1) + "\n")
@@ -284,6 +301,12 @@ def owed_fresh_pair(ledger, sid, tree, claims, versions):
                          f"board/results/{sid}.json is not that run's result: merge its results pull request first")
     return {"attempt_run_url": row["run_url"], "envelope_sha256": rec["envelope"].get("envelope_sha256"),
             "tasks": list(owed)}
+
+
+def cmd_held_out(args):
+    """The held-out job matrix: one job per code the plan drew."""
+    plan = json.loads(pathlib.Path(args.plan).read_text())
+    print(json.dumps({"include": [{"code": c} for c in plan.get("held_out", [])]}))
 
 
 def cmd_dnf(args):
@@ -550,9 +573,13 @@ def main(argv=None):
     p.add_argument("--out", required=True)
     p.add_argument("--rerun", action="store_true",
                    help="a deliberate rerun of an id whose result is on main (a maintainer's dispatch input only)")
+    p.add_argument("--unclaimed", action="store_true",
+                   help="the run is outside the queue of claiming runs: refuse an entry that claims a task")
     p = sub.add_parser("stage-b")
     p.add_argument("--plan", required=True, help="the run's plan.json (prepare): its shards")
     p.add_argument("--stage-a", required=True, help="adjudicate's stage-a.json")
+    p = sub.add_parser("held-out")
+    p.add_argument("--plan", required=True, help="the run's plan.json (prepare): the codes it drew")
     p = sub.add_parser("dnf")
     p.add_argument("--results", required=True)
     p.add_argument("--stage", required=True, choices=["A", "B"])
@@ -575,7 +602,7 @@ def main(argv=None):
     if args.cmd == "publish" and bool(args.archive_url) != bool(args.archive_sha256):
         ap.error("--archive-url and --archive-sha256 go together")
     {"prepare": cmd_prepare, "dnf": cmd_dnf, "leader-is": cmd_leader_is, "publish": cmd_publish,
-     "archive": cmd_archive, "stage-b": cmd_stage_b}[args.cmd](args)
+     "archive": cmd_archive, "stage-b": cmd_stage_b, "held-out": cmd_held_out}[args.cmd](args)
 
 
 if __name__ == "__main__":

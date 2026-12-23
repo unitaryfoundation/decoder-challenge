@@ -32,20 +32,29 @@ run-name: official ${{ inputs.submission_id }}
 #              after the reruns, for claimed tasks whose claimant finished only. A failed is-a or
 #              is-b holds decide-a or final until it is rerun: a missing decode is never a loss.
 #   decide-a   Holm over the four ranked tasks and the 5% bar: which tasks go on to seed B
+#   held-out   for a general entry from suite version 0.2: one job per code that prepare drew from the public
+#              held-out pool, with fresh shots, serial BP+LSD-0 as the reference and then the entry. Reported
+#              only: no verdict reads it, but final waits for it, so a lost job is rerun and never dropped
 #   stage-b    the replication run, for those tasks only (and leader-b, and rerun-b for a DNF there,
 #              of the claimant or the reigning record)
 #   final      the significance rule and the hashed result envelope
 #   publish    a separate job with a write token: the trusted files on main checked against their
 #              pins before anything is written, the run's arrays checked and archived in a
 #              release of their own, then a pull request with the result (linking that
-#              archive), the attempt ledger and any new reigning record. Opened with the
-#              workflow token, its pull_request runs wait for a maintainer to approve them
+#              archive), the attempt ledger and any new reigning record. Opened with the results
+#              App's token, its required checks start by themselves; without the App it is opened with
+#              the workflow token, and a maintainer closes and reopens it to start them
 #
 # Seeds are drawn inside the evaluator process and are never in arguments,
 # environment variables or logs; they are revealed in the final envelope.
-# One official run at a time, so each claim is judged against the leader as
+# One claiming run at a time, so each claim is judged against the leader as
 # it stands when its run starts. The others wait in line (queue: max): by
 # default a group keeps one waiting run, and a third start cancels it.
+# A run that claims nothing uses no attempt and moves no record, so with the
+# unclaimed input it waits only for other such runs of the same id. GitHub
+# picks the queue before any job reads the claims, so prepare checks the input
+# against submission.json and refuses an entry that claims a task. Without the
+# input, every run waits in the one line, whatever it claims.
 on:
   workflow_dispatch:
     inputs:
@@ -66,12 +75,17 @@ on:
         required: false
         type: boolean
         default: false
+      unclaimed:
+        description: the entry claims no task and is not a baseline, so do not wait for the claiming runs
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: official
+  group: ${{ inputs.unclaimed && format('official-unclaimed-{0}', inputs.submission_id) || 'official' }}
   cancel-in-progress: false
   queue: max
 
@@ -92,6 +106,7 @@ jobs:
       pull-requests: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      held_out: ${{ steps.plan.outputs.held_out }}
       main_sha: ${{ steps.main.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,8 +122,10 @@ jobs:
           printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       # The steps come from the commit the run was started on, and the scripts they call from the one above.
+      # publish's environment admits only runs on main, so a run on another branch stops here, not hours later.
       - name: this workflow is the one on main
         run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "start the run on main, not on $GITHUB_REF"; exit 1; }
           if [ "$GITHUB_SHA" != "$(git rev-parse HEAD)" ]; then
             git fetch --quiet --depth=1 origin "$GITHUB_SHA"
             git diff --exit-code "$GITHUB_SHA" HEAD -- .github/workflows/official.yml \
@@ -161,35 +178,49 @@ jobs:
           SID: ${{ inputs.submission_id }}
           SHA: ${{ inputs.commit_sha }}
           RERUN: ${{ inputs.rerun }}
+          UNCLAIMED: ${{ inputs.unclaimed }}
         run: |
           rerun=()
           if [ "$RERUN" = "true" ]; then
             echo "::warning::the rerun input is set: a result already on main for $SID will be replaced"
             rerun=(--rerun)
           fi
+          # Anything but an explicit false is outside the claiming queue, and must hold no claim.
+          if [ "$UNCLAIMED" != "false" ]; then
+            rerun+=(--unclaimed)
+          fi
           matrix=$(python3 evaluator/official.py prepare --candidate candidate --id "$SID" --commit "$SHA" \
             --out candidate/plan.json "${rerun[@]}")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          held_out=$(python3 evaluator/official.py held-out --plan candidate/plan.json)
+          echo "held_out=$held_out" >> "$GITHUB_OUTPUT"
           cat candidate/plan.json
       # RULES.md: claims are judged one at a time, against the attempt ledger and the leaders on main. A
       # results pull request not yet merged leaves both stale, so a claiming run waits for every open one
-      # (any two claiming results pull requests also edit the same board/attempts.json).
+      # (any two claiming results pull requests also edit the same board/attempts.json). The exception is one
+      # that adds a single file under board/results/ for another id: it came from a run with no claim.
+      # Any run, claiming or not, waits for an open results pull request of its own id: both would write the
+      # same board/results/<id>.json, and a second draw must not start before the first is on the board.
       - name: no results pull request is pending
         env:
           GH_TOKEN: ${{ github.token }}
+          SID: ${{ inputs.submission_id }}
         run: |
           claims=$(python3 -c "import json, sys; print(len(json.load(open(sys.argv[1]))['claims']))" candidate/plan.json)
+          own='(.headRefName | test("^results/" + env.SID + "-[0-9]+$"))'
           if [ "$claims" = "0" ]; then
             echo "the entry claims no task: its run uses no attempt and moves no record"
-            exit 0
+            holds="$own"
+          else
+            holds="$own or (((.files | length) == 1 and (.files[0].path | startswith(\"board/results/\"))) | not)"
           fi
           # publish pushes results/* branches to this repository: a fork PR on a branch of that name holds nothing.
           open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 \
-            --json number,headRefName,isCrossRepository \
-            --jq '.[] | select((.isCrossRepository | not) and (.headRefName | startswith("results/"))) | "#\(.number) \(.headRefName)"') \
+            --json number,headRefName,isCrossRepository,files \
+            --jq '.[] | select((.isCrossRepository | not) and (.headRefName | startswith("results/")) and ('"$holds"')) | "#\(.number) \(.headRefName)"') \
             || { echo "could not list the open pull requests; failing closed"; exit 1; }
           if [ -n "$open" ]; then
-            echo "a results pull request is still open; merge or close it before a claiming official run:"
+            echo "a results pull request is still open; merge or close it before this official run:"
             printf '%s\n' "$open"
             exit 1
           fi
@@ -241,6 +272,7 @@ jobs:
           TASK: ${{ matrix.task }}
           SHARD: ${{ matrix.shard }}
           ROLE: ${{ matrix.role }}
+          CODE: ${{ matrix.code }}
           SID: ${{ inputs.submission_id }}
         run: |
           plan=candidate/plan.json
@@ -283,6 +315,11 @@ jobs:
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
                 --regime "$reg" --task "$TASK" --stage "$stage" --shard "$SHARD" --inputs-from "results/$(unit "$stage")" \
                 --leader-is-only --out out ;;
+            held-out)
+              # Only the drawn code is built, against its pin in suite/HELD_OUT_MANIFEST.json.
+              python suite/build.py --board "$RUNNER_TEMP/qldpc" --held-out "$CODE"
+              python evaluator/evaluate.py held-out --submission "$sub" --submission-id "$SID" --decoder "$dec" \
+                --code "$CODE" --out out ;;
             decide-a)
               python evaluator/evaluate.py adjudicate --claim "$plan" --results results --stage A --out out
               echo "matrix=$(python evaluator/official.py stage-b --plan "$plan" --stage-a out/stage-a.json)" >> "$GITHUB_OUTPUT"
@@ -308,6 +345,19 @@ jobs:
       fail-fast: false
       max-parallel: 40
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps: *evaluator
+
+  # Reported, never ranked. Nothing is drawn for an instance_specific entry, for the fresh seed pair of an
+  # earlier attempt, or before suite version 0.2: the matrix is then empty and the job is skipped.
+  held-out:
+    needs: [prepare, checks]
+    if: needs.checks.outputs.passed == 'true' && fromJSON(needs.prepare.outputs.held_out).include[0] != null
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 40
+      matrix: ${{ fromJSON(needs.prepare.outputs.held_out) }}
     steps: *evaluator
 
   leader-a:
@@ -530,9 +580,11 @@ jobs:
   # succeeded: one that failed, was cancelled or was skipped holds final until it is rerun. plan-is-b succeeds
   # only after dnf-b did and rerun-b did or had nothing to do. adjudicate also refuses a missing seed B.
   final:
-    needs: [prepare, decide-a, stage-b, leader-b, rerun-b, plan-is-b, is-b]
+    needs: [prepare, checks, held-out, decide-a, stage-b, leader-b, rerun-b, plan-is-b, is-b]
     if: >-
-      always() && needs.decide-a.result == 'success' && (
+      always() && needs.decide-a.result == 'success'
+      && (needs.held-out.result == 'success' || needs.checks.outputs.passed != 'true'
+      || fromJSON(needs.prepare.outputs.held_out).include[0] == null) && (
       fromJSON(needs.decide-a.outputs.matrix).include[0] == null
       || (needs.stage-b.result == 'success' && needs.leader-b.result == 'success'
       && needs.plan-is-b.result == 'success'
@@ -546,6 +598,11 @@ jobs:
     if: always() && needs.final.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Holds the results App's key and client ID (CONTRIBUTING.md, "The results App"). Only this job names it: no
+    # job that handles a submission's code can read the key. A maintainer restricts the environment to main.
+    environment:
+      name: official-results
+      deployment: false
     permissions:
       contents: write
       pull-requests: write
@@ -609,15 +666,36 @@ jobs:
           test -n "$url"
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+      # GitHub starts no checks run for a pull request opened with the workflow token, so its required checks
+      # never all start by themselves. One opened with an App's token starts them all. The token
+      # lasts an hour at most, reaches this repository only, and is used by the next step only. Without the
+      # App, or if no token could be had, the next step uses the workflow token and says what to do.
+      - name: a token of the results App
+        id: app
+        if: vars.RESULTS_APP_CLIENT_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RESULTS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RESULTS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
       - name: open a pull request with the result
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          APP: ${{ steps.app.outputs.token != '' }}
+          APP_OUTCOME: ${{ steps.app.outcome }}
           SID: ${{ inputs.submission_id }}
           PR: ${{ inputs.pr_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ARCHIVE_URL: ${{ steps.archive.outputs.url }}
           ARCHIVE_SHA: ${{ steps.archive.outputs.sha256 }}
         run: |
+          if [ "$APP_OUTCOME" = failure ]; then
+            echo "::warning::no token from the results App: the pull request is opened with the workflow token instead"
+          fi
           python3 evaluator/official.py publish --envelope final/envelope.json --plan candidate/plan.json --run-url "$RUN_URL" \
             --archive-url "$ARCHIVE_URL" --archive-sha256 "$ARCHIVE_SHA"
           moved=false
@@ -641,10 +719,11 @@ jobs:
           git add board/ verify/validator_manifest.json
           git commit -m "Record the official result of $SID" -m "From $RUN_URL, for pull request $PR."
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
-          # The body of the results pull request, from moved, deliberate and previous.
-          # The pull request is opened with the workflow token, so its pull_request runs of the required checks
-          # (checks, tests, gonogo, build) wait for a maintainer's approval. A workflow_dispatch run would not
-          # count toward required checks, so none is dispatched here.
+          # The body of the results pull request, from app, moved, deliberate and previous.
+          # Opened with the App's token, all four required checks (checks, tests, gonogo, build) start by
+          # themselves. Opened with the workflow token, checks never starts and the others wait for a
+          # maintainer's approval. A workflow_dispatch run would not count toward required checks, so none is
+          # dispatched here.
           body="The official run $RUN_URL evaluated pull request #$PR at commit $commit (tree digest $tree of submissions/$SID/)."
           if [ "$deliberate" = true ]; then
             body="$body This is a deliberate rerun: its result envelope replaces the result of the earlier official run ${previous:-on main} in board/results/$SID.json, which now names that run in previous_run_url. It updates the attempt ledger and reigning records if the run changed them."
@@ -662,6 +741,13 @@ jobs:
           retry=" If the new runs fail the same way, GitHub had not yet rebuilt the merge commit: close and reopen it once more."
           if [ "$moved" = true ] && [ "$deliberate" != true ]; then
             body="$body Because the record moved, merge pull request #$PR first and this one after it: board/leaders.json now points at submissions/$SID/, which must already be on main, and the checks of this pull request fail on the result bindings until then."
+          fi
+          if [ "$APP" = true ]; then
+            body="$body Its required checks (checks, tests, gonogo, build) start by themselves."
+            if [ "$moved" = true ] && [ "$deliberate" != true ]; then
+              body="$body If they started before pull request #$PR was merged, they fail: merge it, then close and reopen this pull request to run them against main with submissions/$SID/ on it.$retry"
+            fi
+          elif [ "$moved" = true ] && [ "$deliberate" != true ]; then
             body="$body Opened by github-actions[bot], so its required checks (checks, tests, gonogo, build) wait for a maintainer: merge pull request #$PR first, then close and reopen this pull request so they run against main with submissions/$SID/ on it. Do not approve the waiting workflow runs before that: they check the merge with main as it was, without the submission, and fail.$retry"
           else
             body="$body Opened by github-actions[bot] with the workflow token, so GitHub starts no checks run for it and holds tests, gonogo and build for approval: a maintainer closes and reopens this pull request, which runs all four required checks (checks, tests, gonogo, build) against the current main. Approving the waiting runs does not help: checks never runs that way.$retry"

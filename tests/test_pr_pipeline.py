@@ -340,7 +340,10 @@ def test_workflow_trust_boundary(path):
     assert text.count("persist-credentials: false") == text.count("actions/checkout@")
     assert "enable-cache: true" not in text
     assert text.count("enable-cache: false") == text.count("astral-sh/setup-uv@")
-    assert "${{ secrets." not in text
+    # The one secret: the results App's key, in the environment that only official.yml's publish job names
+    # (tests/test_official_workflow.py holds it there).
+    secrets = ["secrets.RESULTS_APP_PRIVATE_KEY"] if path.name == "official.yml" else []
+    assert re.findall(r"\bsecrets\b[^\s}]*", re.sub(r"#.*", "", text)) == secrets
     # Untrusted event text reaches scripts only through the environment.
     for field in ("github.event.pull_request.body", "github.event.pull_request.title", "github.head_ref"):
         for line in text.splitlines():

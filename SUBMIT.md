@@ -89,6 +89,14 @@ uv run python evaluator/evaluate.py task --submission submissions/my-decoder \
   --shots 2000 --cap-seconds 3600 --draft-seed 1 --out "$out/check"
 ```
 
+From v0.2, an official run also scores a `general` entry on a few codes drawn from the public pool in [`suite/held_out.json`](suite/held_out.json) ([RULES.md](RULES.md), "Held-out codes"). To try your decoder on one of them:
+
+```sh
+uv run python suite/build.py --board ../qldpc-challenge --held-out qldpc-memory.48-8-6-b
+uv run python evaluator/evaluate.py held-out --submission submissions/my-decoder \
+  --decoder decoder:decoder --code qldpc-memory.48-8-6-b --shots 50 --draft-seed 1 --out "$out/check"
+```
+
 ## 3. Open a pull request
 
 Add one directory, `submissions/<id>/`, and change nothing else. `<id>` is lowercase letters, digits and hyphens. The directory holds your `.py` files, any weights, and a `submission.json`:

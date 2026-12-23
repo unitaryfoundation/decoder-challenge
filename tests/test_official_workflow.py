@@ -30,7 +30,7 @@ def job(name):
 
 JOBS = re.findall(r"^  ([a-z][a-z0-9-]*):\n    (?:runs-on|needs):", WF.split("\njobs:\n", 1)[1], re.M)
 # The jobs that run only when an earlier job's matrix plans them, with that job.
-PLANNER = {"rerun-a": "dnf-a", "is-a": "plan-is-a", "stage-b": "decide-a", "rerun-b": "dnf-b", "is-b": "plan-is-b"}
+PLANNER = {"held-out": "prepare", "rerun-a": "dnf-a", "is-a": "plan-is-a", "stage-b": "decide-a", "rerun-b": "dnf-b", "is-b": "plan-is-b"}
 B_JOBS = {"stage-b", "leader-b", "dnf-b", "rerun-b", "plan-is-b", "is-b"}
 
 
@@ -88,7 +88,7 @@ def simulate(planned=(), checks_pass=True, forced=None):
             outputs[name, "passed"] = str(checks_pass).lower()
         for target, planner in PLANNER.items():
             if planner == name:
-                outputs[name, "matrix"] = json.dumps({"include": [{"task": "t", "shard": 0}] if target in planned else []})
+                outputs[name, "held_out" if target == "held-out" else "matrix"] = json.dumps({"include": [{"task": "t", "shard": 0}] if target in planned else []})
     return results
 
 
@@ -97,7 +97,7 @@ PLANS = [{j for k, j in enumerate(PLANNER) if n >> k & 1} for n in range(2 ** le
 
 def expected_jobs(planned):
     out = {"prepare", "checks", "stage-a", "leader-a", "dnf-a", "plan-is-a", "decide-a", "final", "publish"}
-    out |= planned & {"rerun-a", "is-a"}
+    out |= planned & {"held-out", "rerun-a", "is-a"}
     if "stage-b" in planned:
         out |= {"stage-b", "leader-b", "dnf-b", "plan-is-b"} | planned & {"rerun-b", "is-b"}
     return out
@@ -133,7 +133,8 @@ def test_a_planned_job_that_did_not_succeed_holds_the_verdict(outcome):
             if name != "final":
                 assert results["final"] == "skipped", (name, planned)
             assert results["publish"] == "skipped", (name, planned)
-            if "decide-a" not in ancestors(name) | {name}:
+            # The held-out results are reported only: final waits for them, and no verdict does.
+            if name != "held-out" and "decide-a" not in ancestors(name) | {name}:
                 assert results["decide-a"] == "skipped", (name, planned)
 
 
@@ -157,7 +158,9 @@ def test_a_cancelled_run_starts_no_more_decodes():
 def test_only_the_jobs_with_no_earlier_results_go_on_after_a_failed_download():
     # A lost rerun would leave its first try's DNF standing, so any later job stops instead.
     settings = [l.split("continue-on-error:")[1].strip() for l in WF.splitlines() if "continue-on-error:" in l]
-    assert settings == ["${{ github.job == 'checks' || github.job == 'stage-a' }}"]
+    # The other one is publish's App token, which has a fallback and downloads nothing.
+    assert settings == ["${{ github.job == 'checks' || github.job == 'stage-a' }}", "true"]
+    assert job("publish").count("continue-on-error: true") == 1
     for name in ("checks", "stage-a"):
         assert re.search(r"needs: (prepare|\[prepare, checks\])\n", job(name)), name
 
@@ -348,12 +351,12 @@ WORKFLOWS = pathlib.Path(__file__).resolve().parent.parent / ".github" / "workfl
 REQUIRED = {"checks": "pr-checks.yml", "tests": "tests.yml", "gonogo": "gonogo.yml", "build": "suite.yml"}
 
 
-def _results_body(tmp_path, moved, deliberate, previous=""):
+def _results_body(tmp_path, moved, deliberate, previous="", app="false"):
     """The results pull request's body, as the publish step builds it, with gh pr create stubbed."""
     publish = job("publish")
     block = publish[publish.index("# The body of the results pull request"):publish.index("gh pr create")]
     script = textwrap.dedent(block) + 'printf "%s" "$body"\n'
-    env = dict(os.environ, moved=moved, deliberate=deliberate, previous=previous, PR="40", SID="s",
+    env = dict(os.environ, APP=app, moved=moved, deliberate=deliberate, previous=previous, PR="40", SID="s",
                RUN_URL="https://example.org/run/2", commit="c" * 40, tree="d" * 64)
     return subprocess.run(["bash", "-e", "-c", script], env=env, cwd=tmp_path,
                           capture_output=True, text=True, check=True).stdout
@@ -398,6 +401,78 @@ def test_a_deliberate_rerun_has_no_merge_step_and_names_the_run_it_replaces(tmp_
     assert "a maintainer closes and reopens this pull request" in body
 
 
+@pytest.mark.parametrize("deliberate", ["false", "true"])
+@pytest.mark.parametrize("moved", ["false", "true"])
+def test_a_pull_request_of_the_app_asks_for_no_close_and_reopen_unless_the_checks_ran_too_early(tmp_path, moved, deliberate):
+    body = _results_body(tmp_path, moved, deliberate, previous="https://example.org/run/1", app="true")
+    assert "Its required checks (checks, tests, gonogo, build) start by themselves." in body
+    assert "github-actions[bot]" not in body and "waiting" not in body
+    # Everything before the sentences on how the checks start is the same on both paths.
+    today = _results_body(tmp_path, moved, deliberate, previous="https://example.org/run/1")
+    common = today[:today.index(" Opened by github-actions[bot]")]
+    assert body.startswith(common)
+    if (moved, deliberate) == ("true", "false"):
+        assert "merge pull request #40 first and this one after it" in body
+        assert "If they started before pull request #40 was merged, they fail: merge it, then close and reopen" in body
+    else:
+        assert "reopen" not in body
+
+
+def test_the_app_token_is_minted_after_the_archive_and_used_for_the_push_and_the_pull_request_only():
+    publish = job("publish")
+    steps = re.split(r"^      - ", publish, flags=re.M)
+    mint, = [s for s in steps if "actions/create-github-app-token@" in s]
+    assert re.search(r"uses: actions/create-github-app-token@[0-9a-f]{40} # v", mint)
+    assert "if: vars.RESULTS_APP_CLIENT_ID != ''\n" in mint  # not set up: skipped, and its outputs are empty
+    assert "continue-on-error: true\n" in mint  # no token: the result still arrives, with the workflow token
+    # This repository only, and these two permissions only (with none named, the token gets all the App has).
+    assert "owner: ${{ github.repository_owner }}\n" in mint
+    assert "repositories: ${{ github.event.repository.name }}\n" in mint
+    assert re.findall(r"^ +(permission-\S+: \S+)$", mint, re.M) == ["permission-contents: write",
+                                                                   "permission-pull-requests: write"]
+    assert [s for s in steps if "steps.app." in s] == [steps[-1]] and steps[-2] == mint
+    assert "git push" in steps[-1] and "gh pr create" in steps[-1] and "gh release" not in steps[-1]
+    assert "GH_TOKEN: ${{ steps.app.outputs.token || github.token }}\n" in steps[-1]
+    assert "APP: ${{ steps.app.outputs.token != '' }}\n" in steps[-1]
+    archive, = [s for s in steps if "gh release create" in s]
+    assert "GH_TOKEN: ${{ github.token }}\n" in archive
+
+
+def test_only_publish_can_read_the_app_key():
+    publish = job("publish")
+    assert "    environment:\n      name: official-results\n      deployment: false\n" in publish
+    everything = {p.name: p.read_text() for p in WORKFLOWS.glob("*.yml")}
+    assert publish in everything["official.yml"]
+    everything["official.yml"] = everything["official.yml"].replace(publish, "")
+    for name, text in everything.items():
+        assert "RESULTS_APP" not in text and "official-results" not in text, name
+        assert "secrets: inherit" not in text and "toJSON(secrets)" not in text, name
+    # publish runs main's scripts only: nothing from the candidate, which it reads as data.
+    assert set(re.findall(r"python3? (\S+\.py)", re.sub(r'--notes ".*"', "", publish))) == {
+        "verify/check_validator_integrity.py", "evaluator/official.py"}
+    assert "candidate/submissions" not in publish
+
+
+def test_nothing_a_results_branch_or_pull_request_starts_can_start_an_official_run():
+    # The App's push and pull request fire events, unlike the workflow token's.
+    on = {p.name: p.read_text().split("\non:\n", 1)[1].split("\npermissions:", 1)[0] for p in WORKFLOWS.glob("*.yml")}
+    assert re.findall(r"^  (\w+):", on["official.yml"], re.M) == ["workflow_dispatch"]
+    started = {n for n, text in on.items() if re.search(r"^  pull_request(_target)?:", text, re.M)}
+    assert started == {*REQUIRED.values(), "preflight.yml"}
+    assert 'paths: ["submissions/**"]' in on["preflight.yml"]  # a results pull request changes none
+    for name, text in on.items():
+        push = re.search(r"^  push:\n((?:    .*\n?)*)", text, re.M)
+        assert not push or "branches: [main]" in push[1] or 'branches: ["measure/**"]' in push[1], name
+    for p in WORKFLOWS.glob("*.yml"):
+        assert "gh workflow run official" not in p.read_text(), p.name
+
+
+def test_contributing_names_the_environment_and_credentials_the_workflow_reads():
+    text = (ROOT / "CONTRIBUTING.md").read_text().split("### The results App", 1)[1].split("\n### ", 1)[0]
+    for name in ("official-results", "RESULTS_APP_CLIENT_ID", "RESULTS_APP_PRIVATE_KEY"):
+        assert f"`{name}`" in text and name in job("publish")
+
+
 def test_publish_reads_the_rerun_flag_and_the_previous_run_for_the_body():
     publish = job("publish")
     assert "get('rerun')" in publish and "get('previous_run_url')" in publish
@@ -424,7 +499,7 @@ def test_the_required_checks_run_on_pull_requests_and_publish_dispatches_none_of
 def test_contributing_documents_the_maintainers_approval_of_a_results_pull_request():
     text = (ROOT / "CONTRIBUTING.md").read_text()
     section = text.split("## Results and reigning records", 1)[1].split("\n## ", 1)[0]
-    assert "closes and reopens the results pull request" in section
+    assert "has to close and reopen it" in section and "closes and reopens the results pull request" in section
     assert "a results pull request gets no `checks` run at all" in section
 
 
@@ -464,7 +539,7 @@ def run_guard(tmp_path, claims, prs, fail=False):
     (tmp_path / "candidate").mkdir(exist_ok=True)
     (tmp_path / "candidate" / "plan.json").write_text(json.dumps({"claims": claims}))
     env = dict(os.environ, PATH=f"{tmp_path / 'bin'}:{os.environ['PATH']}", GH_TOKEN="t",
-               GITHUB_REPOSITORY="o/r", FAKE_PRS=json.dumps(prs), FAKE_LOG=str(tmp_path / "gh.log"),
+               GITHUB_REPOSITORY="o/r", SID="my-decoder", FAKE_PRS=json.dumps(prs), FAKE_LOG=str(tmp_path / "gh.log"),
                FAKE_FAIL="1" if fail else "")
     script = step_script("- name: no results pull request is pending")
     p = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env=env, cwd=tmp_path,
@@ -477,9 +552,57 @@ needs_jq = pytest.mark.skipif(shutil.which("jq") is None, reason="the fake gh ap
 CLAIM = ["qldpc-memory.72-12-6"]
 
 
+LEDGER = "board/attempts.json"
+
+
+def _results_pr(number, sid, *more):
+    files = [{"path": f} for f in (f"board/results/{sid}.json", *more)]
+    return {"number": number, "headRefName": f"results/{sid}-123", "isCrossRepository": False, "files": files}
+
+
+@needs_jq
+@pytest.mark.parametrize("files, held", [
+    ([{"path": "board/results/foo.json"}], False),  # from a run with no claim: no ledger, no leaders
+    ([{"path": "board/results/foo.json"}, {"path": LEDGER}], True),
+    ([{"path": "board/leaders.json"}], True),
+    ([], True),  # files unknown: fail closed
+    (None, True),
+])
+def test_a_claiming_run_does_not_wait_for_the_result_of_an_unclaimed_run(tmp_path, files, held):
+    code, out, _ = run_guard(tmp_path, CLAIM, [dict(_results_pr(81, "foo"), files=files)])
+    assert code == held and ("#81" in out) == held, out
+
+
+@needs_jq
+@pytest.mark.parametrize("claims", [[], ["qldpc-memory.72-12-6"]])
+def test_any_run_waits_for_an_open_result_of_its_own_id(tmp_path, claims):
+    # Two runs of one id: the second starts once the first is done, and must not draw again before it is merged.
+    near = [_results_pr(80, "my-decoder-2"), _results_pr(81, "not-my-decoder")]
+    code, out, _ = run_guard(tmp_path, claims, near)
+    assert code == 0, out
+    code, out, _ = run_guard(tmp_path, claims, [*near, _results_pr(82, "my-decoder")])
+    assert code == 1 and "#82 results/my-decoder-123" in out and "#80" not in out and "#81" not in out
+
+
+def _group(unclaimed, sid):
+    """The concurrency group GitHub computes: `a && b || c` as in its expressions, on a boolean input."""
+    expr = re.search(r"^  group: \$\{\{ (.*) \}\}$", WF, re.M).group(1)
+    m = re.fullmatch(r"inputs\.unclaimed && format\('([^']+)', inputs\.submission_id\) \|\| '([^']+)'", expr)
+    return m[1].replace("{0}", sid) if unclaimed else m[2]
+
+
+def test_unclaimed_runs_queue_per_id_and_all_others_in_one_line():
+    assert _group(False, "a") == _group(False, "b") == "official"
+    assert _group(True, "a") == _group(True, "a") != _group(True, "b")
+    assert "official" not in {_group(True, sid) for sid in ("", "a", "official")}
+    # A typed input with a default: a dispatch that says nothing joins the one line.
+    unclaimed = WF.split("\n      unclaimed:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert "        type: boolean\n        default: false\n" in unclaimed
+
+
 @needs_jq
 def test_a_claiming_run_waits_for_an_open_results_pull_request(tmp_path):
-    prs = [{"number": 70, "headRefName": "docs/readme"}, {"number": 81, "headRefName": "results/foo-123"}]
+    prs = [{"number": 70, "headRefName": "docs/readme"}, _results_pr(81, "foo", LEDGER)]
     code, out, log = run_guard(tmp_path, CLAIM, prs)
     assert code == 1 and "#81 results/foo-123" in out and "#70" not in out
     assert "pr list" in log and "--state open" in log and "--limit 1000" in log
@@ -503,13 +626,15 @@ def test_a_claiming_run_starts_when_no_results_pull_request_is_open(tmp_path):
     assert code == 0, out
 
 
+@needs_jq
 def test_a_run_with_no_claim_is_not_held(tmp_path):
-    code, out, log = run_guard(tmp_path, [], [{"number": 81, "headRefName": "results/foo-123"}])
-    assert code == 0 and log == ""
+    code, out, _ = run_guard(tmp_path, [], [_results_pr(81, "foo"), _results_pr(82, "bar", LEDGER)])
+    assert code == 0 and "claims no task" in out
 
 
-def test_the_results_guard_fails_closed_when_gh_fails(tmp_path):
-    code, out, _ = run_guard(tmp_path, CLAIM, [], fail=True)
+@pytest.mark.parametrize("claims", [[], ["qldpc-memory.72-12-6"]])
+def test_the_results_guard_fails_closed_when_gh_fails(tmp_path, claims):
+    code, out, _ = run_guard(tmp_path, claims, [], fail=True)
     assert code == 1 and "failing closed" in out
 
 
@@ -529,18 +654,18 @@ def test_the_rerun_override_is_a_maintainer_input_off_by_default():
     assert "RERUN: ${{ inputs.rerun }}" in job("prepare")
 
 
-def run_plan(tmp_path, rerun):
+def run_plan(tmp_path, rerun, unclaimed="false", **fields):
     sub = ROOT / "submissions" / "baseline-bplsd0"
     cand = tmp_path / "candidate" / "submissions" / "my-decoder"
     shutil.copytree(sub, cand)
     doc = json.loads((cand / "submission.json").read_text())
-    doc.update(submission_id="my-decoder", authors=["@alice"])
+    doc.update(submission_id="my-decoder", authors=["@alice"], **fields)
     doc.pop("baseline")
     (cand / "submission.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
     (tmp_path / "evaluator").symlink_to(ROOT / "evaluator")
     out = tmp_path / "out"
     out.write_text("")
-    env = dict(os.environ, SID="my-decoder", SHA="ab" * 20, RERUN=rerun, GITHUB_OUTPUT=str(out))
+    env = dict(os.environ, SID="my-decoder", SHA="ab" * 20, RERUN=rerun, UNCLAIMED=unclaimed, GITHUB_OUTPUT=str(out))
     p = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step_script("- id: plan")], env=env, cwd=tmp_path,
                        capture_output=True, text=True)
     return p, out.read_text()
@@ -549,7 +674,9 @@ def run_plan(tmp_path, rerun):
 def test_the_plan_step_writes_the_matrix_and_passes_no_rerun_by_default(tmp_path):
     p, out = run_plan(tmp_path, "false")
     assert p.returncode == 0, p.stderr
-    assert json.loads(out.split("matrix=", 1)[1])["include"]
+    outputs = dict(line.split("=", 1) for line in out.splitlines())
+    assert json.loads(outputs["matrix"])["include"]
+    assert json.loads(outputs["held_out"]) == {"include": []}  # nothing is drawn before suite version 0.2
     assert json.loads((tmp_path / "candidate" / "plan.json").read_text())["rerun"] is False
 
 
@@ -558,6 +685,16 @@ def test_the_plan_step_passes_the_rerun_input_and_logs_it(tmp_path):
     # my-decoder has no result on main, so prepare refuses the rerun, and the step fails.
     assert p.returncode != 0 and "no result to rerun" in p.stderr
     assert "::warning::the rerun input is set" in p.stdout and "matrix=" not in out
+
+
+@pytest.mark.parametrize("unclaimed", ["true", ""])
+def test_the_plan_step_refuses_a_claim_outside_the_claiming_queue(tmp_path, unclaimed):
+    p, out = run_plan(tmp_path, "false", unclaimed, claims=["qldpc-memory.72-12-6"])
+    assert p.returncode != 0 and "start it again without the unclaimed input" in p.stderr and "matrix=" not in out
+    (tmp_path / "b").mkdir()
+    p, out = run_plan(tmp_path / "b", "false", "true")
+    assert p.returncode == 0 and "matrix=" in out, p.stderr
+    assert "UNCLAIMED: ${{ inputs.unclaimed }}\n" in job("prepare")
 
 
 # ---------------------------------------------------------------- DNF reruns, run through bash
@@ -710,13 +847,17 @@ def test_a_run_started_on_another_official_workflow_is_refused(tmp_path):
         git(up, "commit", "-q", "-m", text + other)
         shas.append(git(up, "rev-parse", "HEAD"))
     git(tmp_path, "clone", "-q", "--depth=1", up.as_uri(), str(clone))
-    assert run_step(script, clone, GITHUB_SHA=shas[2]).returncode == 0
-    r = run_step(script, clone, GITHUB_SHA=shas[1])
+    on_main = {"GITHUB_REF": "refs/heads/main"}
+    assert run_step(script, clone, GITHUB_SHA=shas[2], **on_main).returncode == 0
+    # publish's environment admits main only, so a run on another branch stops before it spends any compute.
+    r = run_step(script, clone, GITHUB_SHA=shas[2], GITHUB_REF="refs/heads/patch")
+    assert r.returncode == 1 and "start the run on main" in r.stdout
+    r = run_step(script, clone, GITHUB_SHA=shas[1], **on_main)
     assert r.returncode == 1 and "start a new run" in r.stdout
     git(up, "reset", "-q", "--hard", shas[1])  # main moved, but not this workflow
     shutil.rmtree(clone)
     git(tmp_path, "clone", "-q", "--depth=1", up.as_uri(), str(clone))
-    assert run_step(script, clone, GITHUB_SHA=shas[0]).returncode == 0
+    assert run_step(script, clone, GITHUB_SHA=shas[0], **on_main).returncode == 0
 
 
 def test_publish_checks_that_every_job_used_the_recorded_commit():
