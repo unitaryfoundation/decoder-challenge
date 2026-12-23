@@ -1,11 +1,11 @@
 {
- "_comment": "Draft. Each task's best pinned baseline in the main freeze run (the measure workflow on branch measure/main-1, run 50594975794): max_iter 30, block logical failure rate pooled over both memory bases, from that run's derive step. The board shows these as draft figures until the suite is frozen, when the freeze step that names each task's best baseline replaces them.",
+ "_comment": "Draft. Each task's best pinned baseline in the main freeze run (the measure workflow on branch measure/main-1, run 50594975794): max_iter 30, block logical failure rate pooled over both memory bases, from that run's derive step. A task with its own `run` has a baseline pinned later by the confirm stage of freeze/sweep.py: its rate is the one on that run's held-out shots, 4,653 failures in 1,320,000 on the surface task. The board shows these as draft figures until the suite is frozen, when the freeze step that names each task's best baseline replaces them.",
  "run": 50594975794,
  "max_iter": 30,
  "best_baseline": {
   "qldpc-memory.72-12-6": {"baseline": "bposd0", "lfr": 0.0479},
   "qldpc-memory.56-6-7": {"baseline": "bposd0", "lfr": 0.0285},
   "qldpc-memory.48-4-7": {"baseline": "bposd0", "lfr": 0.0319},
-  "surface-memory.49-1-7": {"baseline": "beliefmatching", "lfr": 0.0046}
+  "surface-memory.49-1-7": {"baseline": "ebpmatching", "lfr": 0.0035, "run": 51318852605, "stage": "confirm run"}
  }
 }

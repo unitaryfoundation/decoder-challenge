@@ -3,14 +3,14 @@
 The v0.1 baselines (RULES.md) are BP+OSD and BP+LSD at order 0 with the
 serial BP schedule: minimum-sum, scaling 0.625, priors from the detector
 error model, and an iteration count pinned when the suite is frozen.
-PyMatching and BeliefMatching are the surface-task baselines. `bp_post(...)`
+PyMatching, BeliefMatching and `ebp_pymatching`, matching with weights from
+extrinsic belief propagation, are the surface-task baselines. `bp_post(...)`
 builds other settings (order, iterations, scaling, schedule) for the freeze
 check that no retuned baseline clears the significance bar. `relay(...)` and
 `pandemonium(...)` are known stronger methods for the same check: Relay-BP
 (the relay-bp wheel) and a perturbed-prior ensemble (PanDEMonium, ported).
 `pymatching_correlated` is PyMatching's own two-pass correlated matching, for
-the same check on the surface task, and `ebp_pymatching` is matching with
-weights from extrinsic belief propagation. The decoders in
+the same check on the surface task. The decoders in
 ldpc.sinter_decoders (2.4.1) and beliefmatching (0.2.0) only implement
 decode_via_files, so the compiled path is written here.
 """
@@ -137,8 +137,8 @@ pymatching_correlated = _CorrelatedMatching()
 # ---------------------------------------------------------------- extrinsic BP and matching
 #
 # EBP + PyMatching: Tobias and Placke, "Information-Optimal Correlated Decoding of Quantum LDPC Codes"
-# (arXiv:2612.29412), Algorithm 1, a candidate of the baseline-strength check on the surface task, not a
-# pinned baseline. The authors have not published their code: this is the reimplementation of the entry
+# (arXiv:2612.29412), Algorithm 1. Pinned on the surface task (`ebpmatching` in suite.json) after the
+# baseline-strength check confirmed it. The authors have not published their code: this is the reimplementation of the entry
 # submissions/ebp-pymatching/decoder.py, without its fallback for models with no graphlike decomposition.
 # Source model: one variable z_h per error, with its prior. Target model: the distinct graphlike
 # components, one variable x_e each. Damped sum-product runs on the detector checks and on the map checks
