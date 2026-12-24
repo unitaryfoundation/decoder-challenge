@@ -13,8 +13,12 @@ import os
 import pathlib
 import stat
 import subprocess
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "evaluator"))
+import categories  # noqa: E402
+
 REGIMES = ("general", "instance_specific")
 TRACKS = {
     "qldpc-memory": "Curated qLDPC codes under circuit-level noise. The flagship ranked track.",
@@ -233,16 +237,17 @@ def load_board(root=ROOT, rescore=None):
     leaders = json.loads((root / "board" / "leaders.json").read_text())["leaders"]
     attempts = _json(root / "board" / "attempts.json", {}).get("attempts", [])
     ledger_ver = {a.get("submission_id"): a.get("task_version") for a in attempts if a.get("submission_id")}
+    # One entry per ranked name: from suite version 0.2 a task has one in each time category it is ranked in.
     tasks = {}
-    for t in suite["tasks"]:
-        name = t["id"].rsplit("-", 2)[0]
-        if t["role"] not in ("scored", "reference"):
-            continue
-        entry = tasks.setdefault(name, {"name": name, "track": t["track"], "code": t["code"], "p": t["p"],
-                                        "role": t["role"], "bases": {},
-                                        # A generated circuit has no page on the QEC Challenge.
-                                        "on_qec_challenge": "source" not in t})
-        entry["bases"][t["basis"]] = {"id": t["id"], **manifest.get(t["id"], {})}
+    for name in categories.ranked(suite):
+        for t in suite["tasks"]:
+            if t["id"].rsplit("-", 2)[0] != categories.task_of(name):
+                continue
+            entry = tasks.setdefault(name, {"name": name, "track": t["track"], "code": t["code"], "p": t["p"],
+                                            "role": t["role"], "bases": {}, "category": categories.category_of(name),
+                                            # A generated circuit has no page on the QEC Challenge.
+                                            "on_qec_challenge": "source" not in t})
+            entry["bases"][t["basis"]] = {"id": t["id"], **manifest.get(t["id"], {})}
     entries = {}
     for p in sorted((root / "board" / "results").glob("*.json")) if (root / "board" / "results").exists() else []:
         r = json.loads(p.read_text())
@@ -273,11 +278,24 @@ def load_board(root=ROOT, rescore=None):
             "status": "frozen" if suite.get("frozen") else "draft"}
 
 
+def has_categories(board):
+    """Whether the board ranks tasks in more than one time category."""
+    return len(categories.families(board["tasks"])) > 1
+
+
+def family_size(board, task):
+    """How many ranked names share the task's Holm-Bonferroni family: those of its time category."""
+    return len(categories.families(board["tasks"])[categories.category_of(task)])
+
+
+def siblings(board, task):
+    """The ranked names of the same task, one per time category, `task` itself included."""
+    return [n for n in board["tasks"] if categories.task_of(n) == categories.task_of(task)]
+
+
 def task_budget(board, task):
     """The task's shots per basis and nominal time cap from suite.json, each None when unset."""
-    shots, cap = board["suite"].get("shots_per_basis"), board["suite"].get("cap_seconds")
-    shots = shots.get(task) if isinstance(shots, dict) else shots
-    cap = cap.get(task) if isinstance(cap, dict) else cap
+    shots, cap = categories.budget(board["suite"], task)
     return (shots if isinstance(shots, int) and shots > 0 else None,
             cap if isinstance(cap, (int, float)) and cap > 0 else None)
 

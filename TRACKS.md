@@ -47,6 +47,8 @@ A claimed task is decoded as 16 shards of this budget, pooled before the test, a
 
 The cap covers compile and decode for both bases of one shard. Each official job calibrates it on its own runner, as 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, held to at most 1.5× the nominal cap. The shot budgets are what 10× serial BP+LSD-0 decodes in 9,000 s on the median runner of the freeze timing. The decoder runs on one CPU with 4,096 MB of memory and no network. [`RULES.md`](RULES.md), "How it runs" and "Shot budgets", gives the details. "Shot budgets" there also gives the minimum detectable effect of each task.
 
+From v0.2, a task can also have a second record, for decoders within 1× serial BP+LSD-0's time. It has a shot budget and a nominal cap of its own, and its name ends in `.1x` ([`RULES.md`](RULES.md), "Time categories"). No v0.1 task has one.
+
 ## The correctness gate
 
 These models are never ranked. They decide whether an entry is valid.

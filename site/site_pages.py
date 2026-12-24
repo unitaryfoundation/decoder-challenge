@@ -12,9 +12,9 @@ import json
 import math
 
 from site_charts import running_best_svg, time_svg
-from site_data import (CODE_TEXT, REGIMES, TRACK_TITLES, TRACKS, claimed_no_record, draft_baseline, evidence_level, in_regime, is_draft,
-                       is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
-                       replaces_instance_specific, table_rows, task_budget, task_result, time_multiple, valid_rows)
+from site_data import (CODE_TEXT, REGIMES, TRACK_TITLES, TRACKS, categories, claimed_no_record, draft_baseline,
+                       evidence_level, has_categories, in_regime, is_draft, is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
+                       replaces_instance_specific, siblings, table_rows, task_budget, task_result, time_multiple, valid_rows)
 from site_exports import bibtex, dataset_json
 from site_limits import DISCORDANCE, POWER, leader_rate, limits
 from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, md_to_html, \
@@ -356,15 +356,21 @@ def time_chart(board, task):
     points = []
     for sid in board["order"]:
         e = board["entries"][sid]
-        mult = time_multiple(task_result(e, task)) if is_valid(e, task) else None
-        if mult is not None:
+        # An entry in both time categories is one dot, from the result on more shots.
+        found = [n for n in siblings(board, task) if is_valid(e, n) and time_multiple(task_result(e, n)) is not None]
+        if found:
+            best = max(found, key=lambda n: task_result(e, n)["claimant"]["pooled"]["shots"])
             kind = "baseline" if e.get("baseline") else e["training_regime"]
-            points.append((method_name(sid) or sid if e.get("baseline") else sid, kind, mult, _pooled_lfr(e, task)))
+            points.append((method_name(sid) or sid if e.get("baseline") else sid, kind,
+                           time_multiple(task_result(e, best)), _pooled_lfr(e, best)))
     svg = time_svg(points, f"Pooled LFR on {task} against decoding time, as a multiple of serial BP+LSD-0")
     if not svg:
         return ""
+    leads = "".join(f" The record within {categories.category_of(n)} time is held by "
+                    f"{esc(leader_name(leader(board, n, 'general')[0]) or 'none')} (general)."
+                    for n in siblings(board, task)) if has_categories(board) else ""
     return ("<h2>Accuracy against decoding time</h2><p class=note><b>Reported, not ranked.</b> Lower and further left "
-            "is better.</p><figure class=progress>" + svg + "<figcaption class=note>"
+            f"is better.{leads}</p><figure class=progress>" + svg + "<figcaption class=note>"
             + chart_key([KEY_KINDS[k] for k in KEY_KINDS if any(p[1] == k for p in points)])
             + "Time is a multiple of what serial BP+LSD-0 needs for the same number of shots. Each LFR comes from the "
             "entry's own fresh shots, so a small gap between two dots can be chance."
@@ -375,6 +381,38 @@ def time_chart(board, task):
 
 
 DRAFT_CHIP = "<span class='lvl draft'>draft</span>"
+
+
+def category_label(board, name):
+    """", within 1x time" on a board with time categories, or "" while there is only one."""
+    return f", within {categories.category_of(name)} time" if has_categories(board) else ""
+
+
+def limit_rows(board, name):
+    """The task's time limit in words, and its page in the other time category, once the board has categories."""
+    if not has_categories(board):
+        return []
+    cat = categories.CATEGORIES[categories.category_of(name)]
+    limit = (f"at most {cat['mean_limit']:g}&times; serial BP+LSD-0's time over all the shards, and "
+             f"{cat['multiplier']:g}&times; in any one job" if cat["mean_limit"] else
+             f"at most {cat['multiplier']:g}&times; serial BP+LSD-0's time in every job")
+    others = [f"<a href='{task_href(n)[len('tasks/'):]}'>within {categories.category_of(n)} time</a>"
+              for n in siblings(board, name) if n != name]
+    return [f"<dt>Time category</dt><dd>{limit}</dd>",
+            *([f"<dt>Also ranked</dt><dd>{', '.join(others)}, with its own record</dd>"] if others else [])]
+
+
+def time_facts(r, v):
+    """The entry's time against its category's limit; nothing in the 10x category, whose cap is per job."""
+    t = r.get("time")
+    if not t:
+        return ""
+    def said(x):
+        return ("not measured" if x["multiple"] is None else f"{x['multiple']:.3f}&times;") + \
+            (" (within" if x["met"] else " (over") + f" the limit of {x['limit']:g}&times;)"
+    both = v.get("time_pooled")
+    return (f"<dt>Time limit</dt><dd>{said(t)} over the seed-A shards"
+            + (f"; {said(both)} over seeds A and B" if both else "") + "</dd>")
 
 
 def code_size(code):
@@ -435,8 +473,8 @@ def draft_figures(board, name, card=True):
         rows.append(f"<dt>Shards</dt><dd>{shards} of those shots on a claimed task, one otherwise</dd>")
     rows += detection_rows(board, name, chip, card)
     rows.append(f"<dt>Time cap</dt><dd>{'pinned at freeze' if not cap else f'{cap_text(cap)}{chip}'}"
-                + ("" if card else " (nominal; each official job calibrates 10&times; serial BP+LSD-0 on its own "
-                   "runner)") + "</dd>")
+                + ("" if card else f" (nominal; each official job calibrates {categories.multiplier(name):g}&times; "
+                   "serial BP+LSD-0 on its own runner)") + "</dd>")
     return rows
 
 
@@ -525,7 +563,8 @@ def home_page(board):
 
             lead_rows, not_leaders = leader_rows(board, name)
             P.append("<div class=taskcard>"
-                     f"<h3><a href='{task_href(name)}'>{code_name(t['code'])} at p = {esc(t['p'])}</a></h3>"
+                     f"<h3><a href='{task_href(name)}'>{code_name(t['code'])} at p = {esc(t['p'])}"
+                     f"{category_label(board, name)}</a></h3>"
                      f"<p>{esc(CODE_TEXT.get(t['code'], ''))} {esc(t['code'].split('-')[2])} rounds, X and Z "
                      "memory.</p>"
                      "<dl class=facts>"
@@ -589,7 +628,7 @@ def home_page(board):
 def task_page(board, name):
     t = board["tasks"][name]
     rel = "../"
-    P = _shell(f"{code_name(t['code'])} at p = {t['p']}", f"tasks/{name}.html",
+    P = _shell(f"{code_name(t['code'])} at p = {t['p']}{category_label(board, name)}", f"tasks/{name}.html",
                f"{esc(CODE_TEXT.get(t['code'], ''))} {esc(TRACKS[t['track']])}", board["status"], rel)
     P.append("<main class=wrap id=main tabindex=-1><h2>Task</h2><dl class=facts>"
              f"<dt>Task id</dt><dd><code>{esc(name)}</code></dd>"
@@ -601,7 +640,7 @@ def task_page(board, name):
         P.append(f"<dt>{basis} memory</dt><dd><code>{esc(b['id'])}</code>"
                  + (f": {b['detectors']} detectors, {b['observables']} observables, {b['mechanisms']:,} mechanisms"
                     if "mechanisms" in b else "") + "</dd>")
-    P.append("".join(draft_figures(board, name, card=False))
+    P.append("".join(limit_rows(board, name) + draft_figures(board, name, card=False))
              + f"<dt>Source</dt><dd><a href='{REPO}/suite/suite.json'>suite/suite.json</a>, "
              f"<a href='{REPO}/suite/tasks/MANIFEST.json'>MANIFEST.json</a></dd></dl>")
     P.append("<h2>Board</h2><div class=note><p>The reigning record comes first, then any earlier records, newest first. "
@@ -871,6 +910,7 @@ def result_facts(env, task, r):
          f"<dt>Reigning record, same shots</dt><dd>{_counts(ld)}</dd>",
          f"<dt>Wall-clock</dt><dd>{wall}, measured by the evaluator"
          + (f"; {times(mult)} serial BP+LSD-0 in the same job" if mult is not None else "") + "</dd>",
+         time_facts(r, v),
          *runner_facts(r),
          f"<dt>Peak memory</dt><dd>{mem}, measured by the evaluator</dd>",
          f"<dt>Self-reported</dt><dd class=selfrep>{selfrep}</dd>",
@@ -938,6 +978,11 @@ def rules_page(board):
              "<code>instance_specific</code> leader if it passes the same rule against that leader on the same "
              "shots. From suite version 0.2, a record must also hold up in each memory basis: on seeds A and B "
              "pooled, it may fail at most 5% more often than the leader in either.</p>")
+    P.append("<h2>Time categories, from suite version 0.2</h2><p>A task then has two records: the most accurate decoder "
+             "within 10 times serial BP+LSD-0's time, as today, and the most accurate one within that time itself. An "
+             "entry claims each by name, and each has its own shots, attempts and test family. In the 1x category, the "
+             f"time counted is the total over all shards, and it may be at most {categories.CATEGORIES['1x']['mean_limit']:g} "
+             "times serial BP+LSD-0's in the same jobs.</p>")
     P.append("<h2>Reported, never ranked</h2><p>Wall-clock, also as a multiple of serial BP+LSD-0's in "
              "the same job, and peak memory, both measured by the evaluator; the "
              "compile and decode split, self-reported; the per-round failure rate and the memory quop proxy.</p>")

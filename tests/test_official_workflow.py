@@ -296,6 +296,8 @@ def _main_with_baseline(tmp_path):
     sub = ROOT / "submissions" / "baseline-bplsd0"
     shutil.copytree(sub, tmp_path / "submissions" / "baseline-bplsd0")
     shutil.copytree(ROOT / "verify", tmp_path / "verify", ignore=shutil.ignore_patterns("__pycache__"))
+    (tmp_path / "evaluator").mkdir()
+    shutil.copy(ROOT / "evaluator" / "categories.py", tmp_path / "evaluator")  # what verify/ imports from there
     (tmp_path / ".gitignore").write_text("candidate/\nbin/\norigin.git/\n")
     _git(tmp_path, "init", "-q", "-b", "main")
     _git(tmp_path, "add", "-A")
