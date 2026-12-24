@@ -22,10 +22,18 @@ WARMUP = 5  # untimed shots before them in each basis: caches, lazy set-up, numb
 # shots take it 7 to 15 minutes. A decoder near the cap, ten times slower, is timed on some 140 to 290 shots.
 BUDGET_S = 1200  # no new shot starts after this
 GRACE_S = 120  # then the last shot may finish; the container is killed at the end of it
+# A stage-A job has 350 minutes (official.yml): 15 are kept for the image, the sampling and the upload. In the 1x
+# category a slow runner's calibration and decode can take most of the rest, and the pass then gets what is left.
+JOB_S = (350 - 15) * 60
 # A percentile is published only with at least this many timed shots above it. With fewer, it is hardly
 # different from the maximum: p50 needs 20 shots, p95 200 and p99 1,000.
 MIN_ABOVE = 10
 PERCENTILES = (50, 95, 99)
+
+
+def budget(used_s):
+    """The pass's limit in seconds, in a job whose calibration and decode took `used_s`."""
+    return int(max(0, min(BUDGET_S, JOB_S - GRACE_S - used_s)))
 
 
 def shots(dets):

@@ -28,12 +28,14 @@ import check_submissions_format as fmt  # noqa: E402  (verify/ is on the path, s
 sys.path.insert(0, str(ROOT / "site"))
 import site_data  # noqa: E402
 import site_limits  # noqa: E402
+import categories  # noqa: E402  (evaluator/ is on the path, from the CLI)
 
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     """A copy of what `new`, `format` and `pr` read, with the CLI pointed at it."""
-    for rel in ("suite/suite.json", "suite/tasks/MANIFEST.json", ".github/pull_request_template.md"):
+    for rel in ("suite/suite.json", "suite/tasks/MANIFEST.json", ".github/pull_request_template.md",
+                "evaluator/categories.py"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, tmp_path / rel)
     for rel in ("verify", "schemas"):
@@ -571,7 +573,7 @@ def test_bench_opponents_come_from_the_board():
 
 def test_bench_constants_match_the_evaluator():
     ev = (ROOT / "evaluator" / "evaluate.py").read_text()
-    assert f"\nCALIBRATION_MIN_SHOTS = {cli.TIMING_SHOTS}\n" in ev and f"\nCAP_MULTIPLIER = {cli.CAP_MULTIPLIER}\n" in ev
+    assert f"\nCALIBRATION_MIN_SHOTS = {cli.TIMING_SHOTS}\n" in ev and f"\nCAP_MULTIPLIER = {categories.CATEGORIES['10x']['multiplier']}\n" in ev
     assert f'\nUNSANDBOXED = "{cli.UNSANDBOXED}"' in (ROOT / "runner" / "sandbox.py").read_text()
 
 

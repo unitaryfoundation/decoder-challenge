@@ -63,6 +63,19 @@ def test_the_pass_fits_the_official_job_beside_the_longest_decode():
     assert longest + shot_times.BUDGET_S + shot_times.GRACE_S <= (minutes - 30) * 60
 
 
+@pytest.mark.parametrize("shots", [650, 750, 5_000])
+def test_the_pass_fits_the_job_in_the_1x_category_too(shots):
+    import categories
+    job = (ROOT / ".github" / "workflows" / "official.yml").read_text().split("\n  stage-a:\n", 1)[1]
+    assert shot_times.JOB_S == (int(re.search(r"timeout-minutes: (\d+)", job)[1]) - 15) * 60
+    share = evaluate.calibration_shots(shots) / shots
+    used = 9_000 * evaluate.CAP_CEILING + evaluate.calibration_timeout(9_000, categories.multiplier(f"{TASK}.1x"), share)
+    limit = shot_times.budget(used)
+    assert 0 < limit <= shot_times.BUDGET_S and used + limit + shot_times.GRACE_S <= shot_times.JOB_S
+    assert shot_times.budget(9_500) == shot_times.BUDGET_S  # an ordinary job
+    assert shot_times.budget(30_000) == 0
+
+
 # ---------------------------------------------------------------- the output contract
 
 def save(out, value, name="z_times.npy"):
@@ -197,13 +210,13 @@ def test_a_decoder_that_fails_on_single_shots_keeps_its_result(small, quick, mon
     seeds = ("--draft-seed", "1", "--shot-times")
     good = small("0.2.0", "pass", *seeds[:2], out="good")
     bad = small("0.2.0", "raise ValueError('one')", *seeds, out="bad")
-    monkeypatch.setattr(shot_times, "BUDGET_S", 1)
-    monkeypatch.setattr(shot_times, "GRACE_S", 4)
+    monkeypatch.setattr(shot_times, "BUDGET_S", 10)  # the worker's start on a busy machine must fit in half of it
+    monkeypatch.setattr(shot_times, "GRACE_S", 1)
     hung = small("0.2.0", "time.sleep(60)", *seeds, out="hung")
     monkeypatch.setattr(sandbox, "work_dir", work_dir_that_fails_second(sandbox.work_dir))
     broken = small("0.2.0", "pass", *seeds, out="broken")
     st = [r["decoders"]["claimant"]["shot_times"] for r in (bad, hung, broken)]
-    assert "ValueError" in st[0]["missing"] and st[1]["missing"] == "not finished within 5 s"
+    assert "ValueError" in st[0]["missing"] and st[1]["missing"] == "not finished within 11 s"
     assert st[2]["missing"] == "the timing pass failed: OSError"
     for r in (bad, hung, broken):
         assert not r["decoders"]["claimant"]["dnf"]

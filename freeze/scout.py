@@ -6,7 +6,12 @@
 
 Every value is a draft for deciding what v0.2 ranks (issues #186 and #135): nothing here is official, and
 suite.json and params.json's own phases are untouched. freeze/scout.json fixes the codes, rates, shots and
-decoders, so the jobs are fixed by the commit that runs them.
+decoders, so the jobs are fixed by the commit that runs them. `--config FILE`, before the command, reads
+another file of the same form instead, for a candidate that needs its own rates and shots: scout_color.json
+is the color code of issue #181. The scout workflow only runs scout.json.
+
+A code of the file is one of the pinned qldpc-challenge commit, unless it has a `source` for each basis, which
+suite/build.py then generates. `name` replaces the qldpc-memory in its task id.
 
 - pilot: one decoder at every rate of every code, to pick the rates to scout.
 - scout: every decoder on the same shots, at the rates picked from the pilot.
@@ -48,8 +53,10 @@ def plan(stage):
 
 def task(code, basis, p):
     """The suite entry the candidate would have, for suite/build.py."""
-    return {"id": f"qldpc-memory.{code}-{basis.lower()}-p{p}", "track": "qldpc-memory", "code": code, "basis": basis,
-            "p": p, "redundancy": CONFIG["codes"][code]["redundancy"][basis]}
+    c = CONFIG["codes"][code]
+    return {"id": f"{c.get('name', 'qldpc-memory')}.{code}-{basis.lower()}-p{p}", "track": "qldpc-memory",
+            "code": code, "basis": basis, "p": p, "redundancy": c["redundancy"][basis],
+            **({"source": c["source"][basis]} if "source" in c else {})}
 
 
 def decoder(name):
@@ -65,6 +72,8 @@ def run_job(stage, code, basis, p, first, count, board, out):
     if p not in rates(stage, code):
         raise SystemExit(f"{code} at p = {p} is not in the {stage} plan")
     t, s = task(code, basis, p), CONFIG[stage]
+    if board is None and "source" not in t:
+        raise SystemExit(f"{code} is read from qldpc-challenge: name a clone of it with --board")
     manifest = build.build(board, tasks=[t])
     circuit = stim.Circuit.from_file(str(common.TASKS / f"{t['id']}.stim"))
     dem = stim.DetectorErrorModel.from_file(str(common.TASKS / f"{t['id']}.dem"))
@@ -161,7 +170,13 @@ def merge(out):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    pre = argparse.ArgumentParser(add_help=False)  # read first: the codes to choose from come from the file
+    pre.add_argument("--config", type=pathlib.Path, help="read this file instead of freeze/scout.json")
+    known, _ = pre.parse_known_args(argv)
+    if known.config:
+        CONFIG.clear()
+        CONFIG.update(json.loads(known.config.read_text()))
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], parents=[pre])
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("plan")
     a.add_argument("stage", choices=("pilot", "scout"))
@@ -171,7 +186,7 @@ def main(argv=None):
     a.add_argument("--p", required=True, type=float)
     a.add_argument("--basis", required=True, choices=("X", "Z"))
     a.add_argument("--chunks", required=True, help="first:count")
-    a.add_argument("--board", required=True, help="a clone of unitaryfoundation/qldpc-challenge")
+    a.add_argument("--board", help="a clone of unitaryfoundation/qldpc-challenge, for a code that has no source")
     a.add_argument("--out", required=True)
     a = sub.add_parser("merge")
     a.add_argument("--out", required=True)
@@ -179,7 +194,7 @@ def main(argv=None):
     if args.cmd == "plan":
         jobs = plan(args.stage)
         if not jobs:
-            raise SystemExit(f"freeze/scout.json plans no {args.stage} job")
+            raise SystemExit(f"{args.config or 'freeze/scout.json'} plans no {args.stage} job")
         print(json.dumps({"include": jobs}))
     elif args.cmd == "run":
         first, count = (int(x) for x in args.chunks.split(":"))

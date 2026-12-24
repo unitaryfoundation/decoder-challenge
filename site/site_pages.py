@@ -12,12 +12,13 @@ import json
 import math
 
 from site_charts import running_best_svg, time_svg
-from site_data import (CODE_TEXT, REGIMES, TRACK_TITLES, TRACKS, claimed_no_record, draft_baseline, evidence_level, in_regime, is_draft,
-                       is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
-                       replaces_instance_specific, table_rows, task_budget, task_result, time_multiple, valid_rows)
-from site_limits import DISCORDANCE, POWER, limits
+from site_data import (CODE_TEXT, REGIMES, TRACK_TITLES, TRACKS, categories, claimed_no_record, draft_baseline,
+                       evidence_level, has_categories, in_regime, is_draft, is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
+                       replaces_instance_specific, siblings, table_rows, task_budget, task_result, time_multiple, valid_rows)
+from site_exports import bibtex, dataset_json
+from site_limits import DISCORDANCE, POWER, leader_rate, limits
 from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, md_to_html, \
-    page_footer, page_hero, safe_url
+    json_for_html, page_footer, page_hero, safe_url
 
 MEGAQUOP = 1e6
 
@@ -85,6 +86,14 @@ def q_cell(q):
 def code_name(code):
     n, k, d = code.split("-")
     return f"[[{n},{k},{d}]]"
+
+
+def code_link(t):
+    """The code's name, linked to its page on the QEC Challenge when its circuits come from there."""
+    name = code_name(t["code"])
+    if not t.get("on_qec_challenge"):
+        return name
+    return f"<a href='https://qecchallenge.com/codes/{esc(t['code'])}.html'>{name}</a> on the QEC Challenge"
 
 
 def task_href(task, rel=""):
@@ -195,6 +204,26 @@ def says_unclaimed(e, task):
     return not e.get("baseline") and not is_record(e, task) and claimed_no_record(e, task)
 
 
+def freeze_rate(board, task, regime, linked=True):
+    """The reigning record's rate from the freeze runs, in words, while the suite is frozen and the record
+    has no official result; otherwise "". Before the freeze, the draft figures show it."""
+    lfr, source = leader_rate(board, task, regime)
+    if board["status"] != "frozen" or source != "freeze/main_run.json":
+        return ""
+    return f"LFR {100 * lfr:.3g}% in the {freeze_run(board, task, linked)}"  # the file rounds the rate
+
+
+def freeze_run(board, task, linked=True):
+    """The freeze run behind the task's rate in freeze/main_run.json, by name, linked when its id is known."""
+    main = board.get("main_run") or {}
+    # A baseline the confirm stage pinned after the main run names its own run and stage.
+    rec = main["best_baseline"][task]
+    run, stage = rec.get("run", main.get("run")), esc(rec.get("stage", "main freeze run"))
+    if not linked or not isinstance(run, int) or isinstance(run, bool):
+        return stage
+    return f"<a href='{REPO_ROOT}/actions/runs/{run}'>{stage}</a>"
+
+
 def leader_line(board, task, regime, rel=""):
     lead, initial = leader(board, task, regime)
     if not lead:
@@ -205,6 +234,7 @@ def leader_line(board, task, regime, rel=""):
         name = f"<a href='{entry_href(lead['id'], rel)}'>{name}</a>"
     cross = bool(not initial and e and e["training_regime"] != regime)
     pending = not (e and is_valid(e, task))
+    stand_in = freeze_rate(board, task, regime)
     best_pinned = ""
     if initial:
         best_pinned = " &middot; the best pinned baseline" + (
@@ -213,6 +243,7 @@ def leader_line(board, task, regime, rel=""):
             f"{best_pinned}"
             f"{' &middot; a <code>general</code> record that also beat the instance-specific leader' if cross else ''}"
             f"{' &middot; no valid official result on the board yet' if pending else ''}"
+            f"{' &middot; ' + stand_in if stand_in else ''}"
             "</p>")
 
 
@@ -248,9 +279,9 @@ def progress_points(board, task, regime):
     Points are the valid non-baseline entries of the regime, in the order their results reached main:
     (id, pooled LFR, significant record, draft). Baselines are every valid pinned baseline on the task,
     whatever its regime, as (method name, pooled LFR). Start is the pooled LFR of the initial reigning
-    record, the one the regime began with, or None. Until the suite is frozen, the freeze run's best baseline
-    is added, marked as a draft, when no baseline is on the board or when it is the initial reigning record
-    and has no valid result there; in the second case its rate is the start.
+    record, the one the regime began with, or None. The freeze run's best baseline is added when it is the
+    initial reigning record and has no valid result on the board, and its rate is then the start. Until the
+    suite is frozen it is marked as a draft, and also added when no baseline is on the board.
     """
     points, baselines, start = [], [], None
     initial = (board["leaders"].get(f"{task}|initial") or {}).get("id")
@@ -265,13 +296,13 @@ def progress_points(board, task, regime):
             baselines.append((method_name(sid) or sid, lfr))
         elif in_regime(e, task, regime):
             points.append((sid, lfr, is_record(e, task), is_draft(e, task)))
-    draft = draft_baseline(board, task) if board["status"] != "frozen" else None
-    if draft:
-        stands_in = start is None and draft[0] == method_name(initial)
+    base, frozen = draft_baseline(board, task), board["status"] == "frozen"
+    if base:
+        stands_in = start is None and base[0] == method_name(initial)
         if stands_in:
-            start = draft[1]
-        if stands_in or not baselines:
-            baselines.append((f"{draft[0]} (draft)", draft[1]))
+            start = base[1]
+        if stands_in or not (baselines or frozen):
+            baselines.append((f"{base[0]} ({'freeze run' if frozen else 'draft'})", base[1]))
     return points, baselines, start
 
 
@@ -325,15 +356,21 @@ def time_chart(board, task):
     points = []
     for sid in board["order"]:
         e = board["entries"][sid]
-        mult = time_multiple(task_result(e, task)) if is_valid(e, task) else None
-        if mult is not None:
+        # An entry in both time categories is one dot, from the result on more shots.
+        found = [n for n in siblings(board, task) if is_valid(e, n) and time_multiple(task_result(e, n)) is not None]
+        if found:
+            best = max(found, key=lambda n: task_result(e, n)["claimant"]["pooled"]["shots"])
             kind = "baseline" if e.get("baseline") else e["training_regime"]
-            points.append((method_name(sid) or sid if e.get("baseline") else sid, kind, mult, _pooled_lfr(e, task)))
+            points.append((method_name(sid) or sid if e.get("baseline") else sid, kind,
+                           time_multiple(task_result(e, best)), _pooled_lfr(e, best)))
     svg = time_svg(points, f"Pooled LFR on {task} against decoding time, as a multiple of serial BP+LSD-0")
     if not svg:
         return ""
+    leads = "".join(f" The record within {categories.category_of(n)} time is held by "
+                    f"{esc(leader_name(leader(board, n, 'general')[0]) or 'none')} (general)."
+                    for n in siblings(board, task)) if has_categories(board) else ""
     return ("<h2>Accuracy against decoding time</h2><p class=note><b>Reported, not ranked.</b> Lower and further left "
-            "is better.</p><figure class=progress>" + svg + "<figcaption class=note>"
+            f"is better.{leads}</p><figure class=progress>" + svg + "<figcaption class=note>"
             + chart_key([KEY_KINDS[k] for k in KEY_KINDS if any(p[1] == k for p in points)])
             + "Time is a multiple of what serial BP+LSD-0 needs for the same number of shots. Each LFR comes from the "
             "entry's own fresh shots, so a small gap between two dots can be chance."
@@ -344,6 +381,38 @@ def time_chart(board, task):
 
 
 DRAFT_CHIP = "<span class='lvl draft'>draft</span>"
+
+
+def category_label(board, name):
+    """", within 1x time" on a board with time categories, or "" while there is only one."""
+    return f", within {categories.category_of(name)} time" if has_categories(board) else ""
+
+
+def limit_rows(board, name):
+    """The task's time limit in words, and its page in the other time category, once the board has categories."""
+    if not has_categories(board):
+        return []
+    cat = categories.CATEGORIES[categories.category_of(name)]
+    limit = (f"at most {cat['mean_limit']:g}&times; serial BP+LSD-0's time over all the shards, and "
+             f"{cat['multiplier']:g}&times; in any one job" if cat["mean_limit"] else
+             f"at most {cat['multiplier']:g}&times; serial BP+LSD-0's time in every job")
+    others = [f"<a href='{task_href(n)[len('tasks/'):]}'>within {categories.category_of(n)} time</a>"
+              for n in siblings(board, name) if n != name]
+    return [f"<dt>Time category</dt><dd>{limit}</dd>",
+            *([f"<dt>Also ranked</dt><dd>{', '.join(others)}, with its own record</dd>"] if others else [])]
+
+
+def time_facts(r, v):
+    """The entry's time against its category's limit; nothing in the 10x category, whose cap is per job."""
+    t = r.get("time")
+    if not t:
+        return ""
+    def said(x):
+        return ("not measured" if x["multiple"] is None else f"{x['multiple']:.3f}&times;") + \
+            (" (within" if x["met"] else " (over") + f" the limit of {x['limit']:g}&times;)"
+    both = v.get("time_pooled")
+    return (f"<dt>Time limit</dt><dd>{said(t)} over the seed-A shards"
+            + (f"; {said(both)} over seeds A and B" if both else "") + "</dd>")
 
 
 def code_size(code):
@@ -391,17 +460,11 @@ def draft_figures(board, name, card=True):
     # The banner on every page says these figures are draft, so a card does not repeat it on each row.
     chip = f" {DRAFT_CHIP}" if board["status"] != "frozen" and not card else ""
     rows = []
-    # Once frozen, the official baseline results are on the board, so the freeze run's row goes.
+    # Once frozen, the leader's row gives this rate while its baseline has no official result (freeze_rate).
     base = draft_baseline(board, name) if board["status"] != "frozen" else None
     if base:
         method, base_lfr = base  # the file rounds the rate, so no digits are added to it
-        main = board.get("main_run") or {}
-        # A baseline the confirm stage pinned after the main run names its own run and stage.
-        rec = main["best_baseline"][name]
-        run, stage = rec.get("run", main.get("run")), esc(rec.get("stage", "main freeze run"))
-        linked = isinstance(run, int) and not isinstance(run, bool)
-        where = stage if card or not linked else (
-            f"<a href='{REPO_ROOT}/actions/runs/{run}'>{stage}</a>")
+        where = freeze_run(board, name, linked=not card)
         rows.append(f"<dt>Best baseline</dt><dd>{esc(method)}, LFR {100 * base_lfr:.3g}% ({where}){chip}</dd>")
     shots, cap = task_budget(board, name)
     shards = board["suite"].get("shards", 1)
@@ -410,8 +473,8 @@ def draft_figures(board, name, card=True):
         rows.append(f"<dt>Shards</dt><dd>{shards} of those shots on a claimed task, one otherwise</dd>")
     rows += detection_rows(board, name, chip, card)
     rows.append(f"<dt>Time cap</dt><dd>{'pinned at freeze' if not cap else f'{cap_text(cap)}{chip}'}"
-                + ("" if card else " (nominal; each official job calibrates 10&times; serial BP+LSD-0 on its own "
-                   "runner)") + "</dd>")
+                + ("" if card else f" (nominal; each official job calibrates {categories.multiplier(name):g}&times; "
+                   "serial BP+LSD-0 on its own runner)") + "</dd>")
     return rows
 
 
@@ -423,6 +486,10 @@ def leader_rows(board, name):
     leads = {r: leader(board, name, r)[0] or {} for r in REGIMES}
 
     others = []
+
+    def lead(regime):
+        rate = freeze_rate(board, name, regime, linked=False)
+        return esc(leader_name(leads[regime]) or "-") + (f"<br>{rate}, no official result yet" if rate else "")
 
     def best(regime):
         rows = valid_rows(board, name, regime)
@@ -441,12 +508,12 @@ def leader_rows(board, name):
 
     if leads["general"].get("id") == leads["instance_specific"].get("id") \
             and not valid_rows(board, name, "instance_specific"):
-        return [f"<dt>Leader, both regimes</dt><dd>{esc(leader_name(leads['general']) or '-')}</dd>",
+        return [f"<dt>Leader, both regimes</dt><dd>{lead('general')}</dd>",
                 f"<dt>Best LFR on the board</dt><dd>{best('general')}</dd>"], bool(others)
     rows = []
     for regime in REGIMES:
         lab = regime_label(regime)
-        rows.append(f"<dt>Leader, {lab}</dt><dd>{esc(leader_name(leads[regime]) or '-')}</dd>"
+        rows.append(f"<dt>Leader, {lab}</dt><dd>{lead(regime)}</dd>"
                     f"<dt>Best LFR, {lab}</dt><dd>{best(regime)}</dd>")
     return rows, bool(others)
 
@@ -474,6 +541,9 @@ def home_page(board):
                "memory experiments, and ranked by block logical failure rate, pooled over both memory bases.",
                status, "")
     P.append("<main class=wrap id=main tabindex=-1>")
+    P.append(f'<script type="application/ld+json">{json_for_html(dataset_json(board))}</script>')
+    if board["updated"]:
+        P.append(f"<p class=note>Latest result added on <time datetime={board['updated']}>{board['updated']}</time>.</p>")
     P.append(participate_block(status))
     for track, desc in TRACKS.items():
         P.append(f"<h2>{esc(TRACK_TITLES[track])}</h2><p>{esc(desc)}</p><div class=taskgrid>")
@@ -493,7 +563,8 @@ def home_page(board):
 
             lead_rows, not_leaders = leader_rows(board, name)
             P.append("<div class=taskcard>"
-                     f"<h3><a href='{task_href(name)}'>{code_name(t['code'])} at p = {esc(t['p'])}</a></h3>"
+                     f"<h3><a href='{task_href(name)}'>{code_name(t['code'])} at p = {esc(t['p'])}"
+                     f"{category_label(board, name)}</a></h3>"
                      f"<p>{esc(CODE_TEXT.get(t['code'], ''))} {esc(t['code'].split('-')[2])} rounds, X and Z "
                      "memory.</p>"
                      "<dl class=facts>"
@@ -557,10 +628,11 @@ def home_page(board):
 def task_page(board, name):
     t = board["tasks"][name]
     rel = "../"
-    P = _shell(f"{code_name(t['code'])} at p = {t['p']}", f"tasks/{name}.html",
+    P = _shell(f"{code_name(t['code'])} at p = {t['p']}{category_label(board, name)}", f"tasks/{name}.html",
                f"{esc(CODE_TEXT.get(t['code'], ''))} {esc(TRACKS[t['track']])}", board["status"], rel)
     P.append("<main class=wrap id=main tabindex=-1><h2>Task</h2><dl class=facts>"
              f"<dt>Task id</dt><dd><code>{esc(name)}</code></dd>"
+             f"<dt>Code</dt><dd>{code_link(t)}</dd>"
              f"<dt>Track</dt><dd>{esc(TRACK_TITLES[t['track']])} (<code>{esc(t['track'])}</code>)</dd>"
              f"<dt>Noise</dt><dd>uniform circuit-level depolarizing, p = {esc(t['p'])}</dd>"
              f"<dt>Rounds</dt><dd>{esc(t['code'].split('-')[2])} (the code distance)</dd>")
@@ -568,7 +640,7 @@ def task_page(board, name):
         P.append(f"<dt>{basis} memory</dt><dd><code>{esc(b['id'])}</code>"
                  + (f": {b['detectors']} detectors, {b['observables']} observables, {b['mechanisms']:,} mechanisms"
                     if "mechanisms" in b else "") + "</dd>")
-    P.append("".join(draft_figures(board, name, card=False))
+    P.append("".join(limit_rows(board, name) + draft_figures(board, name, card=False))
              + f"<dt>Source</dt><dd><a href='{REPO}/suite/suite.json'>suite/suite.json</a>, "
              f"<a href='{REPO}/suite/tasks/MANIFEST.json'>MANIFEST.json</a></dd></dl>")
     P.append("<h2>Board</h2><div class=note><p>The reigning record comes first, then any earlier records, newest first. "
@@ -760,6 +832,9 @@ def entry_page(board, sid):
         P.append("<h2>Notes from the authors</h2><p class=note>Written by the authors in "
                  f"<a href='{REPO}/notes/{esc(sid)}.md'>notes/{esc(sid)}.md</a>; not checked by the evaluator."
                  f"</p><div class=notebox><div class=notebody>{md_to_html(e['note_md'])}</div></div>")
+    P.append("<h2>Cite this entry</h2><p class=note>To cite the whole board, use "
+             f"<a href='{REPO}/CITATION.cff'>CITATION.cff</a>.</p>"
+             f"<div class=codeblock><pre><code>{esc(bibtex(board, sid))}</code></pre></div>")
     P.append(f"<p><a href='{REPO_ROOT}/tree/main/submissions/{esc(sid)}'>submission</a> &middot; "
              f"<a href='{REPO}/board/results/{esc(sid)}.json'>result envelope</a></p>")
     P.append(_close(rel))
@@ -858,6 +933,7 @@ def result_facts(env, task, r):
          f"<dt>Reigning record, same shots</dt><dd>{_counts(ld)}</dd>",
          f"<dt>Wall-clock</dt><dd>{wall}, measured by the evaluator"
          + (f"; {times(mult)} serial BP+LSD-0 in the same job" if mult is not None else "") + "</dd>",
+         time_facts(r, v),
          *runner_facts(r),
          f"<dt>Peak memory</dt><dd>{mem}, measured by the evaluator</dd>",
          f"<dt>Self-reported</dt><dd class=selfrep>{selfrep}</dd>",
@@ -926,6 +1002,11 @@ def rules_page(board):
              "<code>instance_specific</code> leader if it passes the same rule against that leader on the same "
              "shots. From suite version 0.2, a record must also hold up in each memory basis: on seeds A and B "
              "pooled, it may fail at most 5% more often than the leader in either.</p>")
+    P.append("<h2>Time categories, from suite version 0.2</h2><p>A task then has two records: the most accurate decoder "
+             "within 10 times serial BP+LSD-0's time, as today, and the most accurate one within that time itself. An "
+             "entry claims each by name, and each has its own shots, attempts and test family. In the 1x category, the "
+             f"time counted is the total over all shards, and it may be at most {categories.CATEGORIES['1x']['mean_limit']:g} "
+             "times serial BP+LSD-0's in the same jobs.</p>")
     P.append("<h2>Reported, never ranked</h2><p>Wall-clock, also as a multiple of serial BP+LSD-0's in "
              "the same job, and peak memory, both measured by the evaluator; the "
              "compile and decode split, self-reported; from suite version 0.2, the time per shot when shots are decoded "
@@ -978,6 +1059,8 @@ def attempts_page(board):
             sid = str(a.get("submission_id", ""))
             name = f"<a href='{entry_href(sid)}'>{esc(sid)}</a>" if sid in board["entries"] else esc(sid)
             label = " <span class='lvl draft'>draft</span>" if a.get("label") == "draft" else ""
+            if not a.get("uses_attempt", True):
+                label += " <span class=note>rerun after the freeze, uses no attempt</span>"
             rows.append([name + label, esc(a.get("task_version") or "-"),
                          authors_compact([str(x) for x in a.get("authors") or []]), task_links(a.get("claims")),
                          esc(regime_label(str(a.get("training_regime", "")))), task_links(a.get("significant_records")),
@@ -1004,8 +1087,8 @@ FAQ = [
      "different constructions: a [[72,12,6]] bivariate bicycle code, a [[56,6,7]] two-block group-algebra code and a "
      "[[48,4,7]] generalized bicycle code with a one-flag syndrome circuit. The [[49,1,7]] rotated surface code is a "
      "ranked reference. Its initial reigning record is EBP+PyMatching, matching with weights from extrinsic belief "
-     "propagation, which failed 23.0% less often than BeliefMatching on 1,320,000 held-out shots. The noise is the board's uniform circuit-level recipe, rescaled to each task's physical error rate. Larger codes, "
-     "such as [[144,12,12]], are candidates for v0.2."),
+     "propagation, which failed 23.0% less often than BeliefMatching on 1,320,000 held-out shots. The noise is the board's uniform circuit-level recipe, rescaled to each task's physical error rate. More codes "
+     "join in v0.2."),
     ("What is the difference between general and instance-specific?",
      "A <code>general</code> decoder works from the detector error model alone. An <code>instance_specific</code> "
      "decoder was tuned or trained on these tasks. Each submission declares one, and the two are ranked "

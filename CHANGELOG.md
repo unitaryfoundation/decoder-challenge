@@ -2,7 +2,7 @@
 
 One section per suite version, newest first. It lists what changes how a result is judged: tasks, budgets and caps, the significance rules, the pinned baselines, and the evaluator. Changes to the board's pages, the contributor tooling and the repository's own checks are left out.
 
-A frozen version is tagged `v<version>` on the commit that froze it, and its release notes are its section here. The `official/<id>/<run>` tags are something else: each holds the archived arrays of one official run.
+A version is frozen by the commit that sets `frozen` in `suite/suite.json`, and its section here names the pull request. The `official/<id>/<run>` tags are not versions: each holds the archived arrays of one official run.
 
 ## 0.2.0, planned
 
@@ -11,6 +11,11 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 
 ### Judging
 
 - A significant record must also hold up in both memory bases: on seeds A and B pooled, the entry may fail at most 5% more often than the leader in each basis, on the same shots. This applies against the reigning record and against the `instance_specific` leader, and to methods in the confirm stage of the baseline check. The ranking and the paired tests stay pooled ([#149](https://github.com/unitaryfoundation/decoder-challenge/issues/149)).
+
+### Time categories
+
+- A task can have two records: the most accurate decoder within 10× serial BP+LSD-0's time, as before, and the most accurate within 1×. The second is named `<track>.<code>.1x` and has its own shot budget, cap, reigning records and three attempts per author. A task can be ranked in one category only. In the 1x category, an entry's time over all its shards may be at most 1.05 times serial BP+LSD-0's, on seed A and on seeds A and B pooled, and a single shard is stopped at 1.5 times ([#159](https://github.com/unitaryfoundation/decoder-challenge/issues/159)).
+- Each category is a Holm–Bonferroni family of its own at family-wise α = 0.01. Results published before keep the family they were judged in ([#159](https://github.com/unitaryfoundation/decoder-challenge/issues/159)).
 
 ### Running a decoder
 
@@ -26,11 +31,11 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 
 
 ### Reported-only tasks
 
-- An official run can also decode tasks that are reported and never ranked, defined in `suite/reported.json`, next to serial BP+LSD-0 on the same shots. Such a task may sample its shots from another circuit than the decoder's model describes. A failure there changes no verdict. The first two are on the `[[49,1,7]]` surface code: `erasure.49-1-7` has heralded erasures, and `uneven-rates.49-1-7` gives the decoder the ranked model for shots with higher and uneven error rates ([#183](https://github.com/unitaryfoundation/decoder-challenge/issues/183)). A test with a transversal gate ([#182](https://github.com/unitaryfoundation/decoder-challenge/issues/182)) is still to come.
+- An official run can also decode tasks that are reported and never ranked, defined in `suite/reported.json`, next to serial BP+LSD-0 on the same shots. Such a task may sample its shots from another circuit than the decoder's model describes. A failure there changes no verdict. The first two are on the `[[49,1,7]]` surface code: `erasure.49-1-7` has heralded erasures, and `uneven-rates.49-1-7` gives the decoder the ranked model for shots with higher and uneven error rates ([#183](https://github.com/unitaryfoundation/decoder-challenge/issues/183)). The third, `transversal-cnot.50-2-5`, is a logical CNOT between two distance-5 surface codes, for entries on the qLDPC track: errors spread between the codes, so it asks whether a decoder uses both together ([#182](https://github.com/unitaryfoundation/decoder-challenge/issues/182)). The fourth, `noncss-memory.108-12-6`, is a memory of Chamon's code, also for the qLDPC track: its checks mix X, Y and Z, so it cannot be split into an X and a Z problem ([#198](https://github.com/unitaryfoundation/decoder-challenge/issues/198)).
 
 ## 0.1.0
 
-Frozen, and tagged `v0.1.0`. The tasks, budgets, caps, baselines and significance rules below no longer change under this version. Results judged before the freeze carry the version `0.1.0-draft` and stay labelled draft. [RULES.md](RULES.md) is binding where this file differs.
+Frozen on 24 December 2026 ([#211](https://github.com/unitaryfoundation/decoder-challenge/pull/211)). The tasks, budgets, caps, baselines and significance rules below no longer change under this version. Results judged before the freeze carry the version `0.1.0-draft` and stay labelled draft. [RULES.md](RULES.md) is binding where this file differs.
 
 ### Tasks
 
@@ -59,7 +64,7 @@ Each circuit and model is linted under settings chosen for its track ([#116](htt
 - A `general` entry on `qldpc-memory` must also pass the single-fault gate on `[[30,4,6]]`, an undecomposed qLDPC model in no ranked task. This and the distance-3 surface code check are described as public out-of-suite smoke checks, not as unseen models ([#162](https://github.com/unitaryfoundation/decoder-challenge/issues/162)).
 - A decoder already entered for the same task is refused ([#87](https://github.com/unitaryfoundation/decoder-challenge/pull/87)).
 - The minimum detectable effect is published at two fixed discordance ratios, r = 0.3 and r = 1, not at the ratio measured between a task's two strongest baselines ([#11](https://github.com/unitaryfoundation/decoder-challenge/issues/11)).
-- At the freeze, every merged draft entry is rerun on the frozen values, at no cost to its authors' attempts ([#109](https://github.com/unitaryfoundation/decoder-challenge/pull/109)).
+- At the freeze, every merged draft entry is rerun on the frozen values, at no cost to its authors' attempts. The attempt ledger marks that rerun with `uses_attempt: false`, and a later rerun of the same entry counts as usual ([#109](https://github.com/unitaryfoundation/decoder-challenge/pull/109)).
 
 ### Baselines
 

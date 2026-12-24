@@ -6,14 +6,19 @@ who submitted it and the declared method and provenance, which the pages
 label as such. Entries are listed in the order their results reached main.
 """
 
+import datetime
 import json
 import math
 import os
 import pathlib
 import stat
 import subprocess
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "evaluator"))
+import categories  # noqa: E402
+
 REGIMES = ("general", "instance_specific")
 TRACKS = {
     "qldpc-memory": "Curated qLDPC codes under circuit-level noise. The flagship ranked track.",
@@ -72,6 +77,23 @@ def _results_order(root):
         if line.startswith("board/results/") and name not in order:
             order.append(name)
     return order
+
+
+def _result_dates(root):
+    """{result id: the UTC day its file last changed on main's first-parent history, YYYY-MM-DD}."""
+    if not (root / ".git").exists():
+        return {}
+    out = subprocess.run(
+        ["git", "-C", str(root), "log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
+         "--name-only", "--format=@%ct", "--", "board/results/*.json"],
+        check=True, capture_output=True, text=True).stdout
+    dates, day = {}, None
+    for line in out.splitlines():
+        if line.startswith("@"):
+            day = datetime.datetime.fromtimestamp(int(line[1:]), datetime.timezone.utc).date().isoformat()
+        elif line.startswith("board/results/"):
+            dates.setdefault(pathlib.Path(line.strip()).stem, day)  # newest commit first
+    return dates
 
 
 def _json(path, default):
@@ -134,6 +156,8 @@ def attempts_used(attempts, sid, authors, task, version=None):
 
     RULES.md: each author has at most three attempts per task and task
     version, shared across both regimes. Handles compare case-insensitively.
+    A row with ``uses_attempt`` false is the rerun of an entry merged before
+    the freeze, which counts as no attempt.
     For a multi-author entry, returns the highest attempt count among its
     authors (the count checked by the cap).
     """
@@ -143,10 +167,8 @@ def attempts_used(attempts, sid, authors, task, version=None):
     counts = {h: 0 for h in mine}
     for a in attempts:
         if ((a.get("task_versions") or {}).get(task) or a.get("task_version")) != version:
-            if a.get("submission_id") == sid:
-                break
             continue
-        if task in (a.get("claims") or []):
+        if task in (a.get("claims") or []) and a.get("uses_attempt", True):
             for h in mine & _handles(a.get("authors")):
                 counts[h] += 1
         if a.get("submission_id") == sid:
@@ -215,14 +237,17 @@ def load_board(root=ROOT, rescore=None):
     leaders = json.loads((root / "board" / "leaders.json").read_text())["leaders"]
     attempts = _json(root / "board" / "attempts.json", {}).get("attempts", [])
     ledger_ver = {a.get("submission_id"): a.get("task_version") for a in attempts if a.get("submission_id")}
+    # One entry per ranked name: from suite version 0.2 a task has one in each time category it is ranked in.
     tasks = {}
-    for t in suite["tasks"]:
-        name = t["id"].rsplit("-", 2)[0]
-        if t["role"] not in ("scored", "reference"):
-            continue
-        entry = tasks.setdefault(name, {"name": name, "track": t["track"], "code": t["code"], "p": t["p"],
-                                        "role": t["role"], "bases": {}})
-        entry["bases"][t["basis"]] = {"id": t["id"], **manifest.get(t["id"], {})}
+    for name in categories.ranked(suite):
+        for t in suite["tasks"]:
+            if t["id"].rsplit("-", 2)[0] != categories.task_of(name):
+                continue
+            entry = tasks.setdefault(name, {"name": name, "track": t["track"], "code": t["code"], "p": t["p"],
+                                            "role": t["role"], "bases": {}, "category": categories.category_of(name),
+                                            # A generated circuit has no page on the QEC Challenge.
+                                            "on_qec_challenge": "source" not in t})
+            entry["bases"][t["basis"]] = {"id": t["id"], **manifest.get(t["id"], {})}
     entries = {}
     for p in sorted((root / "board" / "results").glob("*.json")) if (root / "board" / "results").exists() else []:
         r = json.loads(p.read_text())
@@ -238,6 +263,10 @@ def load_board(root=ROOT, rescore=None):
         r["attempts"] = {t: attempts_used(attempts, r["submission_id"], r.get("authors"), t, per.get(t) or ver)
                          for t in (r["envelope"].get("tasks") or {})}
         entries[r["submission_id"]] = r
+    dates = _result_dates(root)
+    for sid, e in entries.items():
+        e["result_date"] = dates.get(sid)
+    updated = max((e["result_date"] for e in entries.values() if e["result_date"]), default=None)
     order = [s for s in _results_order(root) if s in entries]
     order += [s for s in sorted(entries) if s not in order]
     # Draft figures from the main freeze run: each task's best baseline and its pooled LFR.
@@ -245,15 +274,28 @@ def load_board(root=ROOT, rescore=None):
     main_run = main_run if isinstance(main_run, dict) else {}
     freeze_params = _json(root / "freeze" / "params.json", {})
     return {"suite": suite, "tasks": tasks, "entries": entries, "order": order, "leaders": leaders,
-            "attempts": attempts, "main_run": main_run, "freeze_params": freeze_params,
+            "updated": updated, "attempts": attempts, "main_run": main_run, "freeze_params": freeze_params,
             "status": "frozen" if suite.get("frozen") else "draft"}
+
+
+def has_categories(board):
+    """Whether the board ranks tasks in more than one time category."""
+    return len(categories.families(board["tasks"])) > 1
+
+
+def family_size(board, task):
+    """How many ranked names share the task's Holm-Bonferroni family: those of its time category."""
+    return len(categories.families(board["tasks"])[categories.category_of(task)])
+
+
+def siblings(board, task):
+    """The ranked names of the same task, one per time category, `task` itself included."""
+    return [n for n in board["tasks"] if categories.task_of(n) == categories.task_of(task)]
 
 
 def task_budget(board, task):
     """The task's shots per basis and nominal time cap from suite.json, each None when unset."""
-    shots, cap = board["suite"].get("shots_per_basis"), board["suite"].get("cap_seconds")
-    shots = shots.get(task) if isinstance(shots, dict) else shots
-    cap = cap.get(task) if isinstance(cap, dict) else cap
+    shots, cap = categories.budget(board["suite"], task)
     return (shots if isinstance(shots, int) and shots > 0 else None,
             cap if isinstance(cap, (int, float)) and cap > 0 else None)
 
