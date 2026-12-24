@@ -7,12 +7,12 @@ freeze, say):
   `[[n,k,d]]`, not the circuit description); the baseline table's names, settings (word by word)
   and tasks; the single-fault row's model ids, code, p, rounds, detectors, observables, mechanisms
   and bar; the smoke row's shot count and models; the unseen model's distance and p; the cap
-  paragraph's multiplier, ceiling and nominal cap, and the worker's CPU count and memory; the draft
+  paragraph's multiplier, ceiling and nominal cap, and the worker's CPU count and memory; the
   `max_iter` and the suite version; the rate the board commits its circuits at; and the number of
   ranked tasks and the significance bar.
 - README.md: the track, code, p, rounds, role, best baseline and shot budget of each ranked row of
   the task table; the correctness-gate row's single-fault code, smoke shot count and smoke code;
-  the single-fault bar; `max_iter`; the draft cap and its multiplier; the family-wise and
+  the single-fault bar; `max_iter`; the nominal cap and its multiplier; the family-wise and
   replication α, the number of ranked tasks and the reduction bar; and the size caps on modules and
   weights (from verify/check_submissions_format.py).
 
@@ -193,7 +193,7 @@ def test_the_baselines_match_the_suite():
             assert r["Tasks"] == "all four", name
         else:
             assert r["Tasks"] == " ".join(f"`{t}`" for t in RANKED if suite_task(t)["track"] in b["tracks"]), name
-    assert f"its draft value is {SUITE['max_iter']}" in TRACKS
+    assert f"The BP iteration count is {SUITE['max_iter']}." in TRACKS
     assert f"`max_iter` {MAIN_RUN['max_iter']}" in TRACKS and MAIN_RUN["max_iter"] == SUITE["max_iter"]
     assert f"(`{SUITE['version']}`)" in TRACKS
 
@@ -204,13 +204,13 @@ def _baseline_label(name):
 
 
 def test_the_best_baseline_table_matches_the_main_run():
-    rows = table(TRACKS, "Task | Best baseline (draft)")
+    rows = table(TRACKS, "Task | Best baseline")
     best = MAIN_RUN["best_baseline"]
     assert [task_id(r["Task"]) for r in rows] == list(best) == RANKED
     for r in rows:
         task = task_id(r["Task"])
-        assert r["Best baseline (draft)"] == _baseline_label(best[task]["baseline"]), task
-        assert round(number(r["LFR (draft)"]) / 100, 6) == best[task]["lfr"], task
+        assert r["Best baseline"] == _baseline_label(best[task]["baseline"]), task
+        assert round(number(r["LFR"]) / 100, 6) == best[task]["lfr"], task
 
 
 def test_the_readme_task_table_matches_the_suite_and_the_main_run():
@@ -222,8 +222,8 @@ def test_the_readme_task_table_matches_the_suite_and_the_main_run():
         assert int(r["Rounds"]) == distance(suite_task(task)["code"]), task
         assert r["Code"].startswith(f"`{code(task)}`"), task
         assert r["Role"] == ("ranked, reference" if suite_task(task)["role"] == "reference" else "ranked"), task
-        assert int(number(r["Shots per basis (draft)"])) == SUITE["shots_per_basis"][task], task
-        label, lfr = r["Best baseline (draft)"].rsplit(", ", 1)
+        assert int(number(r["Shots per basis"])) == SUITE["shots_per_basis"][task], task
+        label, lfr = r["Best baseline"].rsplit(", ", 1)
         assert label == _baseline_label(MAIN_RUN["best_baseline"][task]["baseline"]), task
         assert round(number(lfr) / 100, 6) == MAIN_RUN["best_baseline"][task]["lfr"], task
 
@@ -243,7 +243,7 @@ def test_the_readme_figures_outside_the_tables_match_their_sources():
     assert f"on {constant('UNSEEN_SHOTS'):,} shots of a distance-3 unrotated surface code" in RULES
     assert f"(`max_iter` {MAIN_RUN['max_iter']}, both bases pooled)" in README
     (nominal,) = set(SUITE["cap_seconds"].values())
-    assert f"The draft time cap is {nominal:,} s per task." in README
+    assert f"The nominal time cap is {nominal:,} s per task." in README
     assert f"the cap is {constant('CAP_MULTIPLIER')}× the wall-clock of serial BP+LSD-0" in README
     assert (f"family-wise α = {constant('FAMILY_ALPHA')} over the {len(RANKED)} ranked tasks. The relative LFR "
             f"reduction is at least {constant('BAR'):.0%} on seed A") in README
@@ -256,7 +256,7 @@ def test_the_readme_figures_outside_the_tables_match_their_sources():
 
 def test_the_tracks_figures_outside_the_tables_match_their_sources():
     assert f"It is one of the {len(RANKED)} ranked tasks of the significance test" in TRACKS
-    assert f"clears the {constant('BAR'):.0%} significance bar" in TRACKS
+    assert f"against the {constant('BAR'):.0%} significance bar" in TRACKS
     assert f"The board commits its circuits at p = {constant('P_REF', BUILD)}," in TRACKS
 
 

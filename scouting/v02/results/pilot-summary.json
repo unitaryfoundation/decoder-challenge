@@ -1,0 +1,876 @@
+{
+ "label": "draft",
+ "stage": "pilot",
+ "rows": [
+  {
+   "code": "102-8-6",
+   "p": 0.002,
+   "decoders": {
+    "bplsd0": {
+     "failures": 0,
+     "shots": 200,
+     "lfr": 0.0,
+     "lfr_95": [
+      0.0,
+      0.018845326377266575
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 0,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 0,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 0.6994455039350107,
+     "seconds_99th": 0.9066559619198779,
+     "seconds_max": 0.947297522000099,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 3,
+     "shots": 1000,
+     "lfr": 0.003,
+     "lfr_95": [
+      0.0010207838811386186,
+      0.008783014053503173
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 2,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 1,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 0.06862503574400278,
+     "seconds_99th": 0.9377299629800381,
+     "seconds_max": 13.602051246999963,
+     "time_ratio": 0.098113484693125
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 6433,
+    "10x": 643
+   }
+  },
+  {
+   "code": "102-8-6",
+   "p": 0.003,
+   "decoders": {
+    "bplsd0": {
+     "failures": 3,
+     "shots": 200,
+     "lfr": 0.015,
+     "lfr_95": [
+      0.00511423779325831,
+      0.04316572879269026
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 1,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 2,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 0.7939285830249991,
+     "seconds_99th": 0.8657113635699948,
+     "seconds_max": 0.948973972999994,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 8,
+     "shots": 1000,
+     "lfr": 0.008,
+     "lfr_95": [
+      0.004059195818806103,
+      0.015706334530980144
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 6,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 2,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 0.12843304795199997,
+     "seconds_99th": 1.91779549279999,
+     "seconds_max": 10.175995948000008,
+     "time_ratio": 0.1617690188992174
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 5668,
+    "10x": 566
+   }
+  },
+  {
+   "code": "102-8-6",
+   "p": 0.004,
+   "decoders": {
+    "bplsd0": {
+     "failures": 13,
+     "shots": 200,
+     "lfr": 0.065,
+     "lfr_95": [
+      0.03837635464915299,
+      0.10801907929906895
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 8,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 5,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 0.625150066980002,
+     "seconds_99th": 0.8006986563000131,
+     "seconds_max": 0.9076293509999687,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 59,
+     "shots": 1000,
+     "lfr": 0.059,
+     "lfr_95": [
+      0.04601429821280047,
+      0.07536090277145915
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 34,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 25,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 0.3963234696419995,
+     "seconds_99th": 7.300528153620015,
+     "seconds_max": 7.749299457000006,
+     "time_ratio": 0.6339653318067668
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 7198,
+    "10x": 719
+   }
+  },
+  {
+   "code": "104-30-8",
+   "p": 0.002,
+   "decoders": {
+    "bplsd0": {
+     "failures": 3,
+     "shots": 200,
+     "lfr": 0.015,
+     "lfr_95": [
+      0.00511423779325831,
+      0.04316572879269026
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 1,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 2,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 3.4942837463899967,
+     "seconds_99th": 4.3047289017399635,
+     "seconds_max": 9.98153076899996,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 7,
+     "shots": 1000,
+     "lfr": 0.007,
+     "lfr_95": [
+      0.0033948684009907646,
+      0.014378315465766588
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 2,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 5,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 0.279348186767001,
+     "seconds_99th": 4.7103784820799675,
+     "seconds_max": 28.454661633,
+     "time_ratio": 0.07994433395845438
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 1287,
+    "10x": 128
+   }
+  },
+  {
+   "code": "104-30-8",
+   "p": 0.003,
+   "decoders": {
+    "bplsd0": {
+     "failures": 24,
+     "shots": 200,
+     "lfr": 0.12,
+     "lfr_95": [
+      0.08197992706375512,
+      0.17234252098296743
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 12,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 12,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 5.030703309209998,
+     "seconds_99th": 7.595301441479942,
+     "seconds_max": 11.811844405000016,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 57,
+     "shots": 1000,
+     "lfr": 0.057,
+     "lfr_95": [
+      0.04425344035871594,
+      0.07313706765948591
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 25,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 32,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 2.9837919167159996,
+     "seconds_99th": 34.51561282591985,
+     "seconds_max": 34.897395983000024,
+     "time_ratio": 0.593116256976117
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 894,
+    "10x": 89
+   }
+  },
+  {
+   "code": "104-30-8",
+   "p": 0.004,
+   "decoders": {
+    "bplsd0": {
+     "failures": 85,
+     "shots": 200,
+     "lfr": 0.425,
+     "lfr_95": [
+      0.3585361254351385,
+      0.49429067352145145
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 40,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 45,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 4.191848569489999,
+     "seconds_99th": 9.965053309470198,
+     "seconds_max": 10.950197008000032,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 320,
+     "shots": 1000,
+     "lfr": 0.32,
+     "lfr_95": [
+      0.29182400898144156,
+      0.3495536240733583
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 157,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 163,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 10.718738495587019,
+     "seconds_99th": 27.857343950310238,
+     "seconds_max": 33.30912658099987,
+     "time_ratio": 2.5570433468428257
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 1073,
+    "10x": 107
+   }
+  },
+  {
+   "code": "128-8-6",
+   "p": 0.002,
+   "decoders": {
+    "bplsd0": {
+     "failures": 1,
+     "shots": 200,
+     "lfr": 0.005,
+     "lfr_95": [
+      0.0008831687156009814,
+      0.02777370439789293
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 1,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 0,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 0.78187182188,
+     "seconds_99th": 1.1198834628999819,
+     "seconds_max": 1.124163995999993,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 4,
+     "shots": 1000,
+     "lfr": 0.004,
+     "lfr_95": [
+      0.0015565881404084308,
+      0.010239556277262253
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 3,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 1,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 0.08543551132900015,
+     "seconds_99th": 0.7764320486499989,
+     "seconds_max": 15.653639378999998,
+     "time_ratio": 0.10927048262664286
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 5755,
+    "10x": 575
+   }
+  },
+  {
+   "code": "128-8-6",
+   "p": 0.003,
+   "decoders": {
+    "bplsd0": {
+     "failures": 9,
+     "shots": 200,
+     "lfr": 0.045,
+     "lfr_95": [
+      0.023852543001492997,
+      0.0832967040018196
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 6,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 3,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 0.7494252920899999,
+     "seconds_99th": 0.9674106285300025,
+     "seconds_max": 1.043209711000003,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 34,
+     "shots": 1000,
+     "lfr": 0.034,
+     "lfr_95": [
+      0.024431348663226313,
+      0.04713519024531107
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 16,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 18,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 0.4902214980569997,
+     "seconds_99th": 12.529625441939995,
+     "seconds_max": 12.61634383500001,
+     "time_ratio": 0.6541299089197647
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 6004,
+    "10x": 600
+   }
+  },
+  {
+   "code": "128-8-6",
+   "p": 0.004,
+   "decoders": {
+    "bplsd0": {
+     "failures": 22,
+     "shots": 200,
+     "lfr": 0.11,
+     "lfr_95": [
+      0.07377244460125303,
+      0.1609269099730149
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 9,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 13,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 0.9661381001900002,
+     "seconds_99th": 1.2913245615300388,
+     "seconds_max": 1.8395917340001233,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 126,
+     "shots": 1000,
+     "lfr": 0.126,
+     "lfr_95": [
+      0.10685291068700914,
+      0.14800950466018614
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 61,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 65,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 2.3915215642870025,
+     "seconds_99th": 13.01819134177002,
+     "seconds_max": 13.09556112600012,
+     "time_ratio": 2.4753413242027067
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 4657,
+    "10x": 465
+   }
+  },
+  {
+   "code": "130-14-6",
+   "p": 0.002,
+   "decoders": {
+    "bplsd0": {
+     "failures": 2,
+     "shots": 200,
+     "lfr": 0.01,
+     "lfr_95": [
+      0.0027466581335444384,
+      0.0357217617161768
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 1,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 1,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 0.502468693175,
+     "seconds_99th": 0.8005407918600014,
+     "seconds_max": 0.8196978399999963,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 2,
+     "shots": 1000,
+     "lfr": 0.002,
+     "lfr_95": [
+      0.000548643588120728,
+      0.007262807863492177
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 1,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 1,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 0.03182084176400043,
+     "seconds_99th": 0.3099366824900091,
+     "seconds_max": 5.448505522000005,
+     "time_ratio": 0.06332900376923156
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 8955,
+    "10x": 895
+   }
+  },
+  {
+   "code": "130-14-6",
+   "p": 0.003,
+   "decoders": {
+    "bplsd0": {
+     "failures": 8,
+     "shots": 200,
+     "lfr": 0.04,
+     "lfr_95": [
+      0.020405632066152306,
+      0.07693206820093293
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 5,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 3,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 0.5857645596300002,
+     "seconds_99th": 0.8637765991599967,
+     "seconds_max": 1.0271856220000046,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 21,
+     "shots": 1000,
+     "lfr": 0.021,
+     "lfr_95": [
+      0.013775739567924286,
+      0.03189029506123752
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 13,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 8,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 0.15447092492100042,
+     "seconds_99th": 4.520898056309997,
+     "seconds_max": 9.544066917999999,
+     "time_ratio": 0.263708212423388
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 7682,
+    "10x": 768
+   }
+  },
+  {
+   "code": "130-14-6",
+   "p": 0.004,
+   "decoders": {
+    "bplsd0": {
+     "failures": 16,
+     "shots": 200,
+     "lfr": 0.08,
+     "lfr_95": [
+      0.049840585889759974,
+      0.12598948826714396
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 5,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 11,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 0.8495791436100005,
+     "seconds_99th": 1.2813035635099934,
+     "seconds_max": 1.7682222979999977,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 92,
+     "shots": 1000,
+     "lfr": 0.092,
+     "lfr_95": [
+      0.07561389956796885,
+      0.11150873535624412
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 50,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 42,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 0.5333018470280002,
+     "seconds_99th": 9.540992171260008,
+     "seconds_max": 12.504555106999987,
+     "time_ratio": 0.62772473999528
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 5296,
+    "10x": 529
+   }
+  },
+  {
+   "code": "90-4-9",
+   "p": 0.003,
+   "decoders": {
+    "bplsd0": {
+     "failures": 0,
+     "shots": 200,
+     "lfr": 0.0,
+     "lfr_95": [
+      0.0,
+      0.018845326377266575
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 0,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 0,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 1.2388274608599998,
+     "seconds_99th": 1.583527313669989,
+     "seconds_max": 1.8741580389999797,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 0,
+     "shots": 1000,
+     "lfr": 0.0,
+     "lfr_95": [
+      0.0,
+      0.0038267584855551234
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 0,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 0,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 0.24219543858,
+     "seconds_99th": 6.337992178789997,
+     "seconds_max": 15.29202982999999,
+     "time_ratio": 0.195503769679005
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 3632,
+    "10x": 363
+   }
+  },
+  {
+   "code": "90-4-9",
+   "p": 0.004,
+   "decoders": {
+    "bplsd0": {
+     "failures": 8,
+     "shots": 200,
+     "lfr": 0.04,
+     "lfr_95": [
+      0.020405632066152306,
+      0.07693206820093293
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 4,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 4,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 1.438777582694996,
+     "seconds_99th": 2.968591386489825,
+     "seconds_max": 5.8772626349999655,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 24,
+     "shots": 1000,
+     "lfr": 0.024,
+     "lfr_95": [
+      0.016180168466636995,
+      0.03546290561161149
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 16,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 8,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 1.3530836287319974,
+     "seconds_99th": 16.125775985739978,
+     "seconds_max": 16.21094157399989,
+     "time_ratio": 0.9404397489968644
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 3127,
+    "10x": 312
+   }
+  },
+  {
+   "code": "90-4-9",
+   "p": 0.005,
+   "decoders": {
+    "bplsd0": {
+     "failures": 22,
+     "shots": 200,
+     "lfr": 0.11,
+     "lfr_95": [
+      0.07377244460125303,
+      0.1609269099730149
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 15,
+       "shots": 100
+      },
+      "Z": {
+       "failures": 7,
+       "shots": 100
+      }
+     },
+     "seconds_per_shot": 1.5648253053199936,
+     "seconds_99th": 3.7643101673700046,
+     "seconds_max": 6.233594235000055,
+     "time_ratio": 1.0
+    },
+    "relay_nconv1": {
+     "failures": 158,
+     "shots": 1000,
+     "lfr": 0.158,
+     "lfr_95": [
+      0.13670765691270592,
+      0.1819098458914138
+     ],
+     "by_basis": {
+      "X": {
+       "failures": 102,
+       "shots": 500
+      },
+      "Z": {
+       "failures": 56,
+       "shots": 500
+      }
+     },
+     "seconds_per_shot": 4.853864036355,
+     "seconds_99th": 16.234011705670017,
+     "seconds_max": 16.268105688000105,
+     "time_ratio": 3.1018568142099574
+    }
+   },
+   "chunks": 4,
+   "chunks_planned": 4,
+   "shots_per_basis_in_shard": {
+    "1x": 2875,
+    "10x": 287
+   }
+  }
+ ]
+}

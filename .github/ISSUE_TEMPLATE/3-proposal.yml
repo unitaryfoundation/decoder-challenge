@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: >-
-        Until the v0.1 freeze, tasks, caps and baselines can still change. After it, a frozen task is
+        The v0.1 suite is frozen, and a frozen task is
         never edited: a change to it becomes a new task version, which resets the attempt counts on that
         task alone (RULES.md, "Significant records").
   - type: dropdown

@@ -23,9 +23,12 @@ import site_pages  # noqa: E402
 import site_refs  # noqa: E402
 
 
-def tree(tmp):
+def tree(tmp, frozen=False):
+    """A small repository around the live suite and leaders, draft unless `frozen`: a new suite version
+    starts as a draft again, so the draft pages stay tested after a freeze."""
     (tmp / "suite").mkdir()
-    shutil.copy(ROOT / "suite" / "suite.json", tmp / "suite" / "suite.json")
+    suite = json.loads((ROOT / "suite" / "suite.json").read_text())
+    (tmp / "suite" / "suite.json").write_text(json.dumps(dict(suite, frozen=frozen)))
     (tmp / "board" / "results").mkdir(parents=True)
     shutil.copy(ROOT / "board" / "leaders.json", tmp / "board" / "leaders.json")
     return tmp
@@ -355,14 +358,13 @@ def test_frozen_and_draft_banners(tmp_path):
         assert "<div class=draftbar>" in read(tmp_path, page)
     frozen = tmp_path / "frozen"
     frozen.mkdir()
-    root = tree(frozen)
-    suite = json.loads((root / "suite" / "suite.json").read_text())
-    suite["frozen"] = True
-    (root / "suite" / "suite.json").write_text(json.dumps(suite))
-    build.build(frozen / "out", root=root)
+    build.build(frozen / "out", root=tree(frozen, frozen=True))
     for page in ("index.html", "rules.html", "references.html", f"tasks/{SURF}.html"):
         assert "draftbar" not in (frozen / "out" / page).read_text()
     assert json.loads((frozen / "out" / "leaderboard.json").read_text())["draft"] is False
+    task = (frozen / "out" / "tasks" / f"{SURF}.html").read_text()
+    assert "the best pinned baseline" in task and "provisional until freeze" not in task
+    assert "explains what that means for an entry" not in (frozen / "out" / "index.html").read_text()
 
 
 def test_references_come_from_the_build_root(tmp_path):
@@ -903,11 +905,30 @@ def test_cards_and_task_pages_show_the_freeze_runs_baselines_as_draft(tmp_path):
 DETECT = "Smallest detectable improvement"
 
 
+def test_the_detection_table_in_the_rules_matches_the_suite_and_the_confirm_runs():
+    suite = json.loads((ROOT / "suite" / "suite.json").read_text())
+    best = json.loads((ROOT / "freeze" / "main_run.json").read_text())["best_baseline"]
+    rows = re.findall(r"^\| `([\w.-]+)` \| ([\d,]+) \| [^|]+ \| ([\d.]+)% \| ([\d,]+) \| ([\d.]+)% \| ([\d.]+)% \| [\d.]+ \|$",
+                      (ROOT / "RULES.md").read_text(), re.M)
+    assert [r[0] for r in rows] == list(suite["shots_per_basis"])
+    for task, shots, lfr, failures, near, far in rows:
+        assert int(shots.replace(",", "")) == suite["shots_per_basis"][task]
+        assert float(lfr) == pytest.approx(100 * best[task]["lfr"])
+        expected = 2 * suite["shots_per_basis"][task] * suite["shards"] * best[task]["lfr"]
+        assert int(failures.replace(",", "")) == round(expected)
+        for shown, r in ((near, 0.3), (far, 1.0)):
+            assert float(shown) == pytest.approx(100 * site_limits.mde(expected, r), abs=0.0501)
+
+
+def test_the_chance_of_a_record_never_exceeds_one():
+    assert all(site_limits.record_power(f, 1.0, 1.0) <= 1 for f in (*range(20, 400, 7), 658, 2_000))
+
+
 def test_cards_and_task_pages_show_the_improvement_the_budget_can_detect(tmp_path):
     root = tree(tmp_path)
     build.build(tmp_path / "out", root=root)
     assert DETECT not in read(tmp_path, "index.html")  # no rate for the leader yet
-    assert "published at freeze" in read(tmp_path, f"tasks/{QL}.html")
+    assert "unknown while the leader has no failure rate" in read(tmp_path, f"tasks/{QL}.html")
     (root / "freeze").mkdir()
     shutil.copy(ROOT / "freeze" / "main_run.json", root / "freeze" / "main_run.json")
     board = site_data.load_board(root)

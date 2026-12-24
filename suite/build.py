@@ -50,6 +50,7 @@ import math
 import pathlib
 import subprocess
 import sys
+from statistics import NormalDist
 
 import stim
 
@@ -97,6 +98,7 @@ def rescale(circuit, p):
 # idle_readout is a second error, on top of it, where another qubit is measured or reset in that time.
 RATES = {"gate1", "gate2", "reset", "measure", "idle", "idle_readout"}
 RECIPES = {"si1000": set(), "biased": {"bias"}, "heralded_erasure": {"erasure_fraction"}}  # what each adds
+UNEVEN = {"model", "sigma", "seed"}  # the one recipe that keeps the reference channels, so it names no rates
 ANNOTATIONS = {"DETECTOR", "OBSERVABLE_INCLUDE", "QUBIT_COORDS", "TICK"}
 RESETS = {"R", "RX", "RY"}
 ARG_DIGITS = 6  # stim writes a circuit's arguments with no more significant digits than this
@@ -109,8 +111,15 @@ def _arg(x):
 def check_recipe(noise):
     """Refuse a recipe that leaves a parameter out, names an unknown one, or gives one a value it cannot take."""
     model = noise.get("model")
+    if model == "uneven":
+        sigma, seed = noise.get("sigma"), noise.get("seed")
+        if set(noise) != UNEVEN:
+            raise ValueError(f"uneven: noise must name exactly {sorted(UNEVEN)}, not {sorted(noise)}")
+        if type(sigma) not in (int, float) or not 0 < sigma < math.inf or type(seed) is not int:
+            raise ValueError(f"uneven: sigma must be a number above 0 and seed a whole number, not {sigma!r} and {seed!r}")
+        return
     if model not in RECIPES:
-        raise ValueError(f"unknown noise model {model!r}: use one of {sorted(RECIPES)}, "
+        raise ValueError(f"unknown noise model {model!r}: use one of {sorted([*RECIPES, 'uneven'])}, "
                          "or leave noise out for the uniform one")
     for what, got, want in (("noise", set(noise), {"model", "rates"} | RECIPES[model]),
                             ("noise rates", set(noise.get("rates", {})), RATES)):
@@ -160,6 +169,28 @@ def _qubits(inst):
     return [] if inst.name in ANNOTATIONS else [t.value for t in inst.targets_copy()]
 
 
+def _uneven(circuit, sigma, seed):
+    """The circuit with every channel's rate multiplied by a fixed factor of its own qubit, or pair of qubits.
+
+    The factors are log-normal with mean 1: exp(sigma z - sigma^2 / 2), with z a standard normal number drawn
+    from the SHA-256 of the seed, the channel's name and its qubits. So a qubit keeps its factor for a channel in
+    every round, and a pair in either order. stim refuses a rate that this takes past a channel's limit."""
+    out = stim.Circuit()
+    for inst in circuit:
+        gate, args = stim.gate_data(inst.name), inst.gate_args_copy()
+        if not gate.is_noisy_gate or not args:
+            out.append(inst)
+            continue
+        targets, width = inst.targets_copy(), 2 if gate.is_two_qubit_gate else 1
+        for i in range(0, len(targets), width):
+            qubits = targets[i:i + width]
+            key = json.dumps([seed, inst.name, sorted(t.value for t in qubits)])
+            u = (int(hashlib.sha256(key.encode()).hexdigest()[:12], 16) + 0.5) / 16 ** 12
+            factor = math.exp(sigma * NormalDist().inv_cdf(u) - sigma ** 2 / 2)
+            out.append(stim.CircuitInstruction(inst.name, qubits, [_arg(a * factor) for a in args], tag=inst.tag))
+    return out
+
+
 def noisy(circuit, p, noise):
     """The circuit with its reference noise replaced by the recipe `noise`, at the physical rate p.
 
@@ -177,10 +208,15 @@ def noisy(circuit, p, noise):
                       depolarizes. After a two-qubit gate each of its qubits is erased independently, with
                       that probability. Resets and measurements only flip.
 
+    uneven            {"model": "uneven", "sigma": ..., "seed": ...}, with no rates: the reference channels where
+                      they are, at a mean rate of p, uneven from one qubit or pair to the next. See _uneven().
+
     An erasure's herald is a measurement record, so every later record index is rewritten. Each herald is
     also a detector, after all the circuit's own, whose numbers stay the same.
     """
     check_recipe(noise)
+    if noise["model"] == "uneven":
+        return _uneven(rescale(circuit, p), noise["sigma"], noise["seed"])
     circuit = rescale(circuit, P_REF).without_noise()  # rescale only checks here
     rate = {k: x * p for k, x in noise["rates"].items()}
     layers = _layers(circuit)
