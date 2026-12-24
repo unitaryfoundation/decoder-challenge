@@ -9,29 +9,36 @@
   {"id": "qldpc-memory.90-4-9-x-p0.004", "track": "qldpc-memory", "code": "90-4-9", "basis": "X", "p": 0.004, "role": "scored", "redundancy": 2},
   {"id": "qldpc-memory.90-4-9-z-p0.004", "track": "qldpc-memory", "code": "90-4-9", "basis": "Z", "p": 0.004, "role": "scored", "redundancy": 2},
   {"id": "qldpc-memory.104-30-8-x-p0.003", "track": "qldpc-memory", "code": "104-30-8", "basis": "X", "p": 0.003, "role": "scored", "redundancy": 2},
-  {"id": "qldpc-memory.104-30-8-z-p0.003", "track": "qldpc-memory", "code": "104-30-8", "basis": "Z", "p": 0.003, "role": "scored", "redundancy": 2}
+  {"id": "qldpc-memory.104-30-8-z-p0.003", "track": "qldpc-memory", "code": "104-30-8", "basis": "Z", "p": 0.003, "role": "scored", "redundancy": 2},
+  {"id": "qldpc-memory.37-1-7-x-p0.003", "track": "qldpc-memory", "code": "37-1-7", "basis": "X", "p": 0.003, "role": "scored", "redundancy": 0,
+   "source": {"generator": "color_code:superdense_memory_x", "distance": 7, "rounds": 7}},
+  {"id": "qldpc-memory.37-1-7-z-p0.003", "track": "qldpc-memory", "code": "37-1-7", "basis": "Z", "p": 0.003, "role": "scored", "redundancy": 0,
+   "source": {"generator": "color_code:superdense_memory_z", "distance": 7, "rounds": 7}}
  ],
  "categories": {
-  "_status": "Estimates, not measurements in the worker container. Shots per basis are what the category's cap holds in 9,000 s, from serial BP+LSD-0's time in the scouting jobs (scouting/v02/RANKED.md); baselines are decoders of baselines/baselines.py, the best one scouted within the category's time. freeze/scout_ranked.json holds the runs that replace both.",
+  "_status": "Estimates, not measurements in the worker container. Shots per basis are what the category's cap holds in 9,000 s, from serial BP+LSD-0's time in the scouting jobs (scouting/v02/RANKED.md); baselines are decoders of baselines/baselines.py, the best one scouted within the category's time. freeze/scout_ranked.json holds the runs that replace both, and freeze/scout_color.json those of the color code (scouting/v02/COLOR.md).",
   "1x": {
    "cap_multiplier": 1,
    "shots_per_basis": {
     "qldpc-memory.102-8-6": 5300,
     "qldpc-memory.130-14-6": 6900,
     "qldpc-memory.90-4-9": 3200,
-    "qldpc-memory.104-30-8": 1100
+    "qldpc-memory.104-30-8": 1100,
+    "qldpc-memory.37-1-7": 6800
    },
    "cap_seconds": {
     "qldpc-memory.102-8-6": 9000,
     "qldpc-memory.130-14-6": 9000,
     "qldpc-memory.90-4-9": 9000,
-    "qldpc-memory.104-30-8": 9000
+    "qldpc-memory.104-30-8": 9000,
+    "qldpc-memory.37-1-7": 9000
    },
    "baselines": {
     "qldpc-memory.102-8-6": "relay_nconv1",
     "qldpc-memory.130-14-6": "relay_nconv1",
     "qldpc-memory.90-4-9": "bplsd",
-    "qldpc-memory.104-30-8": "relay_nconv1"
+    "qldpc-memory.104-30-8": "relay_nconv1",
+    "qldpc-memory.37-1-7": "relay_nconv1"
    }
   },
   "10x": {
@@ -39,17 +46,20 @@
    "shots_per_basis": {
     "qldpc-memory.102-8-6": 530,
     "qldpc-memory.130-14-6": 690,
-    "qldpc-memory.90-4-9": 320
+    "qldpc-memory.90-4-9": 320,
+    "qldpc-memory.37-1-7": 680
    },
    "cap_seconds": {
     "qldpc-memory.102-8-6": 9000,
     "qldpc-memory.130-14-6": 9000,
-    "qldpc-memory.90-4-9": 9000
+    "qldpc-memory.90-4-9": 9000,
+    "qldpc-memory.37-1-7": 9000
    },
    "baselines": {
     "qldpc-memory.102-8-6": "relaybp",
     "qldpc-memory.130-14-6": "relaybp",
-    "qldpc-memory.90-4-9": "bplsd"
+    "qldpc-memory.90-4-9": "bplsd",
+    "qldpc-memory.37-1-7": "relay_nconv1"
    }
   }
  }

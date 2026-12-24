@@ -172,6 +172,6 @@ def test_timing_builds_the_pair_and_uses_the_freezes_container_timing(ranked, mo
 def test_the_workflow_offers_every_stage_and_the_configs_it_checks():
     text = (ROOT / ".github" / "workflows" / "scout.yml").read_text()
     assert f"options: [{', '.join(scout.STAGES)}]" in text and f"in {'|'.join(scout.STAGES)})" in text
-    for name in ("scout", "scout_ranked"):
+    for name in ("scout", "scout_ranked", "scout_color"):
         assert (ROOT / "freeze" / f"{name}.json").is_file()
-    assert "options: [scout, scout_ranked]" in text and "in scout|scout_ranked)" in text
+    assert "options: [scout, scout_ranked, scout_color]" in text and "in scout|scout_ranked|scout_color)" in text

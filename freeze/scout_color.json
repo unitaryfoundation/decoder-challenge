@@ -1,47 +1,78 @@
 {
- "_comment": "The 2D color code candidate of v0.2 (issue #181), run by `freeze/scout.py --config freeze/scout_color.json`. Same form as scout.json, and as unofficial: nothing in v0.1 reads it, and the scout workflow does not either. The circuit is the superdense one of suite/color_code.py, with d rounds and the suite's uniform noise; source_sha256 is the generated circuit at the reference rate, p = 0.001.",
- "seed_range": "v02_scout",
+ "_comment": "Tuning, confirming and timing the baselines of the ranked 2D color code task of v0.2 (issue #181), run by `freeze/scout.py --config freeze/scout_color.json`. Same form as scout_ranked.json, and as unofficial: nothing in v0.1 reads it. The circuit is the superdense one of suite/color_code.py, with d rounds and the suite's uniform noise; source_sha256 is the generated circuit at the reference rate, p = 0.001. scout: every setting on the same fresh shots. confirm: the picks, on other fresh shots; its lists are filled in from the scout stage, and until then it plans no job. timing: serial BP+LSD-0 and the picks in the worker container, for the shot budgets and caps. relay_n1_g035_bb is baselines.relay_nconv1, relay_n30_g010_bb is the pinned relaybp, and vibelsd has the settings of its paper.",
+ "seed_range": "v02_tune",
  "reference": "bplsd0",
  "decoders": {
   "bplsd0": "bplsd",
   "bposd0": "bposd",
-  "relaybp": "relaybp"
+  "relay_n1_g010_bb": "relay_n1_g010_bb",
+  "relay_n1_g035_bb": "relay_n1_g035_bb",
+  "relay_n1_g065_bb": "relay_n1_g065_bb",
+  "relay_n1_g035_sf": "relay_n1_g035_sf",
+  "relay_n1_g065_sf": "relay_n1_g065_sf",
+  "relay_n5_g035_bb": "relay_n5_g035_bb",
+  "relay_n5_g065_sf": "relay_n5_g065_sf",
+  "relay_n10_g065_sf": "relay_n10_g065_sf",
+  "relay_n30_g010_bb": "relaybp",
+  "relay_n30_g035_bb": {"stop_nconv": 30, "gamma0": 0.35, "interval": "bb"},
+  "relay_n30_g065_sf": {"stop_nconv": 30, "gamma0": 0.65, "interval": "sf"},
+  "vibelsd_l8_m1": "vibelsd_l8_m1",
+  "vibelsd_l32_m1": "vibelsd_l32_m1",
+  "vibelsd": "vibelsd",
+  "vibelsd_l64_m10": "vibelsd_l64_m10",
+  "vibelsd_l128_m40": "vibelsd_l128_m40"
  },
- "pilot": {"decoder": "relaybp", "chunk": 100, "chunks": 2, "reference_shots": 50},
+ "pilot": {
+  "decoder": "relay_n1_g035_bb",
+  "chunk": 250,
+  "chunks": 2,
+  "reference_shots": 50
+ },
  "scout": {
   "chunk": 100,
   "chunks": 10,
   "chunks_per_job": 1,
-  "rates": {"37-1-7": [0.003], "61-1-9": []}
+  "rates": {
+   "37-1-7": [0.003]
+  }
+ },
+ "confirm": {
+  "chunk": 100,
+  "chunks": 20,
+  "chunks_per_job": 2,
+  "rates": {},
+  "decoders": {}
+ },
+ "timing": {
+  "repeats": 5,
+  "target_seconds": 600,
+  "rates": {
+   "37-1-7": [0.003]
+  },
+  "decoders": {
+   "37-1-7": ["relay_n1_g035_bb", "relay_n30_g010_bb", "vibelsd"]
+  }
  },
  "codes": {
   "37-1-7": {
    "family": "2D color code, superdense circuit",
-   "name": "color-memory",
    "rates": [0.002, 0.003, 0.004],
    "redundancy": {"X": 0, "Z": 0},
    "source": {
     "X": {"generator": "color_code:superdense_memory_x", "distance": 7, "rounds": 7},
     "Z": {"generator": "color_code:superdense_memory_z", "distance": 7, "rounds": 7}
    },
-   "source_sha256": {
-    "X": "2dbd9cbadbe7f536078d6bcf6d17bc81f46fcd53743a2f1efc5625a2cd9d3a6e",
-    "Z": "deb58f8a2fa130afcf3d22a1459df3bdfd2089e26385ff0eddade1dd46e88c81"
-   }
+   "source_sha256": {"X": "2dbd9cbadbe7f536078d6bcf6d17bc81f46fcd53743a2f1efc5625a2cd9d3a6e", "Z": "deb58f8a2fa130afcf3d22a1459df3bdfd2089e26385ff0eddade1dd46e88c81"}
   },
   "61-1-9": {
    "family": "2D color code, superdense circuit",
-   "name": "color-memory",
    "rates": [0.002, 0.003, 0.004],
    "redundancy": {"X": 0, "Z": 0},
    "source": {
     "X": {"generator": "color_code:superdense_memory_x", "distance": 9, "rounds": 9},
     "Z": {"generator": "color_code:superdense_memory_z", "distance": 9, "rounds": 9}
    },
-   "source_sha256": {
-    "X": "45955527c64171ae780139de2f739fccbceb4fbedd6d866c3ba5ad46d15dd0b9",
-    "Z": "a69c57f73e9430878944670781996a78964e721fb660c2c3400fef997c5cd4b1"
-   }
+   "source_sha256": {"X": "45955527c64171ae780139de2f739fccbceb4fbedd6d866c3ba5ad46d15dd0b9", "Z": "a69c57f73e9430878944670781996a78964e721fb660c2c3400fef997c5cd4b1"}
   }
  }
 }

@@ -11,6 +11,7 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 
 ### Tasks
 
 - Four more ranked tasks on the `qldpc-memory` track: `[[102,8,6]]` at p = 0.0035, `[[130,14,6]]` at 0.003, `[[90,4,9]]` at 0.004 and `[[104,30,8]]` at 0.003. The last is ranked in the 1x time category only. They are defined in `suite/next.json`, with draft budgets, caps and baselines. The four v0.1 tasks stay ranked ([#215](https://github.com/unitaryfoundation/decoder-challenge/issues/215)).
+- A ranked 2D color code task, `[[37,1,7]]` at p = 0.003, on the `qldpc-memory` track, in both time categories. It is in `suite/next.json` too, with draft budgets, caps and baselines ([#181](https://github.com/unitaryfoundation/decoder-challenge/issues/181)).
 
 ### Judging
 

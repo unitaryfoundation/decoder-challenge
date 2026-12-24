@@ -7,7 +7,7 @@ name: scout
 # A stage runs on a push to a branch named scout/<stage>-<anything> (pilot,
 # scout, confirm or timing), or by hand. freeze/scout.py turns a config into
 # the job matrix, so the jobs are fixed by the commit: freeze/scout.json, or by
-# hand also scout_ranked.json (issue #215). Each job uploads its receipts and
+# hand also scout_ranked.json (issue #215) or scout_color.json (issue #181). Each job uploads its receipts and
 # per-shot arrays; the merge job pools them and uploads the summary. timing runs
 # the decoders in the worker container, the way measure.yml does.
 on:
@@ -24,7 +24,7 @@ on:
         description: the file under freeze/ that fixes the jobs
         required: true
         type: choice
-        options: [scout, scout_ranked]
+        options: [scout, scout_ranked, scout_color]
         default: scout
 
 permissions:
@@ -61,7 +61,7 @@ jobs:
           if [ -z "$stage" ]; then stage="${REF_NAME#scout/}"; stage="${stage%%-*}"; fi
           case "$stage" in pilot|scout|confirm|timing) ;; *) echo "unknown stage: $stage"; exit 1;; esac
           config="${INPUT_CONFIG:-scout}"
-          case "$config" in scout|scout_ranked) ;; *) echo "unknown config: $config"; exit 1;; esac
+          case "$config" in scout|scout_ranked|scout_color) ;; *) echo "unknown config: $config"; exit 1;; esac
           matrix="$(python3 freeze/scout.py --config "freeze/$config.json" plan "$stage")"
           echo "config=freeze/$config.json" >> "$GITHUB_OUTPUT"
           echo "stage=$stage" >> "$GITHUB_OUTPUT"
