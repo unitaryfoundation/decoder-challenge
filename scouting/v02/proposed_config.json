@@ -1,0 +1,123 @@
+{
+ "_comment": "PROPOSAL ONLY. Nothing reads this file. It is the configuration of the v0.2 scouting runs (issues #186, #135, #27 item 3), kept apart from freeze/params.json, which must not change while the v0.1 confirm run is in use. The rates are the first guesses for the rate pilot, which picks the one or two rates the other stages use.",
+ "source_commit": "37ec41ae428ec91c8540c14d4b4b8aaad6dbb69b",
+ "seed_range": {
+  "name": "v02_scout",
+  "base": 7600000000
+ },
+ "decoders": {
+  "bplsd0": "baselines:bplsd, the reference both caps are measured against",
+  "relay_nconv1": "baselines:relay_nconv1, the candidate for the 1x tier",
+  "relay_n30_g010_bb": "stop_nconv 30, gamma0 0.1, interval bb (freeze/params.json tune.grid), the candidate for the 10x tier"
+ },
+ "caps": [1, 10],
+ "rate_pilot": {
+  "decoder": "relay_nconv1",
+  "shots_per_basis": 500
+ },
+ "scout": {
+  "shots_per_basis": 2000,
+  "chunk": 250
+ },
+ "codes": {
+  "102-8-6": {
+   "wave": 1,
+   "family": "open-boundary planar",
+   "rates": [0.002, 0.003, 0.004],
+   "redundancy": {
+    "X": 0,
+    "Z": 0
+   }
+  },
+  "128-8-6": {
+   "wave": 1,
+   "family": "open-boundary planar, published instance",
+   "rates": [0.002, 0.003, 0.004],
+   "redundancy": {
+    "X": 0,
+    "Z": 0
+   }
+  },
+  "104-30-8": {
+   "wave": 1,
+   "family": "weight 8, k > 12, not two-block",
+   "rates": [0.002, 0.003, 0.004],
+   "redundancy": {
+    "X": 2,
+    "Z": 2
+   }
+  },
+  "130-14-6": {
+   "wave": 1,
+   "family": "issue #135",
+   "rates": [0.002, 0.003, 0.004],
+   "redundancy": {
+    "X": 2,
+    "Z": 2
+   }
+  },
+  "90-4-9": {
+   "wave": 1,
+   "family": "issue #135",
+   "rates": [0.003, 0.004, 0.005],
+   "redundancy": {
+    "X": 2,
+    "Z": 2
+   }
+  },
+  "123-8-7": {
+   "wave": 2,
+   "family": "open-boundary planar",
+   "rates": [0.002, 0.003, 0.004],
+   "redundancy": {
+    "X": 0,
+    "Z": 0
+   }
+  },
+  "64-18-8": {
+   "wave": 2,
+   "family": "weight 8, k > 12, two-block",
+   "rates": [0.0015, 0.002, 0.003],
+   "redundancy": {
+    "X": 9,
+    "Z": 9
+   }
+  },
+  "150-30-8": {
+   "wave": 2,
+   "family": "weight 6, k > 12",
+   "rates": [0.0015, 0.002, 0.003],
+   "redundancy": {
+    "X": 0,
+    "Z": 0
+   }
+  },
+  "96-4-10": {
+   "wave": 2,
+   "family": "issue #135",
+   "rates": [0.003, 0.004, 0.005],
+   "redundancy": {
+    "X": 2,
+    "Z": 2
+   }
+  },
+  "150-30-10": {
+   "wave": 3,
+   "family": "weight 9, k > 12, not two-block",
+   "rates": [0.001, 0.0015, 0.002],
+   "redundancy": {
+    "X": 0,
+    "Z": 0
+   }
+  },
+  "144-12-12": {
+   "wave": 3,
+   "family": "issue #135",
+   "rates": [0.003, 0.004, 0.005],
+   "redundancy": {
+    "X": 6,
+    "Z": 6
+   }
+  }
+ }
+}
