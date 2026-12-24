@@ -293,9 +293,10 @@ def test_instance_specific_claim_never_touches_the_other_leader(tmp_path):
     assert v["significant_record"] and "replaces_instance_specific" not in v
 
 
-def test_draft_suite_provides_provisional_budgets_and_labels_envelopes_draft(tmp_path):
-    s = evaluate.suite()
-    assert s["frozen"] is False
+@pytest.mark.parametrize("frozen, label", [(False, "draft"), (True, "official")])
+def test_the_suite_has_a_budget_for_every_task_and_its_status_labels_envelopes(tmp_path, monkeypatch, frozen, label):
+    s = dict(evaluate.suite(), frozen=frozen)
+    monkeypatch.setattr(evaluate, "suite", lambda: s)
     assert s["max_iter"] == 30
     for task in evaluate.ranked_tasks():
         assert isinstance(s["shots_per_basis"][task], int) and s["shots_per_basis"][task] > 0
@@ -303,9 +304,9 @@ def test_draft_suite_provides_provisional_budgets_and_labels_envelopes_draft(tmp
     rec = result(TASK, "A", 900, 1000, wins=200, losses=100)
     rec["label"] = "official"
     write(tmp_path, rec)
-    write(tmp_path, result(TASK, "B", 450, 500, wins=100, losses=50))
+    write(tmp_path, dict(result(TASK, "B", 450, 500, wins=100, losses=50), label="official"))
     env = adjudicate(tmp_path, "final")
-    assert env["label"] == "draft"
+    assert env["label"] == label
     assert env["task_version"] == s["version"]
 
 

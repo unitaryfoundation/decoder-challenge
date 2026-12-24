@@ -155,6 +155,43 @@ def test_the_builder_builds_checks_and_pins_the_named_tasks(tiny, monkeypatch, c
     assert build.main([*args, "all"]) == 1 and "plain.9-1-3-x-p0.004 dem_sha256" in capsys.readouterr().err
 
 
+def test_the_live_erasure_task_gives_the_decoder_one_detector_for_every_flag():
+    e = reported.entry_of("erasure.49-1-7")
+    ranked = json.loads(reported.SUITE_MANIFEST.read_text())["tasks"]
+    for nominal, sampled in reported.models(e):
+        assert nominal is sampled
+        b = nominal["basis"].lower()
+        # Seven rounds of 168 CX, and a flag for each qubit of each.
+        assert reported.manifest()[nominal["id"]]["detectors"] == ranked[f"surface-memory.49-1-7-{b}-p0.002"]["detectors"] + 2 * 7 * 168
+
+
+def test_the_live_uneven_task_decodes_with_the_ranked_model_and_samples_another():
+    e, pinned = reported.entry_of("uneven-rates.49-1-7"), reported.manifest()
+    ranked = json.loads(reported.SUITE_MANIFEST.read_text())["tasks"]
+    for nominal, sampled in reported.models(e):
+        own = ranked[f"surface-memory.49-1-7-{nominal['basis'].lower()}-p0.002"]
+        assert pinned[nominal["id"]]["dem_sha256"] == own["dem_sha256"] != pinned[sampled["id"]]["dem_sha256"]
+    # So an entry made for the ranked surface task decodes it, and never the erasure one.
+    assert reported.for_run(["surface-memory"], "instance_specific", ["surface-memory.49-1-7"]) == [e["name"]]
+    assert reported.for_run(["qldpc-memory"], "instance_specific", ["qldpc-memory.72-12-6"]) == []
+
+
+def test_every_surface_baseline_reads_a_decomposed_erasure_model_and_belief_propagation_uses_the_flags():
+    sys.path.insert(0, str(ROOT / "baselines"))
+    import baselines
+    task = {**reported.tasks(HERALDED)[0], "track": "surface-memory", "p": 0.03,
+            "noise": reported.entry_of("erasure.49-1-7")["noise"]}
+    circuit = build.noisy(stim.Circuit(build.source_circuit(task, None, None)[0]), task["p"], task["noise"])
+    dem = stim.DetectorErrorModel(build.dem_text(circuit.detector_error_model(**build.dem_options(task))))
+    dets, obs = circuit.compile_detector_sampler(seed=5).sample(400, separate_observables=True, bit_packed=True)
+    failures = {}
+    for b in (b for b in SUITE["baselines"].values() if "surface-memory" in b["tracks"]):
+        decoder = getattr(baselines, b["module"].split(":")[1]).compile_decoder_for_dem(dem=dem)
+        failures[b["module"]] = int((decoder.decode_shots_bit_packed(bit_packed_detection_event_data=dets) != obs).sum())
+    matching = failures.pop("baselines:pymatching")  # it reads the flags as detectors of their own, linked to nothing
+    assert len(failures) == 4 and max(failures.values()) < 0.7 * matching, (failures, matching)
+
+
 # ---------------------------------------------------------------- never ranked
 
 def test_no_reader_of_the_ranked_tasks_takes_a_reported_one(tmp_path, monkeypatch):

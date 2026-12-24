@@ -7,7 +7,9 @@ The last tests pin that a v0.1 task goes through none of this."""
 
 import importlib.util
 import json
+import math
 import pathlib
+import statistics
 import subprocess
 
 import pytest
@@ -24,6 +26,7 @@ SI1000 = {"model": "si1000", "rates": {"gate1": 0.1, "gate2": 1, "reset": 2, "me
 EVEN = dict.fromkeys(SI1000["rates"], 1)
 BIASED = {"model": "biased", "bias": 100, "rates": EVEN}
 ERASURE = {"model": "heralded_erasure", "erasure_fraction": 0.9, "rates": EVEN}
+UNEVEN = {"model": "uneven", "sigma": 0.5, "seed": 3}
 DISJOINT = {"approximate_disjoint_errors": True}
 SURFACE = {"id": "surface-memory.9-1-3-x-p0.002", "track": "surface-memory", "code": "9-1-3", "basis": "X", "p": 0.002,
            "role": "candidate", "source": {"generator": "stim:surface_code:rotated_memory_x", "distance": 3, "rounds": 3}}
@@ -136,8 +139,8 @@ def test_the_profile_and_extra_checks_can_be_overridden(tmp_path):
 # ---------------------------------------------------------------- noise recipes
 
 @pytest.mark.parametrize("task", [SURFACE, RING, CNOT], ids=["surface", "ring", "cnot"])
-@pytest.mark.parametrize("noise, options", [(SI1000, {}), (BIASED, DISJOINT), (ERASURE, DISJOINT)],
-                         ids=["si1000", "biased", "heralded_erasure"])
+@pytest.mark.parametrize("noise, options", [(SI1000, {}), (BIASED, DISJOINT), (ERASURE, DISJOINT), (UNEVEN, {})],
+                         ids=["si1000", "biased", "heralded_erasure", "uneven"])
 def test_each_recipe_builds_and_passes_emlint(task, noise, options):
     entry = make(task, noise=noise, dem_options=options)
     assert entry["noise"] == noise
@@ -208,6 +211,38 @@ def test_each_qubit_of_an_erased_gate_has_its_own_herald():
         "DETECTOR rec[-4]\nDETECTOR rec[-3]")
 
 
+def test_uneven_noise_gives_each_qubit_and_pair_one_fixed_factor_and_changes_nothing_else():
+    even = build.rescale(reference(SURFACE), 0.001)
+    uneven = build.noisy(reference(SURFACE), 0.001, UNEVEN)
+    assert uneven.without_noise() == even.without_noise()
+
+    def places(circuit):
+        """Every noisy place in order: the channel, its qubits and its rate."""
+        for inst in circuit:
+            if stim.gate_data(inst.name).is_noisy_gate and inst.gate_args_copy():
+                pairs = stim.gate_data(inst.name).is_two_qubit_gate
+                for group in inst.target_groups() if pairs else [[t] for t in inst.targets_copy()]:
+                    yield inst.name, tuple(t.value for t in group), inst.gate_args_copy()[0]
+    assert [x[:2] for x in places(uneven)] == [x[:2] for x in places(even)]
+    factors = {}
+    for name, qubits, rate in places(uneven):
+        factors.setdefault((name, frozenset(qubits)), set()).add(rate)
+    assert all(len(f) == 1 for f in factors.values())  # the same in every round
+    assert len(set.union(*factors.values())) > 0.9 * len(factors)
+
+
+def test_the_uneven_factors_have_mean_one_the_asked_width_and_pinned_values():
+    n = 20000
+    out = build._uneven(stim.Circuit("X_ERROR(0.001) " + " ".join(map(str, range(n)))), 0.5, 3)
+    logs = [math.log(i.gate_args_copy()[0] / 0.001) for i in out for _ in i.targets_copy()]
+    assert len(logs) == n and sum(map(math.exp, logs)) / n == pytest.approx(1, abs=0.02)
+    assert statistics.stdev(logs) == pytest.approx(0.5, abs=0.02)
+    # Another draw would be another task. The pair's order does not matter.
+    for pair in ("0 1", "1 0"):
+        assert build._uneven(stim.Circuit(f"CX 0 1\nDEPOLARIZE2(0.001) {pair} 3 2\nM(0.001) 2"), 0.5, 3) == stim.Circuit(
+            f"CX 0 1\nDEPOLARIZE2(0.000619865) {pair}\nDEPOLARIZE2(0.000975701) 3 2\nM(0.000813637) 2")
+
+
 def test_an_erasure_model_needs_the_explicit_option():
     with pytest.raises(ValueError, match="approximate_disjoint_errors"):
         make(SURFACE, noise=ERASURE)
@@ -221,6 +256,11 @@ def test_an_erasure_model_needs_the_explicit_option():
     ({**SI1000, "rates": {**EVEN, "idle": -1}}, "0 or more"),
     ({**SI1000, "rates": {**EVEN, "idle": "1"}}, "0 or more"),
     ({**ERASURE, "erasure_fraction": 1.5}, "at most 1"),
+    ({**UNEVEN, "rates": EVEN}, "must name exactly"),
+    ({"model": "uneven", "sigma": 0.5}, "must name exactly"),
+    ({**UNEVEN, "sigma": 0}, "above 0"),
+    ({**UNEVEN, "sigma": True}, "above 0"),
+    ({**UNEVEN, "seed": 1.5}, "whole number"),
 ])
 def test_an_incomplete_or_impossible_recipe_is_refused(noise, says):
     with pytest.raises(ValueError, match=says):
