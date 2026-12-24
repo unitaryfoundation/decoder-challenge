@@ -132,7 +132,10 @@ def test_every_setting_has_the_name_of_what_it_runs(ranked):
 
 
 def test_a_stage_gives_each_code_its_own_decoders_with_the_reference_first(ranked):
+    listed = ranked["scout"]["decoders"].pop("102-8-6")
     assert scout.names("scout", "102-8-6") == list(ranked["decoders"])  # no list: every one
+    ranked["scout"]["decoders"]["102-8-6"] = listed
+    assert scout.names("scout", "102-8-6") == ["bplsd0", *listed]
     only = scout.names("scout", "104-30-8")
     assert only[0] == "bplsd0" and "relay_n30_g010_bb" in only and "relay_n50_g010_bb" not in only
     ranked["confirm"]["decoders"]["90-4-9"] = ["relay_n9_g010_bb"]
@@ -158,13 +161,13 @@ def test_timing_builds_the_pair_and_uses_the_freezes_container_timing(ranked, mo
     monkeypatch.setattr(build, "build", lambda board, tasks: calls.update(built=[t["id"] for t in tasks]))
     monkeypatch.setattr(timing, "measure", lambda name, tasks, settings, out, **kw: calls.update(
         name=name, settings=settings, **kw))
-    ranked["timing"]["decoders"]["90-4-9"] = ["relay_n5_g010_bb_l100"]
+    ranked["timing"]["decoders"]["90-4-9"] = ["relay_n5_g010_bb_l30"]
     scout.main(["--config", str(RANKED), "plan", "timing"])  # reads the file again
-    ranked["timing"]["decoders"]["90-4-9"] = ["relay_n5_g010_bb_l100"]
+    ranked["timing"]["decoders"]["90-4-9"] = ["relay_n5_g010_bb_l30"]
     scout.run_timing("90-4-9", 0.004, 3, None, tmp_path)
     assert calls["built"] == ["qldpc-memory.90-4-9-x-p0.004", "qldpc-memory.90-4-9-z-p0.004"]
     assert calls["name"] == "qldpc-memory.90-4-9" and calls["tag"] == "r3"
-    assert calls["settings"]["bplsd"] is None and calls["settings"]["relay_n5_g010_bb_l100"]["num_sets"] == 100
+    assert calls["settings"]["bplsd"] is None and calls["settings"]["relay_n5_g010_bb_l30"]["num_sets"] == 30
     with pytest.raises(SystemExit, match="not in the timing plan"):
         scout.run_timing("90-4-9", 0.005, 0, None, tmp_path)
 
