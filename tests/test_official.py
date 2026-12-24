@@ -490,6 +490,61 @@ def test_a_deliberate_rerun_names_the_run_it_replaces(tmp_path, board):
     assert not (board / "attempts.json").exists()
 
 
+def _merged_before_the_freeze(tmp_path, board, label="draft"):
+    """An entry that claims T1, merged with a result of that label, whose author has used every attempt."""
+    c = candidate(tmp_path, ["qldpc-memory.72-12-6"])
+    shutil.copytree(c / "submissions" / "my-decoder", official.SUBMISSIONS / "my-decoder")
+    (board / "results").mkdir()
+    (board / "results" / "my-decoder.json").write_text(json.dumps(
+        {"submission_id": "my-decoder", "run_url": "https://example.org/draft",
+         "submission_tree_sha256": official.tree_sha256(c / "submissions" / "my-decoder"), "envelope": {"label": label}}))
+    used = [{"submission_id": f"other{i}", "authors": ["@alice"], "claims": ["qldpc-memory.72-12-6"],
+             "task_version": official.suite_version()} for i in range(official.MAX_ATTEMPTS)]
+    (board / "attempts.json").write_text(json.dumps({"attempts": used}))
+    return c
+
+
+def _set_frozen(frozen):
+    suite = json.loads(official.SUITE.read_text())
+    official.SUITE.write_text(json.dumps(dict(suite, frozen=frozen)))
+
+
+def test_the_rerun_of_an_entry_merged_before_the_freeze_uses_no_attempt(tmp_path, board):
+    c = _merged_before_the_freeze(tmp_path, board)
+    _set_frozen(True)
+    plan = prepare(c, tmp_path, "--rerun")  # over the cap, and allowed
+    assert plan["uses_attempt"] is False
+    env = {"label": "official", "verdicts": {T1: {"significant_record": False}}}
+    rows = _publish(tmp_path, board, plan, env, "https://example.org/rerun")
+    assert rows[-1]["uses_attempt"] is False and rows[-1]["submission_id"] == "my-decoder"
+    version = official.suite_version()
+    assert site_data.attempts_used(rows, "my-decoder", ["@alice"], T1, version) == official.MAX_ATTEMPTS
+    # The marked row counts for nobody: with one of the others gone, the author has an attempt left.
+    (board / "attempts.json").write_text(json.dumps({"attempts": rows[1:]}))
+    assert "uses_attempt" not in prepare(candidate(tmp_path, [T1], sid="new-one"), tmp_path, sid="new-one")
+    # The result is official now, so another rerun is an attempt like any other.
+    (board / "attempts.json").write_text(json.dumps({"attempts": rows}))
+    with pytest.raises(SystemExit, match="all 3"):
+        prepare(c, tmp_path, "--rerun")
+
+
+@pytest.mark.parametrize("case", ["draft suite", "official result", "changed entry", "not merged"])
+def test_no_other_rerun_is_free(tmp_path, board, case):
+    c = _merged_before_the_freeze(tmp_path, board, "official" if case == "official result" else "draft")
+    _set_frozen(case != "draft suite")
+    if case == "changed entry":
+        (c / "submissions" / "my-decoder" / "helper.py").write_bytes(b"x = 1\n")
+    if case == "not merged":
+        shutil.rmtree(official.SUBMISSIONS / "my-decoder")
+    with pytest.raises(SystemExit, match="all 3"):
+        prepare(c, tmp_path, "--rerun")
+
+
+def test_an_attempt_count_skips_the_draft_row_of_the_same_entry():
+    rows = [{"submission_id": "e", "authors": ["@a"], "claims": [T1], "task_version": v} for v in ("0.1.0-draft", "0.1.0")]
+    assert [site_data.attempts_used(rows, "e", ["@a"], T1, v) for v in ("0.1.0-draft", "0.1.0")] == [1, 1]
+
+
 # ---------------------------------------------------------------- a DNF reigning record (RULES.md)
 
 T1, T2 = "qldpc-memory.72-12-6", "qldpc-memory.56-6-7"

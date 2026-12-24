@@ -15,7 +15,7 @@ from site_charts import running_best_svg, time_svg
 from site_data import (CODE_TEXT, REGIMES, TRACK_TITLES, TRACKS, claimed_no_record, draft_baseline, evidence_level, in_regime, is_draft,
                        is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
                        replaces_instance_specific, table_rows, task_budget, task_result, time_multiple, valid_rows)
-from site_limits import DISCORDANCE, POWER, limits
+from site_limits import DISCORDANCE, POWER, leader_rate, limits
 from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, md_to_html, \
     page_footer, page_hero, safe_url
 
@@ -195,6 +195,26 @@ def says_unclaimed(e, task):
     return not e.get("baseline") and not is_record(e, task) and claimed_no_record(e, task)
 
 
+def freeze_rate(board, task, regime, linked=True):
+    """The reigning record's rate from the freeze runs, in words, while the suite is frozen and the record
+    has no official result; otherwise "". Before the freeze, the draft figures show it."""
+    lfr, source = leader_rate(board, task, regime)
+    if board["status"] != "frozen" or source != "freeze/main_run.json":
+        return ""
+    return f"LFR {100 * lfr:.3g}% in the {freeze_run(board, task, linked)}"  # the file rounds the rate
+
+
+def freeze_run(board, task, linked=True):
+    """The freeze run behind the task's rate in freeze/main_run.json, by name, linked when its id is known."""
+    main = board.get("main_run") or {}
+    # A baseline the confirm stage pinned after the main run names its own run and stage.
+    rec = main["best_baseline"][task]
+    run, stage = rec.get("run", main.get("run")), esc(rec.get("stage", "main freeze run"))
+    if not linked or not isinstance(run, int) or isinstance(run, bool):
+        return stage
+    return f"<a href='{REPO_ROOT}/actions/runs/{run}'>{stage}</a>"
+
+
 def leader_line(board, task, regime, rel=""):
     lead, initial = leader(board, task, regime)
     if not lead:
@@ -205,6 +225,7 @@ def leader_line(board, task, regime, rel=""):
         name = f"<a href='{entry_href(lead['id'], rel)}'>{name}</a>"
     cross = bool(not initial and e and e["training_regime"] != regime)
     pending = not (e and is_valid(e, task))
+    stand_in = freeze_rate(board, task, regime)
     best_pinned = ""
     if initial:
         best_pinned = " &middot; the best pinned baseline" + (
@@ -213,6 +234,7 @@ def leader_line(board, task, regime, rel=""):
             f"{best_pinned}"
             f"{' &middot; a <code>general</code> record that also beat the instance-specific leader' if cross else ''}"
             f"{' &middot; no valid official result on the board yet' if pending else ''}"
+            f"{' &middot; ' + stand_in if stand_in else ''}"
             "</p>")
 
 
@@ -248,9 +270,9 @@ def progress_points(board, task, regime):
     Points are the valid non-baseline entries of the regime, in the order their results reached main:
     (id, pooled LFR, significant record, draft). Baselines are every valid pinned baseline on the task,
     whatever its regime, as (method name, pooled LFR). Start is the pooled LFR of the initial reigning
-    record, the one the regime began with, or None. Until the suite is frozen, the freeze run's best baseline
-    is added, marked as a draft, when no baseline is on the board or when it is the initial reigning record
-    and has no valid result there; in the second case its rate is the start.
+    record, the one the regime began with, or None. The freeze run's best baseline is added when it is the
+    initial reigning record and has no valid result on the board, and its rate is then the start. Until the
+    suite is frozen it is marked as a draft, and also added when no baseline is on the board.
     """
     points, baselines, start = [], [], None
     initial = (board["leaders"].get(f"{task}|initial") or {}).get("id")
@@ -265,13 +287,13 @@ def progress_points(board, task, regime):
             baselines.append((method_name(sid) or sid, lfr))
         elif in_regime(e, task, regime):
             points.append((sid, lfr, is_record(e, task), is_draft(e, task)))
-    draft = draft_baseline(board, task) if board["status"] != "frozen" else None
-    if draft:
-        stands_in = start is None and draft[0] == method_name(initial)
+    base, frozen = draft_baseline(board, task), board["status"] == "frozen"
+    if base:
+        stands_in = start is None and base[0] == method_name(initial)
         if stands_in:
-            start = draft[1]
-        if stands_in or not baselines:
-            baselines.append((f"{draft[0]} (draft)", draft[1]))
+            start = base[1]
+        if stands_in or not (baselines or frozen):
+            baselines.append((f"{base[0]} ({'freeze run' if frozen else 'draft'})", base[1]))
     return points, baselines, start
 
 
@@ -391,17 +413,11 @@ def draft_figures(board, name, card=True):
     # The banner on every page says these figures are draft, so a card does not repeat it on each row.
     chip = f" {DRAFT_CHIP}" if board["status"] != "frozen" and not card else ""
     rows = []
-    # Once frozen, the official baseline results are on the board, so the freeze run's row goes.
+    # Once frozen, the leader's row gives this rate while its baseline has no official result (freeze_rate).
     base = draft_baseline(board, name) if board["status"] != "frozen" else None
     if base:
         method, base_lfr = base  # the file rounds the rate, so no digits are added to it
-        main = board.get("main_run") or {}
-        # A baseline the confirm stage pinned after the main run names its own run and stage.
-        rec = main["best_baseline"][name]
-        run, stage = rec.get("run", main.get("run")), esc(rec.get("stage", "main freeze run"))
-        linked = isinstance(run, int) and not isinstance(run, bool)
-        where = stage if card or not linked else (
-            f"<a href='{REPO_ROOT}/actions/runs/{run}'>{stage}</a>")
+        where = freeze_run(board, name, linked=not card)
         rows.append(f"<dt>Best baseline</dt><dd>{esc(method)}, LFR {100 * base_lfr:.3g}% ({where}){chip}</dd>")
     shots, cap = task_budget(board, name)
     shards = board["suite"].get("shards", 1)
@@ -424,6 +440,10 @@ def leader_rows(board, name):
 
     others = []
 
+    def lead(regime):
+        rate = freeze_rate(board, name, regime, linked=False)
+        return esc(leader_name(leads[regime]) or "-") + (f"<br>{rate}, no official result yet" if rate else "")
+
     def best(regime):
         rows = valid_rows(board, name, regime)
         if not rows:
@@ -441,12 +461,12 @@ def leader_rows(board, name):
 
     if leads["general"].get("id") == leads["instance_specific"].get("id") \
             and not valid_rows(board, name, "instance_specific"):
-        return [f"<dt>Leader, both regimes</dt><dd>{esc(leader_name(leads['general']) or '-')}</dd>",
+        return [f"<dt>Leader, both regimes</dt><dd>{lead('general')}</dd>",
                 f"<dt>Best LFR on the board</dt><dd>{best('general')}</dd>"], bool(others)
     rows = []
     for regime in REGIMES:
         lab = regime_label(regime)
-        rows.append(f"<dt>Leader, {lab}</dt><dd>{esc(leader_name(leads[regime]) or '-')}</dd>"
+        rows.append(f"<dt>Leader, {lab}</dt><dd>{lead(regime)}</dd>"
                     f"<dt>Best LFR, {lab}</dt><dd>{best(regime)}</dd>")
     return rows, bool(others)
 
@@ -952,6 +972,8 @@ def attempts_page(board):
             sid = str(a.get("submission_id", ""))
             name = f"<a href='{entry_href(sid)}'>{esc(sid)}</a>" if sid in board["entries"] else esc(sid)
             label = " <span class='lvl draft'>draft</span>" if a.get("label") == "draft" else ""
+            if not a.get("uses_attempt", True):
+                label += " <span class=note>rerun after the freeze, uses no attempt</span>"
             rows.append([name + label, esc(a.get("task_version") or "-"),
                          authors_compact([str(x) for x in a.get("authors") or []]), task_links(a.get("claims")),
                          esc(regime_label(str(a.get("training_regime", "")))), task_links(a.get("significant_records")),

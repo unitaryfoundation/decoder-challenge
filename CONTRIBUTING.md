@@ -66,7 +66,7 @@ The builder also takes optional keys on a task: another noise recipe, a generate
 
 A frozen task is never edited. A later change becomes a new task version, which resets the attempt counts on that task alone ([`RULES.md`](RULES.md), "Significant records").
 
-A pull request that changes the suite, the rules or how the evaluator judges a result adds a line to the current version's section of [`CHANGELOG.md`](CHANGELOG.md). A new version starts a new section, and `version` in `CITATION.cff` follows `suite/suite.json`. If one task gets a version of its own, that change gets a section and a tag of its own too, both named `<track>.<code>-v<version>`. When a version is frozen, tag the freezing commit `v<version>` and publish a release whose notes are its section: the board's footer links to that release as soon as `frozen` is true in `suite/suite.json`, so publish it right after that commit is merged. Tags starting with `official/` are the archived arrays of official runs.
+A pull request that changes the suite, the rules or how the evaluator judges a result adds a line to the current version's section of [`CHANGELOG.md`](CHANGELOG.md). A new version starts a new section, and `version` in `CITATION.cff` follows `suite/suite.json`. If one task gets a version of its own, that change gets a section of its own too, named `<track>.<code>-v<version>`. When a version is frozen, its section names the date and the pull request that set `frozen` in `suite/suite.json`. Tags starting with `official/` are the archived arrays of official runs.
 
 ## The worker image
 

@@ -48,12 +48,11 @@ def test_the_figures_match_the_evaluator():
     assert f"BeliefMatching's BP runs {matching}." in CURRENT
 
 
-def test_the_footer_names_the_version_and_links_its_release_only_once_frozen():
-    assert site_render.suite_line(SUITE["version"], SUITE["frozen"]) in site_render.page_footer()
+def test_the_footer_names_the_version_and_links_the_changelog():
+    assert site_render.suite_line(SUITE["version"]) in site_render.page_footer()
     changelog = f'<a href="{site_render.REPO}/CHANGELOG.md">changelog</a>'
-    assert site_render.suite_line("0.2.0", False) == f"Suite 0.2.0 ({changelog})"
-    assert site_render.suite_line("0.1.0", True) == \
-        f'<a href="{site_render.REPO_ROOT}/releases/tag/v0.1.0">Suite 0.1.0</a> ({changelog})'
+    assert site_render.suite_line("0.2.0") == f"Suite 0.2.0 ({changelog})"
+    assert "releases/tag" not in site_render.page_footer()  # versions are not tagged
     assert site_render.REPO == site_render.REPO_ROOT + "/blob/main"
 
 

@@ -2,7 +2,7 @@
 
 One section per suite version, newest first. It lists what changes how a result is judged: tasks, budgets and caps, the significance rules, the pinned baselines, and the evaluator. Changes to the board's pages, the contributor tooling and the repository's own checks are left out.
 
-A frozen version is tagged `v<version>` on the commit that froze it, and its release notes are its section here. The `official/<id>/<run>` tags are something else: each holds the archived arrays of one official run.
+A version is frozen by the commit that sets `frozen` in `suite/suite.json`, and its section here names the pull request. The `official/<id>/<run>` tags are not versions: each holds the archived arrays of one official run.
 
 ## 0.2.0, planned
 
@@ -26,7 +26,7 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 
 
 ## 0.1.0
 
-Frozen, and tagged `v0.1.0`. The tasks, budgets, caps, baselines and significance rules below no longer change under this version. Results judged before the freeze carry the version `0.1.0-draft` and stay labelled draft. [RULES.md](RULES.md) is binding where this file differs.
+Frozen on 24 December 2026 ([#211](https://github.com/unitaryfoundation/decoder-challenge/pull/211)). The tasks, budgets, caps, baselines and significance rules below no longer change under this version. Results judged before the freeze carry the version `0.1.0-draft` and stay labelled draft. [RULES.md](RULES.md) is binding where this file differs.
 
 ### Tasks
 
@@ -55,7 +55,7 @@ Each circuit and model is linted under settings chosen for its track ([#116](htt
 - A `general` entry on `qldpc-memory` must also pass the single-fault gate on `[[30,4,6]]`, an undecomposed qLDPC model in no ranked task. This and the distance-3 surface code check are described as public out-of-suite smoke checks, not as unseen models ([#162](https://github.com/unitaryfoundation/decoder-challenge/issues/162)).
 - A decoder already entered for the same task is refused ([#87](https://github.com/unitaryfoundation/decoder-challenge/pull/87)).
 - The minimum detectable effect is published at two fixed discordance ratios, r = 0.3 and r = 1, not at the ratio measured between a task's two strongest baselines ([#11](https://github.com/unitaryfoundation/decoder-challenge/issues/11)).
-- At the freeze, every merged draft entry is rerun on the frozen values, at no cost to its authors' attempts ([#109](https://github.com/unitaryfoundation/decoder-challenge/pull/109)).
+- At the freeze, every merged draft entry is rerun on the frozen values, at no cost to its authors' attempts. The attempt ledger marks that rerun with `uses_attempt: false`, and a later rerun of the same entry counts as usual ([#109](https://github.com/unitaryfoundation/decoder-challenge/pull/109)).
 
 ### Baselines
 

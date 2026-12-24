@@ -182,6 +182,17 @@ def check_not_recorded(d, sid, rerun):
                          "the directory main holds, or a new submission id")
 
 
+def replaces_a_draft(d, sid, suite):
+    """Whether a rerun of ``sid`` is the one RULES.md promises an entry merged before the freeze.
+
+    The suite is frozen, the result on main is still a draft one, and the candidate is the merged entry,
+    unchanged since that result. The result this run publishes is official, so an entry gets it once."""
+    rec = load(BOARD / "results" / f"{sid}.json", {})
+    on_main = SUBMISSIONS / sid
+    return bool(suite.get("frozen") and (rec.get("envelope") or {}).get("label") == "draft" and on_main.is_dir()
+                and tree_sha256(on_main) == tree_sha256(d) == rec.get("submission_tree_sha256"))
+
+
 def cmd_prepare(args):
     if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
         raise SystemExit("--commit must be a full 40-hex commit SHA")
@@ -230,11 +241,13 @@ def cmd_prepare(args):
         claims = tasks = [t for t in claims if t in protocol["tasks"]]
         print(f"a fresh-seed-pair rerun of {protocol['attempt_run_url']} on {', '.join(claims)}: "
               "the same attempt", file=sys.stderr)
-    for task in ([] if protocol else claims):
+    # The rerun of an entry merged before the freeze costs its authors nothing: publish marks its ledger row.
+    free = args.rerun and replaces_a_draft(d, args.id, suite)
+    for task in ([] if protocol or free else claims):
         for a in authors:
             used = sum(
                 1 for e in ledger
-                if row_version(e, task) == versions[task]
+                if e.get("uses_attempt", True) and row_version(e, task) == versions[task]
                 and task in e.get("claims", [])
                 and a in [x.strip().lower() for x in e.get("authors", [])]
             )
@@ -262,6 +275,8 @@ def cmd_prepare(args):
             plan["reported"] = names
     if protocol:
         plan["protocol_rerun"] = protocol
+    if free:
+        plan["uses_attempt"] = False
     pathlib.Path(args.out).write_text(json.dumps(plan, indent=1) + "\n")
     print(json.dumps({"include": shard_jobs(plan, tasks)}))
 
@@ -555,12 +570,15 @@ def cmd_publish(args):
             row["fresh_seed_pair"] = []
         else:
             versions = plan.get("task_versions") or {t: task_version(t) for t in plan["claims"]}
-            ledger["attempts"].append({"submission_id": sid, "task_version": version,
-                                       "task_versions": {t: versions[t] for t in plan["claims"]}, "label": label,
-                                       "authors": plan["authors"], "claims": plan["claims"], "training_regime": plan["training_regime"],
-                                       "significant_records": won, "run_url": args.run_url,
-                                       "submission_tree_sha256": plan["submission_tree_sha256"],
-                                       "protocol_reruns": reruns, "fresh_seed_pair": owed})
+            row = {"submission_id": sid, "task_version": version,
+                   "task_versions": {t: versions[t] for t in plan["claims"]}, "label": label,
+                   "authors": plan["authors"], "claims": plan["claims"], "training_regime": plan["training_regime"],
+                   "significant_records": won, "run_url": args.run_url,
+                   "submission_tree_sha256": plan["submission_tree_sha256"],
+                   "protocol_reruns": reruns, "fresh_seed_pair": owed}
+            if not plan.get("uses_attempt", True):
+                row["uses_attempt"] = False
+            ledger["attempts"].append(row)
         (BOARD / "attempts.json").write_text(json.dumps(ledger, indent=1) + "\n")
     (results / f"{sid}.json").write_text(json.dumps(rec, indent=1) + "\n")
     moved = won if label == "official" else []
