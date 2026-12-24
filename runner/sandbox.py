@@ -83,6 +83,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import contract  # noqa: E402
 
 IMAGE = "decoder-challenge-worker:local"
+SHOT_WORKER = pathlib.Path(__file__).resolve().with_name("shot_worker.py")
 POLL_S = 0.25
 LOG_MAX_SIZE = "4m"  # the container's log file, before Docker truncates it
 LOG_TIMEOUT_S = 60
@@ -130,7 +131,13 @@ def holder_args(*, volume, name, timeout_s, image=IMAGE):
 
 
 def docker_args(*, decoder, submission, inputs, out_volume, name, memory_mb=4096, cpus=1, pids=64,
-                fsize_bytes=64 * 1024 * 1024, image=IMAGE):
+                fsize_bytes=64 * 1024 * 1024, image=IMAGE, shot_worker=None):
+    """`shot_worker`: None for the image's own worker.py, or the arguments of SHOT_WORKER, which then runs in its
+    place under the same limits, mounted read-only from this checkout."""
+    script, mount = "/runner/worker.py", []
+    if shot_worker is not None:
+        script = f"/runner/{SHOT_WORKER.name}"
+        mount = ["-v", f"{SHOT_WORKER}:{script}:ro"]
     submission, inputs = (pathlib.Path(p).resolve() for p in (submission, inputs))
     return ["--name", name,
             "--network=none", "--read-only", "--tmpfs", "/tmp:rw,size=64m,mode=1777",
@@ -138,9 +145,9 @@ def docker_args(*, decoder, submission, inputs, out_volume, name, memory_mb=4096
             f"--cpus={cpus}", f"--memory={memory_mb}m", f"--memory-swap={memory_mb}m", f"--pids-limit={pids}",
             "--ulimit", f"fsize={fsize_bytes}:{fsize_bytes}",
             "--log-driver=json-file", "--log-opt", f"max-size={LOG_MAX_SIZE}", "--log-opt", "max-file=1",
-            "-v", f"{submission}:/submission:ro", "-v", f"{inputs}:/inputs:ro",
+            "-v", f"{submission}:/submission:ro", "-v", f"{inputs}:/inputs:ro", *mount,
             "--mount", f"type=volume,src={out_volume},dst=/out,volume-nocopy",
-            image, "python", "/runner/worker.py", "--decoder", decoder]
+            image, "python", script, "--decoder", decoder, *(shot_worker or [])]
 
 
 def docker_command(**kw):
@@ -207,10 +214,11 @@ def _ts(text):
 UNSANDBOXED = "none"  # tests with trusted decoders only: no isolation at all
 
 
-def _run_unsandboxed(timeout_s, *, decoder, submission, inputs, out, **_):
+def _run_unsandboxed(timeout_s, *, decoder, submission, inputs, out, shot_worker=None, **_):
     import sys
-    cmd = [sys.executable, str(pathlib.Path(__file__).with_name("worker.py")), "--decoder", decoder,
-           "--submission", str(submission), "--inputs", str(inputs), "--out", str(out)]
+    script = pathlib.Path(__file__).with_name("worker.py") if shot_worker is None else SHOT_WORKER
+    cmd = [sys.executable, str(script), "--decoder", decoder, "--submission", str(submission),
+           "--inputs", str(inputs), "--out", str(out), *(shot_worker or [])]
     t0 = time.monotonic()
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s)

@@ -1,0 +1,58 @@
+{
+ "_comment": "Tuning, confirming and timing Relay-BP on the four new ranked codes of v0.2 (issue #215), run by `freeze/scout.py --config freeze/scout_ranked.json`. Same form as scout.json, and as unofficial: nothing in v0.1 reads it. scout: every setting a code's list names, on the same fresh shots. confirm: the picks, on other fresh shots; its lists are filled in from the scout stage, and until then it plans no job. timing: serial BP+LSD-0 and the picks in the worker container, for the shot budgets and caps. 104-30-8 is ranked in the 1x category only, so it gets the settings that may fit there, and relay_n30_g010_bb, which the first scouting ran at 0.0025 only. Settings are named as sweep.tune_name does: relay_n<stop_nconv>_g<gamma0 x 100>_<interval>, then _l<relay legs> where that is not 300. relay_n1_g035_bb is baselines.relay_nconv1 and relay_n30_g010_bb is the pinned relaybp.",
+ "seed_range": "v02_tune",
+ "reference": "bplsd0",
+ "decoders": {
+  "bplsd0": "bplsd",
+  "relay_n1_g010_bb": "relay_n1_g010_bb",
+  "relay_n1_g035_bb": "relay_n1_g035_bb",
+  "relay_n1_g065_bb": "relay_n1_g065_bb",
+  "relay_n1_g035_sf": "relay_n1_g035_sf",
+  "relay_n1_g035_bb_l100": {"stop_nconv": 1, "gamma0": 0.35, "interval": "bb", "num_sets": 100},
+  "relay_n3_g010_bb_l30": {"stop_nconv": 3, "gamma0": 0.1, "interval": "bb", "num_sets": 30},
+  "relay_n3_g035_bb_l30": {"stop_nconv": 3, "gamma0": 0.35, "interval": "bb", "num_sets": 30},
+  "relay_n5_g010_bb_l30": {"stop_nconv": 5, "gamma0": 0.1, "interval": "bb", "num_sets": 30},
+  "relay_n10_g010_bb_l50": {"stop_nconv": 10, "gamma0": 0.1, "interval": "bb", "num_sets": 50},
+  "relay_n10_g010_bb": "relay_n10_g010_bb",
+  "relay_n30_g010_bb": "relaybp",
+  "relay_n30_g035_bb": {"stop_nconv": 30, "gamma0": 0.35, "interval": "bb"},
+  "relay_n30_g010_sf": {"stop_nconv": 30, "gamma0": 0.1, "interval": "sf"},
+  "relay_n50_g010_bb": {"stop_nconv": 50, "gamma0": 0.1, "interval": "bb"}
+ },
+ "scout": {
+  "chunk": 100,
+  "chunks": 10,
+  "chunks_per_job": 1,
+  "rates": {"102-8-6": [0.0035], "130-14-6": [0.003], "90-4-9": [0.004], "104-30-8": [0.003]},
+  "decoders": {
+   "102-8-6": ["relay_n1_g010_bb", "relay_n1_g035_bb", "relay_n1_g065_bb", "relay_n1_g035_sf", "relay_n1_g035_bb_l100", "relay_n3_g010_bb_l30", "relay_n3_g035_bb_l30", "relay_n5_g010_bb_l30", "relay_n10_g010_bb", "relay_n30_g010_bb", "relay_n30_g035_bb", "relay_n30_g010_sf", "relay_n50_g010_bb"],
+   "130-14-6": ["relay_n1_g010_bb", "relay_n1_g035_bb", "relay_n1_g065_bb", "relay_n1_g035_sf", "relay_n1_g035_bb_l100", "relay_n3_g010_bb_l30", "relay_n3_g035_bb_l30", "relay_n5_g010_bb_l30", "relay_n10_g010_bb_l50", "relay_n10_g010_bb", "relay_n30_g010_bb", "relay_n30_g035_bb", "relay_n30_g010_sf", "relay_n50_g010_bb"],
+   "90-4-9": ["relay_n1_g010_bb", "relay_n1_g035_bb", "relay_n1_g065_bb", "relay_n1_g035_sf", "relay_n1_g035_bb_l100", "relay_n3_g010_bb_l30", "relay_n3_g035_bb_l30", "relay_n5_g010_bb_l30", "relay_n10_g010_bb", "relay_n30_g010_bb", "relay_n30_g035_bb", "relay_n30_g010_sf", "relay_n50_g010_bb"],
+   "104-30-8": ["relay_n1_g010_bb", "relay_n1_g035_bb", "relay_n1_g065_bb", "relay_n1_g035_sf", "relay_n1_g035_bb_l100", "relay_n3_g010_bb_l30", "relay_n3_g035_bb_l30", "relay_n5_g010_bb_l30", "relay_n10_g010_bb_l50", "relay_n30_g010_bb"]
+  }
+ },
+ "confirm": {
+  "chunk": 100,
+  "chunks": 20,
+  "chunks_per_job": 2,
+  "rates": {},
+  "decoders": {}
+ },
+ "timing": {
+  "repeats": 5,
+  "target_seconds": 600,
+  "rates": {"102-8-6": [0.0035], "130-14-6": [0.003], "90-4-9": [0.004], "104-30-8": [0.003]},
+  "decoders": {
+   "102-8-6": ["relay_n1_g035_bb", "relay_n30_g010_bb"],
+   "130-14-6": ["relay_n1_g035_bb", "relay_n30_g010_bb"],
+   "90-4-9": ["relay_n1_g035_bb", "relay_n30_g010_bb"],
+   "104-30-8": ["relay_n1_g035_bb"]
+  }
+ },
+ "codes": {
+  "102-8-6": {"redundancy": {"X": 0, "Z": 0}},
+  "130-14-6": {"redundancy": {"X": 2, "Z": 2}},
+  "90-4-9": {"redundancy": {"X": 2, "Z": 2}},
+  "104-30-8": {"redundancy": {"X": 2, "Z": 2}}
+ }
+}

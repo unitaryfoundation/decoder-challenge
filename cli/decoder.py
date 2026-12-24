@@ -170,7 +170,13 @@ def envelope(sid):
     path = sub_dir(sid) / "submission.json"
     if not path.is_file():
         raise SystemExit(f"no submissions/{sid}/submission.json; scaffold one with `new {sid}`")
-    return json.loads(path.read_text())
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as e:  # ValueError covers bad JSON and bad UTF-8
+        raise SystemExit(f"submissions/{sid}/submission.json cannot be read as JSON: {e}")
+    if not isinstance(doc, dict):
+        raise SystemExit(f"submissions/{sid}/submission.json must hold a JSON object")
+    return doc
 
 
 def canonical(doc):
@@ -505,9 +511,13 @@ def cmd_check(args, out):
         results = offline_checks(out, ROOT, base, body)
         if not args.offline:
             results.update({n: "skipped (no --author)" for n in ("authorship", "prose")})
-        code = 1 if any(v.startswith("FAILED") for v in results.values()) else 0
+        # A check CI runs and this did not is no pass, unless --offline asked for it.
+        code = 1 if not args.offline or any(v.startswith("FAILED") for v in results.values()) else 0
         out.say("", "Repository checks" + (" (offline)" if args.offline else "") + ":",
                 *(f"  {n:<20} {v}" for n, v in results.items()))
+        if not args.offline:
+            out.say("", "Not complete: pass --author <login of whoever opens the pull request> to run the skipped "
+                    "checks, or --offline to leave them out.")
     else:
         cmd = [sys.executable, str(ROOT / "verify" / "run_pr_checks.py"), "--root", str(ROOT), "--base", base,
                "--author", author, "--body-file", str(body)]
@@ -516,7 +526,7 @@ def cmd_check(args, out):
         out.say(p.stdout.rstrip(), p.stderr.rstrip())
         code, results = p.returncode, parse_pr_checks(p.stdout)
     return finish(out, {"ok": code == 0, "id": args.id, "base": base, "author": author, "body_file": str(body),
-                        "checks": results})
+                        "checks": results, "skipped_checks": [n for n, v in results.items() if v.startswith("skipped")]})
 
 
 # ---------------------------------------------------------------- preflight

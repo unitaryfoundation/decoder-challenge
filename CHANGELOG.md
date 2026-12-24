@@ -8,6 +8,11 @@ A version is frozen by the commit that sets `frozen` in `suite/suite.json`, and 
 
 Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 or later. Results judged under an earlier version keep their verdicts.
 
+### Tasks
+
+- Four more ranked tasks on the `qldpc-memory` track: `[[102,8,6]]` at p = 0.0035, `[[130,14,6]]` at 0.003, `[[90,4,9]]` at 0.004 and `[[104,30,8]]` at 0.003. The last is ranked in the 1x time category only. They are defined in `suite/next.json`, with draft budgets, caps and baselines. The four v0.1 tasks stay ranked ([#215](https://github.com/unitaryfoundation/decoder-challenge/issues/215)).
+- A ranked 2D color code task, `[[37,1,7]]` at p = 0.003, on the `qldpc-memory` track, in both time categories. It is in `suite/next.json` too, with draft budgets, caps and baselines ([#181](https://github.com/unitaryfoundation/decoder-challenge/issues/181)).
+
 ### Judging
 
 - A significant record must also hold up in both memory bases: on seeds A and B pooled, the entry may fail at most 5% more often than the leader in each basis, on the same shots. This applies against the reigning record and against the `instance_specific` leader, and to methods in the confirm stage of the baseline check. The ranking and the paired tests stay pooled ([#149](https://github.com/unitaryfoundation/decoder-challenge/issues/149)).
@@ -20,6 +25,10 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 
 ### Running a decoder
 
 - Public compiled packages can be added to the worker image on request, if they meet the conditions in RULES.md. Submitted native code and custom images stay out ([#150](https://github.com/unitaryfoundation/decoder-challenge/issues/150)).
+
+### Single-shot times
+
+- Each official run also times the entry one shot at a time, on up to 1,000 shots per task, and reports the median, 95th and 99th percentiles and maximum. The times are self-reported and never ranked. The pass runs in its own container, after the task's result is written ([#184](https://github.com/unitaryfoundation/decoder-challenge/issues/184)).
 
 ### Held-out codes
 

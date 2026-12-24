@@ -1,20 +1,27 @@
 """v0.2 scouting: failure rates and decoding times on candidate codes that are not in the suite.
 
-    python freeze/scout.py plan pilot|scout
-    python freeze/scout.py run  pilot|scout --code 102-8-6 --p 0.003 --basis X --chunks 0:2 --board CLONE --out OUT
+    python freeze/scout.py plan pilot|scout|confirm|timing
+    python freeze/scout.py run  pilot|scout|confirm --code 102-8-6 --p 0.003 --basis X --chunks 0:2 --board CLONE --out OUT
+    python freeze/scout.py time --code 102-8-6 --p 0.003 --repeat 0 --board CLONE --out OUT
     python freeze/scout.py merge --out OUT
 
 Every value is a draft for deciding what v0.2 ranks (issues #186 and #135): nothing here is official, and
 suite.json and params.json's own phases are untouched. freeze/scout.json fixes the codes, rates, shots and
 decoders, so the jobs are fixed by the commit that runs them. `--config FILE`, before the command, reads
 another file of the same form instead, for a candidate that needs its own rates and shots: scout_color.json
-is the color code of issue #181. The scout workflow only runs scout.json.
+is the color code of issue #181, and scout_ranked.json tunes Relay-BP on the four new ranked codes (issue #215).
 
 A code of the file is one of the pinned qldpc-challenge commit, unless it has a `source` for each basis, which
 suite/build.py then generates. `name` replaces the qldpc-memory in its task id.
 
 - pilot: one decoder at every rate of every code, to pick the rates to scout.
 - scout: every decoder on the same shots, at the rates picked from the pilot.
+- confirm: the same, on fresh shots, for the decoders a scout stage picked: its own counts favour what it picks.
+- timing: decoders in the worker container, both bases at once, as freeze/timing.py times the suite's tasks.
+
+A file need not have every stage. A decoder is a name of baselines/baselines.py or of tune.grid in params.json, or
+Relay-BP settings under the name sweep.tune_name gives them. A stage's `decoders`, if it has any, names the ones
+each code gets beside the reference.
 
 Each job builds its one model with suite/build.py, emlint included, and decodes in this process, one decoder
 after another on one core. The time ratios to serial BP+LSD-0 are therefore from the same job and CPU, but
@@ -35,17 +42,32 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # as in the worker image; re
 import common  # noqa: E402
 
 CONFIG = json.loads((pathlib.Path(__file__).parent / "scout.json").read_text())
-FIRST_CHUNK = {"pilot": 0, "scout": 1_000}  # the stages never share a shot, also at a rate both of them run
+FIRST_CHUNK = {"pilot": 0, "scout": 1_000, "confirm": 2_000}  # the stages never share a shot, also at one rate
+STAGES = (*FIRST_CHUNK, "timing")
 CAPS = (1, 10)  # the speed tiers of issue #159, in multiples of serial BP+LSD-0's time
 SHARD_SECONDS = 9_000  # the nominal cap of an official shard, both bases together
 
 
 def rates(stage, code):
-    return CONFIG["codes"][code]["rates"] if stage == "pilot" else CONFIG["scout"]["rates"][code]
+    return CONFIG["codes"][code]["rates"] if stage == "pilot" else CONFIG[stage]["rates"].get(code, [])
+
+
+def names(stage, code):
+    """The decoders `code` gets at a stage that compares them, the reference first."""
+    chosen = CONFIG[stage].get("decoders", {}).get(code, CONFIG["decoders"])
+    unknown = set(chosen) - set(CONFIG["decoders"])
+    if unknown:
+        raise SystemExit(f"{stage}, {code}: not under decoders: {sorted(unknown)}")
+    return [CONFIG["reference"], *(n for n in chosen if n != CONFIG["reference"])]
 
 
 def plan(stage):
-    s = CONFIG[stage]
+    s = CONFIG.get(stage, {"rates": {}})
+    if stage == "timing":
+        return [{"code": c, "p": p, "repeat": r}
+                for c, ps in s["rates"].items() for p in ps for r in range(s["repeats"])]
+    if stage not in CONFIG:
+        return []
     per = s.get("chunks_per_job", s["chunks"])
     return [{"code": c, "p": p, "basis": b, "chunks": f"{i}:{min(per, s['chunks'] - i)}"}
             for c in CONFIG["codes"] for p in rates(stage, c) for b in ("X", "Z") for i in range(0, s["chunks"], per)]
@@ -59,10 +81,34 @@ def task(code, basis, p):
             **({"source": c["source"][basis]} if "source" in c else {})}
 
 
-def decoder(name):
+def resolve(name):
+    """(the decoder's name in baselines.py or its Relay-BP one, its Relay-BP settings or None)."""
+    import baselines
     import sweep
     target = CONFIG["decoders"][name]
-    return sweep.make_decoder(target, sweep.variant_settings(target))
+    if isinstance(target, str):
+        return target, sweep.variant_settings(target)
+    if sweep.tune_name(target) != name:
+        raise SystemExit(f"{name}: these settings are named {sweep.tune_name(target)}")
+    kw = {k: v for k, v in target.items() if k != "interval"}
+    return name, dict(baselines.RELAY, **kw, gamma_dist_interval=baselines.RELAY_INTERVALS[target["interval"]])
+
+
+def decoder(name):
+    import sweep
+    return sweep.make_decoder(*resolve(name))
+
+
+def run_timing(code, p, repeat, board, out):
+    import build
+    import timing
+    if p not in rates("timing", code):
+        raise SystemExit(f"{code} at p = {p} is not in the timing plan")
+    tasks = [task(code, b, p) for b in "XZ"]
+    build.build(board, tasks=tasks)
+    s = CONFIG["timing"]
+    timing.measure(tasks[0]["id"].rsplit("-", 2)[0], tasks, dict(resolve(n) for n in names("timing", code)), out,
+                   target_s=s["target_seconds"], tag=f"r{repeat}")
 
 
 def run_job(stage, code, basis, p, first, count, board, out):
@@ -79,7 +125,7 @@ def run_job(stage, code, basis, p, first, count, board, out):
     dem = stim.DetectorErrorModel.from_file(str(common.TASKS / f"{t['id']}.dem"))
     # The shots each decoder gets of a chunk: in the pilot, the reference decodes only the first few, for its time.
     shots = ({CONFIG["reference"]: s["reference_shots"], s["decoder"]: s["chunk"]} if stage == "pilot"
-             else {n: s["chunk"] for n in CONFIG["decoders"]})
+             else {n: s["chunk"] for n in names(stage, code)})
     compiled, compile_seconds = {}, {}
     for n in shots:
         t0 = time.perf_counter()
@@ -135,12 +181,13 @@ def merge(out):
             raise SystemExit(f"{code} at {p}: a chunk appears twice")
         load = lambda what, n: {(r["basis"], c["chunk"]): np.load(  # noqa: E731
             out / stage / r["task_id"] / f"{what}-{n}-{c['chunk']:05d}.npy") for r in recs for c in r["chunks"]}
-        names = list(recs[0]["chunks"][0]["decoders"])
+        ran = list(recs[0]["chunks"][0]["decoders"])
         row, fails = {"code": code, "p": p, "decoders": {}}, {}
         planned = 2 * CONFIG[stage]["chunks"]
         row["chunks"], row["chunks_planned"] = len(seen), planned
+        by_chunk = [a.mean() for a in load("seconds", CONFIG["reference"]).values()]
         ref = np.concatenate(list(load("seconds", CONFIG["reference"]).values())).mean()
-        for n in names:
+        for n in ran:
             secs = np.concatenate(list(load("seconds", n).values()))
             shots = {b: sum(c["decoders"][n]["shots"] for r in recs if r["basis"] == b for c in r["chunks"]) for b in "XZ"}
             bad = {b: sum(c["decoders"][n]["failures"] for r in recs if r["basis"] == b for c in r["chunks"]) for b in "XZ"}
@@ -152,13 +199,15 @@ def merge(out):
                 "seconds_max": float(secs.max()), "time_ratio": float(secs.mean() / ref)}
             masks = load("fail", n)
             fails[n] = np.concatenate([np.unpackbits(m, bitorder="little") for m in masks.values()])
-        row["shots_per_basis_in_shard"] = {f"{c}x": int(SHARD_SECONDS / (2 * ref * c)) for c in CAPS}
-        if stage == "scout":  # the same shots, so the decoders can be compared shot by shot
-            best = min(names, key=lambda n: row["decoders"][n]["failures"])
+        # The median chunk's time, so that one job on a slow runner does not set a shot budget.
+        row["reference_seconds_per_shot"] = float(np.median(by_chunk))
+        row["shots_per_basis_in_shard"] = {f"{c}x": int(SHARD_SECONDS / (2 * np.median(by_chunk) * c)) for c in CAPS}
+        if stage != "pilot":  # the same shots, so the decoders can be compared shot by shot
+            best = min(ran, key=lambda n: row["decoders"][n]["failures"])
             lead = row["decoders"][best]["failures"]
             row["leader"] = best
             row["discordance"] = {n: int((fails[n] != fails[best]).sum()) / lead if lead else None
-                                  for n in names if n != best}
+                                  for n in ran if n != best}
         summaries.setdefault(stage, []).append(row)
     for stage, rows in summaries.items():
         (out / f"{stage}-summary.json").write_text(json.dumps({"label": "draft", "stage": stage, "rows": rows}, indent=1) + "\n")
@@ -179,9 +228,15 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], parents=[pre])
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("plan")
-    a.add_argument("stage", choices=("pilot", "scout"))
+    a.add_argument("stage", choices=STAGES)
+    a = sub.add_parser("time")
+    a.add_argument("--code", required=True, choices=sorted(CONFIG["codes"]))
+    a.add_argument("--p", required=True, type=float)
+    a.add_argument("--repeat", required=True, type=int)
+    a.add_argument("--board")
+    a.add_argument("--out", required=True)
     a = sub.add_parser("run")
-    a.add_argument("stage", choices=("pilot", "scout"))
+    a.add_argument("stage", choices=tuple(FIRST_CHUNK))
     a.add_argument("--code", required=True, choices=sorted(CONFIG["codes"]))
     a.add_argument("--p", required=True, type=float)
     a.add_argument("--basis", required=True, choices=("X", "Z"))
@@ -196,6 +251,8 @@ def main(argv=None):
         if not jobs:
             raise SystemExit(f"{args.config or 'freeze/scout.json'} plans no {args.stage} job")
         print(json.dumps({"include": jobs}))
+    elif args.cmd == "time":
+        run_timing(args.code, args.p, args.repeat, args.board, args.out)
     elif args.cmd == "run":
         first, count = (int(x) for x in args.chunks.split(":"))
         run_job(args.stage, args.code, args.basis, args.p, first, count, args.board, args.out)

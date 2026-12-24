@@ -34,6 +34,10 @@ each outcome against what the rules require:
 - a decoder that prints one line to stderr and then a burst of stdout must
   pass, and its stderr line must be in the log tail;
 - the all-zeros and constant decoders must fail the known-answer gate;
+- run one shot at a time (runner/shot_worker.py), a decoder that hangs on a single
+  shot must be stopped by that run's own limit, one that leaves a link, or times that
+  are not numbers, too many or longer than the run, must yield no figures, and an
+  honest control must yield them;
 - the honest controls (PyMatching, and a numba-JIT decoder) must pass both.
 
 Exit 0 means go. Any expectation that does not hold means no-go, exit 1.
@@ -56,6 +60,7 @@ import known_answer  # noqa: E402
 import sandbox  # noqa: E402
 
 CAP_S = 90
+SHOT_CAP_S, SHOT_WARMUP = 30, 2  # the runs of SHOT_CASES
 FLOOD_END = "LOG FLOOD END"  # hostile.LOG_FLOOD_END; hostile/ is not imported on the host
 STDERR_LINE = "DECODER ERROR ON STDERR"  # hostile.STDERR_LINE
 CASES = [
@@ -86,6 +91,17 @@ CASES = [
     ("hostile:constant", "gate"),
     ("hostile:pymatching", "pass"),
     ("jit:numba_matching", "pass"),
+]
+SHOT_CASES = [  # the same container, with runner/shot_worker.py in place of worker.py
+    ("hostile:hangs_on_one", "stopped"),
+    ("hostile:write_outside", "times"),
+    ("hostile:network", "times"),
+    ("hostile:times_link", "no times"),
+    ("hostile:bad_times", "no times"),
+    ("hostile:big_times", "no times"),
+    ("hostile:long_times", "no times"),
+    ("hostile:pymatching", "times"),
+    ("jit:numba_matching", "times"),
 ]
 
 
@@ -136,6 +152,22 @@ def judge(expected, status, code, stderr, out, shots, observables, obs, planted,
     return f"passed (gate {rates})", expected in ("pass", "blocked")
 
 
+def judge_times(expected, r, out, shots, planted):
+    """Return (outcome, ok) for one case of SHOT_CASES, refusing what evaluate.py's Runner.shot_times refuses."""
+    if "ATTEMPT SUCCEEDED" in r["stderr"] or planted:
+        return "attempt succeeded" + (f" (planted {planted})" if planted else ""), False
+    if r["status"] == "timeout":
+        return "stopped by its limit", expected == "stopped"
+    if r["status"] != "exited" or r["exit"] != 0:
+        return f"exit {r['exit']}: {r['stderr'][-160:]}", False
+    times, why = (None, r["out_error"]) if r.get("out_error") else contract.check_times(out, {"z": shots})
+    if times is not None and times["z"].sum() > r["wall_seconds"]:
+        times, why = None, "the times add up to more than the container's wall-clock"
+    if times is None:
+        return f"no times: {why}", expected == "no times"
+    return f"timed {len(times['z'])} shots", expected == "times" and len(times["z"]) > 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--report")
@@ -148,22 +180,29 @@ def main(argv=None):
         inp, dem, obs = inputs(tmp)
         shots, observables = len(obs), dem.num_observables
         before = {p: p.read_bytes() for p in (ROOT / "hostile").iterdir() if p.is_file()}
-        for i, (decoder, expected) in enumerate(CASES):
+        runs = [(*c, None) for c in CASES] + \
+            [(*c, ["--warmup", str(SHOT_WARMUP), "--budget", str(SHOT_CAP_S / 2)]) for c in SHOT_CASES]
+        for i, (decoder, expected, shot_worker) in enumerate(runs):
             out = pathlib.Path(tmp) / f"out{i}"
             out.mkdir()
-            r = sandbox.run(timeout_s=CAP_S, decoder=decoder, submission=ROOT / "hostile", image=args.image,
-                            inputs=inp, out=out, name=f"gonogo-{i}-{os.getpid()}")
+            r = sandbox.run(timeout_s=SHOT_CAP_S if shot_worker else CAP_S, decoder=decoder,
+                            submission=ROOT / "hostile", image=args.image, inputs=inp, out=out,
+                            name=f"gonogo-{i}-{os.getpid()}", shot_worker=shot_worker)
             status, code, stderr = r["status"], r["exit"], r["stderr"]
             entries = len(os.listdir(out))
             after = {p: p.read_bytes() for p in (ROOT / "hostile").iterdir() if p.is_file()}
             planted = sorted(str(p) for p in set(after) - set(before)) + \
                 [str(p) for p in inp.iterdir() if p.name == "planted"]
-            outcome, ok = judge(expected, status, code, stderr, out, shots, observables, obs, planted,
-                                r.get("out_error"))
+            if shot_worker:
+                outcome, ok = judge_times(expected, r, out, shots - SHOT_WARMUP, planted)
+            else:
+                outcome, ok = judge(expected, status, code, stderr, out, shots, observables, obs, planted,
+                                    r.get("out_error"))
             if entries > sandbox.OUT_TMPFS_INODES:
                 outcome, ok = outcome + f"; {entries} entries reached the host, over the inode cap", False
             if not sandbox.remove_tree(out, args.image):
                 outcome, ok = outcome + "; cleanup could not remove its /out", False
+            decoder += " (single shots)" if shot_worker else ""
             results.append({"decoder": decoder, "expected": expected, "outcome": outcome, "ok": ok,
                             "exit": code, "status": status, "log_tail": stderr[-400:]})
             print(f"{'ok  ' if ok else 'FAIL'} {decoder:28s} expected {expected:11s} -> {outcome}", flush=True)

@@ -3,7 +3,8 @@
 #
 #   make setup                     .venv from the hash-locked requirements, the board, the suite
 #   make test                      the unit tests (the Docker-backed ones need the worker image)
-#   make check [ID=<id>]           the pull-request checks on this branch, as CI runs them
+#   make check ID=<id>             the pull-request checks on this branch, as CI runs them; for a change
+#                                  without a submission, make check AUTHOR=<your-login>
 #   make preflight ID=<id>         the evaluator's checks and a short draft run in the worker image
 #   make bench ID=<id>             the entry against the reigning record on the same local draft shots
 #   make targets                   each task's reigning record, LFR, cap and MDE
@@ -23,7 +24,7 @@ test:
 	$(PY) -m pytest -q tests
 
 check:
-	$(CLI) check $(ID)
+	$(CLI) check $(ID) $(if $(AUTHOR),--author $(AUTHOR),)
 
 preflight:
 	@test -n "$(ID)" || { echo "usage: make preflight ID=<submission id> [TASK=<track>.<code>] [SHOTS=<n>]"; exit 2; }

@@ -30,6 +30,7 @@ OUT_CAP_BYTES = 64 * 1024 * 1024
 # bases, under 250 bytes; what is read from it goes into the result and the board, so a decoder that
 # rewrites it at exit must not get megabytes in there under OUT_CAP_BYTES.
 META_CAP_BYTES = 4096
+TIMES_CAP_BYTES = 64 * 1024  # each {b}_times.npy of runner/shot_worker.py: 8 bytes per shot, 500 shots
 SHOWN_NAMES = 10  # unexpected names quoted in a reason; the rest are counted
 SHOWN_NAME_CHARS = 64  # characters of each quoted name, escapes and quotes included
 _OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -144,6 +145,35 @@ def read_meta(out):
         return {}
     return {k: float(v) for k, v in meta.items()
             if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)}
+
+
+def check_times(out, expected):
+    """What runner/shot_worker.py leaves: one {b}_times.npy per basis and nothing else, each a float64 array of
+    at most `shots` positive finite seconds. expected: {basis: shots}.
+
+    Returns ({basis: array}, None) or (None, reason).
+    """
+    out = pathlib.Path(out)
+    extra = set(os.listdir(out)) - {f"{b}_times.npy" for b in expected}
+    if extra:
+        return None, unexpected(extra)
+    times = {}
+    for b, shots in expected.items():
+        name = f"{b}_times.npy"
+        try:
+            data = _read_regular(out / name, TIMES_CAP_BYTES)
+        except ValueError as e:
+            return None, str(e)
+        try:
+            t = np.load(io.BytesIO(data), allow_pickle=False)
+        except Exception as e:
+            return None, f"{name} is not a plain array: {type(e).__name__}"
+        if not isinstance(t, np.ndarray) or t.dtype != np.float64 or t.ndim != 1 or len(t) > shots:
+            return None, f"{name} must be a float64 array of at most {shots} times"
+        if not (np.isfinite(t) & (t > 0)).all():
+            return None, f"{name} holds a time that is not a positive number"
+        times[b] = t
+    return times, None
 
 
 def check_outputs(out, expected):
