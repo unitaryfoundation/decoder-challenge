@@ -140,6 +140,7 @@ The file must be exactly `json.dumps(doc, indent=1, ensure_ascii=False)` plus on
 - **`training_regime`:** `general` if the decoder works from the detector error model alone, or `instance_specific` if it was tuned or trained on these tasks. The two are ranked separately.
 - **`track_id`:** `qldpc-memory` or `surface-memory` when every task is on that track, or `all` for an entry on both tracks.
 - **`task_ids`:** the tasks the entry is evaluated on, each with `@` and the challenge version.
+- **Time categories, from v0.2:** a task name ending in `.1x`, such as `qldpc-memory.72-12-6.1x`, is that task for decoders within 1× serial BP+LSD-0's time, with its own record and its own three attempts. A fast decoder may name, and claim, a task both with and without `.1x`. Decide before you submit: the same decoder cannot be entered again later for the other one. Aim for 0.9× or less, because the limit is 1.05× over all shards ([RULES.md](RULES.md), "Time categories"). Suite v0.1 has no such tasks, and the checks refuse the name.
 - **`claims`:** task names without a version: the tasks on which you claim a significant record, if any. A claim is fixed when the official run starts and counts as one of your three attempts per task. Leave it out to be listed as a valid entry without a claim.
 - **`authors`:** must include the GitHub account that opens the pull request. If an AI model helped, name it in `provenance.agent_model` and the tool in `provenance.agent_harness`, not as an author.
 

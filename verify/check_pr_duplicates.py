@@ -81,7 +81,9 @@ import sys
 import tempfile
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(_HERE), "evaluator"))
 sys.path.insert(0, _HERE)
+import categories  # noqa: E402  the trusted checkout's own
 from check_submission_scope import ENVELOPE_FILE, MODULE_FILE_RE, SUBMISSION_ID_RE, WEIGHTS_FILE_RE  # noqa: E402
 
 _ENTRY_FILE = re.compile(r"submissions/(" + SUBMISSION_ID_RE.pattern + r")/([^/]+)")
@@ -125,6 +127,13 @@ def entry_of(path):
     return m.group(1) if m else None
 
 
+def _task(task_id):
+    """A task id without its time category: `<task>.1x@<version>` is `<task>@<version>`. One decoder is filed once
+    per task, and one entry can name a task in both categories."""
+    name, at, version = task_id.partition("@")
+    return categories.task_of(name) + at + version
+
+
 def identity(files):
     """The decoder identity of one entry, and its task ids.
 
@@ -145,7 +154,7 @@ def identity(files):
         doc = None
     doc = doc if isinstance(doc, dict) else {}
     tasks = doc.get("task_ids")
-    tasks = frozenset(t for t in tasks if isinstance(t, str)) if isinstance(tasks, list) else frozenset()
+    tasks = frozenset(map(_task, (t for t in tasks if isinstance(t, str)))) if isinstance(tasks, list) else frozenset()
     if not any(MODULE_FILE_RE.fullmatch(name) for name in files):
         return None, tasks
     decoder = doc.get("decoder") if isinstance(doc.get("decoder"), str) else ""

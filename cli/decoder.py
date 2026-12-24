@@ -74,13 +74,13 @@ BENCH_SHOTS = 500
 BENCH_CAP_S = 3600
 BENCH_SEED = 1
 TIMING_SHOTS = 300  # evaluator/evaluate.py CALIBRATION_MIN_SHOTS: enough to time serial BP+LSD-0
-CAP_MULTIPLIER = 10  # RULES.md, "Time cap"
 UNSANDBOXED = "none"  # runner/sandbox.py UNSANDBOXED: a plain subprocess, with no isolation
 # Below this many failures of the reigning record, or discordant shots, bench gives no chance of a record.
 CHANCE_MIN = 20
 
 sys.path.insert(0, str(ROOT / "verify"))
 sys.path.insert(0, str(ROOT / "site"))
+sys.path.insert(0, str(ROOT / "evaluator"))
 
 
 # ---------------------------------------------------------------- output
@@ -136,12 +136,11 @@ def suite():
 
 
 def ranked_tasks(s=None):
-    """[(name, track)] of the scored and reference tasks, in suite order."""
-    names = {}
-    for t in (s or suite())["tasks"]:
-        if t.get("role") in ("scored", "reference"):
-            names.setdefault(f"{t['track']}.{t['code']}", t["track"])
-    return list(names.items())
+    """[(name, track)] of the ranked tasks, in suite order. From suite version 0.2 a task has one name per time
+    category it is ranked in (evaluator/categories.py)."""
+    import categories
+
+    return [(n, n.split(".", 1)[0]) for n in categories.ranked(s or suite())]
 
 
 def git(*args, check=False):
@@ -326,7 +325,11 @@ def cmd_new(args, out):
             return fail(out, f"not a ranked task: {bad}; the ranked tasks are {names}")
         tasks = list(dict.fromkeys(args.task))
     else:
-        tasks = [n for n, track in ranked_tasks(s) if args.track in ("all", track)]
+        import categories
+
+        # The 10x category, and 1x for a task ranked there alone: an entry meant to be fast names <task>.1x itself.
+        tasks = [n for n, track in ranked_tasks(s) if args.track in ("all", track)
+                 and (n == categories.task_of(n) or categories.task_of(n) not in names)]
     tracks = sorted({t.split(".", 1)[0] for t in tasks})
     track = tracks[0] if len(tracks) == 1 else "all"
     claims = list(dict.fromkeys(args.claim or []))
@@ -617,8 +620,12 @@ def task_summary(path, task, s, shots, target, regime):
         c = json.loads(path.read_text())["decoders"]["claimant"]
     except (OSError, ValueError, KeyError):
         return {"dnf": True, "error": "no result.json"}
-    full = (s.get("shots_per_basis") or {}).get(task)
-    cap = (s.get("cap_seconds") or {}).get(task)
+    import categories
+
+    full, cap = categories.budget(s, task)
+    limits = categories.CATEGORIES[categories.category_of(task)]
+    if cap and limits["mean_limit"]:
+        cap = cap * limits["mean_limit"] / limits["multiplier"]  # what decides there, not the cap of one job
     row = {"dnf": c["dnf"], "timed_out": c.get("timed_out", False), "error": c.get("error"),
            "wall_seconds": c.get("wall_seconds"), "peak_memory_bytes": c.get("peak_memory_bytes")}
     if c.get("pooled"):
@@ -708,7 +715,7 @@ def unsandboxed_refusal(sid, opponents):
     return None
 
 
-def record_chance(pooled, failures):
+def record_chance(pooled, failures, alpha):
     """The chance of a significant record if the true reduction were the one observed, and at both ends of its
     95% interval; or None when too few shots tell the two decoders apart. failures: the reigning record's,
     expected on one official seed."""
@@ -719,7 +726,7 @@ def record_chance(pooled, failures):
         return None
 
     def at(delta):
-        return record_power(failures, r, min(delta, r)) if delta > 0 else 0.0
+        return record_power(failures, r, min(delta, r), alpha) if delta > 0 else 0.0
 
     return {"low": at(ci[0]), "observed": at(pooled["reduction"]), "high": at(ci[1])}
 
@@ -741,7 +748,7 @@ def cmd_bench(args, out):
 
 def run_bench(args, out, work):
     import site_data
-    from site_limits import expected_failures
+    from site_limits import alpha_a, expected_failures
 
     sid, sub = args.id, envelope(args.id)
     regime, s, board = sub["training_regime"], suite(), site_data.load_board(ROOT)
@@ -807,7 +814,7 @@ def run_bench(args, out, work):
             return fail(out, f"{task}: could not compare the two runs: {p.stderr.strip()[-500:]}", **summary)
         row.update(json.loads(p.stdout))
         if args.against == "leader":
-            row["record_chance"] = record_chance(row["pooled"], expected_failures(board, task, regime))
+            row["record_chance"] = record_chance(row["pooled"], expected_failures(board, task, regime), alpha_a(board, task))
     summary["ok"] = ok
     if args.out:
         (work / "bench.json").write_text(json.dumps(summary, indent=1) + "\n")
@@ -825,8 +832,12 @@ def print_bench(out, sm):
     def pct(x):
         return "-" if x is None else f"{x:+.1%}"
 
+    import categories
+
     chances = False
     for task, r in sm["tasks"].items():
+        limit = categories.CATEGORIES[categories.category_of(task)]
+        limit, what = limit["mean_limit"] or limit["multiplier"], "limit" if limit["mean_limit"] else "cap"
         out.say("", f"{task}  against {r['opponent']['name']}")
         for role, why in r["dnf"].items():
             out.say(f"  {role} did not finish: {why}")
@@ -839,9 +850,9 @@ def print_bench(out, sm):
         for role in ("claimant", "opponent"):
             t = r["time"][role]
             if t["vs_serial_bplsd0"] is not None:
-                over = "  OVER THE CAP" if role == "claimant" and t["vs_serial_bplsd0"] > CAP_MULTIPLIER else ""
+                over = f"  OVER THE {what.upper()}" if role == "claimant" and t["vs_serial_bplsd0"] > limit else ""
                 out.say(f"  {role:<9} {t['wall_seconds']:.1f} s here; at the full budget about {t['vs_serial_bplsd0']:.2f}x "
-                        f"serial BP+LSD-0 (the cap is {CAP_MULTIPLIER}x){over}")
+                        f"serial BP+LSD-0 (the {what} is {limit:g}x){over}")
         if r.get("record_chance"):
             c, chances = r["record_chance"], True
             out.say(f"  chance of a significant record: {c['low']:.0%} to {c['high']:.0%} ({c['observed']:.0%} if the true "
@@ -862,7 +873,7 @@ def print_bench(out, sm):
 
 def targets_data():
     import site_data
-    from site_limits import DISCORDANCE, expected_failures, leader_rate, mde  # the board prints the same figures
+    from site_limits import DISCORDANCE, alpha_a, expected_failures, leader_rate, mde  # the board prints the same figures
 
     board = site_data.load_board(ROOT)
     rows = []
@@ -877,7 +888,7 @@ def targets_data():
             leaders[regime] = {
                 "id": (lead or {}).get("id"), "name": site_data.leader_name(lead), "initial": initial,
                 "lfr": lfr, "lfr_source": source, "expected_failures": round(failures, 1) if failures else None,
-                "mde": {f"r={r:g}": (round(m, 4) if (m := mde(failures, r)) is not None else None)
+                "mde": {f"r={r:g}": (round(m, 4) if (m := mde(failures, r, alpha_a(board, name))) is not None else None)
                         for r in DISCORDANCE},
             }
         rows.append({"task": name, "track": entry["track"], "code": entry["code"], "p": entry["p"],
@@ -1073,7 +1084,8 @@ def parser():
     sel = p.add_mutually_exclusive_group()
     sel.add_argument("--track", choices=("qldpc-memory", "surface-memory", "all"), default="qldpc-memory",
                      help="enter every ranked task of this track (default: qldpc-memory)")
-    sel.add_argument("--task", action="append", help="a ranked task, <track>.<code>; repeat for more")
+    sel.add_argument("--task", action="append", help="a ranked task, <track>.<code>, or <track>.<code>.1x in the 1x time "
+                     "category from suite version 0.2; repeat for more")
     p.add_argument("--claim", action="append", help="claim a significant record on this task (uses an attempt)")
     p.add_argument("--regime", choices=("general", "instance_specific"), default="general")
     p.add_argument("--method", help="what the decoder does, in a sentence (submission.json description)")
