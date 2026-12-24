@@ -2,5 +2,27 @@
  "about": "The reported-only tasks (RULES.md, \"Reported-only tasks\"). From suite version 0.2, official runs decode them next to the reference decoder and show the result. Never ranked. evaluator/reported.py describes the keys of a task.",
  "reference": {"id": "baseline-bplsd0", "decoder": "baselines:bplsd"},
  "reference_cap_seconds": 600,
- "tasks": []
+ "tasks": [
+  {
+   "name": "erasure.49-1-7",
+   "about": "Heralded erasure on the rotated surface code: 90% of two-qubit gate errors erase the qubit and set a flag, which the decoder gets as a detector.",
+   "track": "surface-memory",
+   "code": "49-1-7",
+   "p": 0.02,
+   "shots_per_basis": 1000,
+   "bases": {"X": {}, "Z": {}},
+   "noise": {"model": "heralded_erasure", "erasure_fraction": 0.9, "rates": {"gate1": 0, "gate2": 1, "reset": 1, "measure": 1, "idle": 0, "idle_readout": 0}},
+   "dem_options": {"approximate_disjoint_errors": true}
+  },
+  {
+   "name": "uneven-rates.49-1-7",
+   "about": "The ranked surface-code model, decoding shots whose error rates average 1.5 times the model's and differ from qubit to qubit.",
+   "track": "surface-memory",
+   "code": "49-1-7",
+   "p": 0.002,
+   "shots_per_basis": 3000,
+   "bases": {"X": {}, "Z": {}},
+   "sampling": {"p": 0.003, "noise": {"model": "uneven", "sigma": 1, "seed": 1}}
+  }
+ ]
 }
