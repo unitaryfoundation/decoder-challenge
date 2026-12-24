@@ -130,6 +130,46 @@ def stats_json(board):
     }, indent=1, sort_keys=True) + "\n"
 
 
+def dataset_json(board):
+    """The board as a schema.org Dataset, which dataset search engines read from the home page."""
+    return {
+        "@context": "https://schema.org", "@type": "Dataset", "name": f"{SITE_NAME} leaderboard",
+        "description": "Results of quantum error-correction decoders on fresh shots of pinned memory "
+                       "experiments: block logical failure rates with 95% intervals, decoding times and peak memory.",
+        "url": f"{SITE_URL}/", "version": board["suite"]["version"],
+        "license": "https://www.apache.org/licenses/LICENSE-2.0", "isAccessibleForFree": True,
+        "creator": {"@type": "Organization", "name": "Unitary Foundation", "url": "https://unitary.foundation"},
+        "citation": f"Unitary Foundation, Decoder Challenge: an automatically evaluated leaderboard for quantum "
+                    f"error-correction decoders, {SITE_URL}/",
+        "variableMeasured": ["block logical failure rate", "failure rate per round",
+                             "decoding time relative to serial BP+LSD-0", "peak memory"],
+        "distribution": [
+            {"@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": f"{SITE_URL}/leaderboard.json"},
+            {"@type": "DataDownload", "encodingFormat": "text/csv", "contentUrl": f"{SITE_URL}/leaderboard.csv"}],
+        **({"dateModified": board["updated"]} if board["updated"] else {}),
+    }
+
+
+def bibtex(board, sid):
+    """A BibTeX entry for one board entry. Authors are GitHub handles, which is all a submission declares."""
+    e = board["entries"][sid]
+
+    def plain(s):  # nothing a submission writes can close a field or start a TeX command
+        return re.sub(r"[^A-Za-z0-9 .,'-]", "", str(s)).strip()
+
+    authors = " and ".join("{" + a + "}" for a in map(plain, e.get("authors", [])) if a) or "{Unitary Foundation}"
+    labels = {result_label(e, t) for t in (e["envelope"].get("tasks") or {})}
+    label = "Draft" if board["status"] != "frozen" or "draft" in labels else "Official"
+    day = e.get("result_date")
+    fields = [("author", authors), ("title", "{" + plain(sid) + ": an entry of the Decoder Challenge}"),
+              *([("year", "{" + day[:4] + "}")] if day else []),
+              ("url", "{" + f"{SITE_URL}/entries/{sid}.html" + "}"),
+              ("note", "{" + f"{label} result under suite {plain(e.get('task_version') or board['suite']['version'])}"
+               + (f", {day}" if day else "") + ". Authors are given by GitHub handle.}")]
+    fields[0] = ("author", "{" + authors + "}")
+    return f"@misc{{decoder-challenge-{plain(sid)},\n" + "".join(f"  {k} = {v},\n" for k, v in fields) + "}"
+
+
 def feed_xml(board):
     items = []
     for sid in reversed(board["order"][-50:]):
@@ -140,8 +180,19 @@ def feed_xml(board):
             + "".join(items) + "</channel></rss>\n")
 
 
-def sitemap_xml(paths):
-    urls = "".join(f"<url><loc>{SITE_URL}/{escape(p)}</loc></url>" for p in sorted(paths))
+def page_dates(board):
+    """{page: the day of the last result it shows}, for the pages whose content follows the results."""
+    dates = {f"entries/{sid}.html": e.get("result_date") for sid, e in board["entries"].items()}
+    dates.update(dict.fromkeys(("index.html", "significant-records.html", "attempts.html"), board["updated"]))
+    for task in board["tasks"]:
+        dates[f"tasks/{task}.html"] = max((e["result_date"] for e in board["entries"].values() if e.get("result_date")
+                                           and task in (e["envelope"].get("tasks") or {})), default=None)
+    return {p: d for p, d in dates.items() if d}
+
+
+def sitemap_xml(paths, dates):
+    urls = "".join(f"<url><loc>{SITE_URL}/{escape(p)}</loc>"
+                   + (f"<lastmod>{dates[p]}</lastmod>" if p in dates else "") + "</url>" for p in sorted(paths))
     return ('<?xml version="1.0" encoding="utf-8"?>'
             f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
 

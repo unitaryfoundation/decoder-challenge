@@ -65,7 +65,7 @@ def build(out, root=ROOT, rescore=None, fonts=False):
     write(out, "feed.xml", site_exports.feed_xml(board), pages)
     write(out, "robots.txt", site_exports.robots_txt(), pages)
     write(out, "llms.txt", site_exports.llms_txt(board), pages)
-    write(out, "sitemap.xml", site_exports.sitemap_xml(pages), [])
+    write(out, "sitemap.xml", site_exports.sitemap_xml(pages, site_exports.page_dates(board)), [])
     # GitHub Pages must serve files as they are, including names with dots.
     (out / ".nojekyll").write_text("")
     return board
