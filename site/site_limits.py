@@ -9,11 +9,12 @@ import functools
 import math
 from statistics import NormalDist
 
-from site_data import draft_baseline, freeze_shots, leader, method_name, task_budget, task_result
+from site_data import draft_baseline, family_size, freeze_shots, leader, method_name, task_budget, task_result
 
 # The significance rule (RULES.md, "Significant records"): one claimed task in the Holm family of 4
-# at family-wise 0.01, the 5% effect-size bar on seed A and on A and B pooled, and seed B at 0.05.
-ALPHA_A = 0.01 / 4
+# at family-wise 0.01 (a time category's own family from suite version 0.2: alpha_a), the 5% effect-size bar on seed A and on A and B pooled, and seed B at 0.05.
+FAMILY_ALPHA = 0.01
+ALPHA_A = FAMILY_ALPHA / 4
 ALPHA_B = 0.05
 EFFECT_BAR = 0.05
 POWER = 0.8
@@ -21,6 +22,11 @@ DISCORDANCE = (0.3, 1.0)
 # Up to this many expected leader failures the exact test is used. There the 5% bar adds nothing: the
 # exact test needs at least 9 net wins on seed A and 5 on seed B, and 14 is 5% of 2 x 140.
 EXACT_UP_TO = 140
+
+
+def alpha_a(board, task):
+    """The seed-A level of a claim on one task alone: 0.01 over the ranked tasks of its time category."""
+    return FAMILY_ALPHA / family_size(board, task)
 
 
 @functools.lru_cache(maxsize=None)
@@ -54,20 +60,20 @@ def exact_power(failures, r, delta, alpha):
     return sum(p * (1 - below[wins_needed(k, alpha)]) for k, p in enumerate(p_loss))
 
 
-def record_power(failures, r, delta):
+def record_power(failures, r, delta, alpha=ALPHA_A):
     """Probability that a true relative LFR reduction `delta` becomes a significant record, when the leader
     is expected to fail `failures` times on one seed and the discordance ratio is r (delta is at most r).
 
     Up to EXACT_UP_TO expected leader failures F, the power comes from the exact test on both seeds.
     Above it, from a normal approximation: with r·F discordant shots, the estimated reduction on one
-    seed is about N(delta, r/F). A record needs, on seed A, the McNemar z-score above z(ALPHA_A) and the estimate at least EFFECT_BAR; on seed B, the z-score above
+    seed is about N(delta, r/F). A record needs, on seed A, the McNemar z-score above z(alpha) and the estimate at least EFFECT_BAR; on seed B, the z-score above
     z(ALPHA_B); and the mean of the two estimates at least EFFECT_BAR (RULES.md, the first
     three conditions; the per-basis one, from 0.2, does not measurably change the power at the limit)."""
     if failures <= EXACT_UP_TO:
-        return min(1.0, exact_power(failures, r, delta, ALPHA_A) * exact_power(failures, r, delta, ALPHA_B))
+        return min(1.0, exact_power(failures, r, delta, alpha) * exact_power(failures, r, delta, ALPHA_B))
     N = NormalDist()
     sd = (r / failures) ** 0.5
-    za, zb = N.inv_cdf(1 - ALPHA_A), N.inv_cdf(1 - ALPHA_B)
+    za, zb = N.inv_cdf(1 - alpha), N.inv_cdf(1 - ALPHA_B)
     lo = max(za * sd, EFFECT_BAR)
     hi = delta + 9 * sd
     if hi <= lo:
@@ -83,7 +89,7 @@ def record_power(failures, r, delta):
     return min(1.0, total * h / 3)  # rounding can carry either sum just past 1
 
 
-def mde(failures, r):
+def mde(failures, r, alpha=ALPHA_A):
     """Smallest true relative LFR reduction that becomes a significant record with probability POWER
     (record_power).
 
@@ -92,12 +98,12 @@ def mde(failures, r):
     zero or no reduction up to r reaches the power."""
     if not failures or failures <= 0:
         return None
-    if record_power(failures, r, r) < POWER:
+    if record_power(failures, r, r, alpha) < POWER:
         return None
     a, b = 0.0, r
     for _ in range(50):
         m = (a + b) / 2
-        a, b = (a, m) if record_power(failures, r, m) >= POWER else (m, b)
+        a, b = (a, m) if record_power(failures, r, m, alpha) >= POWER else (m, b)
     return b
 
 
@@ -133,4 +139,4 @@ def limits(board, task, regime="general"):
     """The detection limit at each ratio of DISCORDANCE against the regime's reigning record, each None
     where no improvement is detectable; or None when the budget or the record's rate is unknown."""
     failures = expected_failures(board, task, regime)
-    return tuple(mde(failures, r) for r in DISCORDANCE) if failures else None
+    return tuple(mde(failures, r, alpha_a(board, task)) for r in DISCORDANCE) if failures else None

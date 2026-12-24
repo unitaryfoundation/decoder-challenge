@@ -66,6 +66,21 @@ The ranked tasks of the next version wait in `suite/next.json`, with their own m
 
 The builder also takes optional keys on a task: another noise recipe, a generated circuit instead of one from qldpc-challenge, options for the detector error model, its own redundancy and its own `emlint` settings. The docstrings in `suite/build.py` describe them. No v0.1 task uses any, and every entry of `tasks` in `suite/suite.json` is live, so do not add a candidate for a later version there.
 
+**Time categories, from suite version 0.2.** `shots_per_basis` and `cap_seconds` in `suite/suite.json` are the budgets of the 10x category. Those of the 1x category go under `time_categories`, which has no effect below 0.2:
+
+```json
+"time_categories": {"1x": {"shots_per_basis": {"qldpc-memory.72-12-6": 3500}, "cap_seconds": {"qldpc-memory.72-12-6": 9000}}}
+```
+
+The shot count there is only an example. For each task that is ranked in the 1x category:
+
+- **Budget.** A shard is stopped at 1.5× serial BP+LSD-0's time. At a nominal cap of 9,000 s, set the shots per basis to what serial BP+LSD-0 decodes in 6,000 s, both bases together, on the median runner.
+- **Calibration.** Each job first runs serial BP+LSD-0 on a tenth of the shots, and at least 300 per basis. Keep the budget at 650 shots per basis or more, so that the calibration and the decode fit in one hosted job.
+- **First record.** Add `<track>.<code>.1x|initial` to `board/leaders.json`: the best pinned baseline that keeps to the 1x limit. `evaluator/official.py prepare` refuses to start a run on a task with no budget, cap or initial record.
+- **One category only.** To rank a task in the 1x category alone, put `"time_categories": ["1x"]` on both of its entries under `tasks`.
+
+GitHub starts at most 256 jobs from one matrix, and a baseline takes 16 shards of every task it names. So a baseline can name at most 16 tasks in one entry, counting a task once per category, and `prepare` refuses more. Split such a baseline by task, with both categories of a task in the same entry: the duplicate check refuses the same decoder twice on one task, whatever the category.
+
 A frozen task is never edited. A later change becomes a new task version, which resets the attempt counts on that task alone ([`RULES.md`](RULES.md), "Significant records").
 
 A pull request that changes the suite, the rules or how the evaluator judges a result adds a line to the current version's section of [`CHANGELOG.md`](CHANGELOG.md). A new version starts a new section, and `version` in `CITATION.cff` follows `suite/suite.json`. If one task gets a version of its own, that change gets a section of its own too, named `<track>.<code>-v<version>`. When a version is frozen, its section names the date and the pull request that set `frozen` in `suite/suite.json`. Tags starting with `official/` are the archived arrays of official runs.
