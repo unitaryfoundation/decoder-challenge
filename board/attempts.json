@@ -21,6 +21,27 @@
    "submission_tree_sha256": "e92e6f928b68a5a678a708476abaf87f78ec0de0249076e67240724ece5fb681",
    "protocol_reruns": [],
    "fresh_seed_pair": []
+  },
+  {
+   "submission_id": "ebp-pymatching",
+   "task_version": "0.1.0",
+   "task_versions": {
+    "surface-memory.49-1-7": "0.1.0"
+   },
+   "label": "official",
+   "authors": [
+    "@MathysRennela"
+   ],
+   "claims": [
+    "surface-memory.49-1-7"
+   ],
+   "training_regime": "general",
+   "significant_records": [],
+   "run_url": "https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51566971311",
+   "submission_tree_sha256": "e92e6f928b68a5a678a708476abaf87f78ec0de0249076e67240724ece5fb681",
+   "protocol_reruns": [],
+   "fresh_seed_pair": [],
+   "uses_attempt": false
   }
  ]
 }
