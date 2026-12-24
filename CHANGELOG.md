@@ -24,13 +24,13 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 
 
 - An official run can also decode tasks that are reported and never ranked, defined in `suite/reported.json`, next to serial BP+LSD-0 on the same shots. Such a task may sample its shots from another circuit than the decoder's model describes. A failure there changes no verdict. No task is defined yet: this is the support [#182](https://github.com/unitaryfoundation/decoder-challenge/issues/182) and [#183](https://github.com/unitaryfoundation/decoder-challenge/issues/183) need.
 
-## 0.1.0-draft
+## 0.1.0
 
-Not frozen, and not tagged. Every value here can still change, and every result under it is labelled draft. [RULES.md](RULES.md) is binding where this file differs.
+Frozen, and tagged `v0.1.0`. The tasks, budgets, caps, baselines and significance rules below no longer change under this version. Results judged before the freeze carry the version `0.1.0-draft` and stay labelled draft. [RULES.md](RULES.md) is binding where this file differs.
 
 ### Tasks
 
-Four ranked tasks, each in both memory bases ([#2](https://github.com/unitaryfoundation/decoder-challenge/pull/2)). Budgets are provisional ([#30](https://github.com/unitaryfoundation/decoder-challenge/pull/30)).
+Four ranked tasks, each in both memory bases ([#2](https://github.com/unitaryfoundation/decoder-challenge/pull/2)). Budgets are what ten times serial BP+LSD-0 decodes in the nominal cap ([#30](https://github.com/unitaryfoundation/decoder-challenge/pull/30)).
 
 | Task | Physical error rate | Shots per basis | Nominal time cap |
 | --- | ---: | ---: | ---: |
@@ -44,8 +44,8 @@ Each circuit and model is linted under settings chosen for its track ([#116](htt
 ### Judging
 
 - A claimed task is decoded as 16 independent shards, each with its own seed and time cap, and tested once on the pooled counts. A task is never scored without all its shards. An unclaimed task gets one shard, and a baseline gets 16 on every task ([#125](https://github.com/unitaryfoundation/decoder-challenge/issues/125)).
-- A significant record needs a relative reduction in logical failure rate of at least 5%, besides passing the tests in RULES.md. The 5% bar is provisional.
-- Each author has three attempts per task and task version, shared by both training regimes ([#30](https://github.com/unitaryfoundation/decoder-challenge/pull/30)). Draft attempts do not count once the suite is frozen.
+- A significant record needs a relative reduction in logical failure rate of at least 5%, besides passing the tests in RULES.md. The 5% bar was provisional in the draft and is kept at the freeze.
+- Each author has three attempts per task and task version, shared by both training regimes ([#30](https://github.com/unitaryfoundation/decoder-challenge/pull/30)). Draft attempts do not count.
 - The time cap is ten times serial BP+LSD-0, measured in the same job on the same CPU ([#35](https://github.com/unitaryfoundation/decoder-challenge/pull/35)), from at least 300 shots per basis ([#54](https://github.com/unitaryfoundation/decoder-challenge/pull/54)).
 - A claim that passes seed A always gets seed B. A run in which a planned job did not succeed stops until it is rerun, and `adjudicate` refuses to give a verdict without seed B. Before, a run that needed no rerun skipped seed B and recorded the claim as failed.
 - Only a valid entry can set a record, and only on the tasks it claims ([#28](https://github.com/unitaryfoundation/decoder-challenge/pull/28)). A general record also replaces the `instance_specific` leader it beats ([#10](https://github.com/unitaryfoundation/decoder-challenge/pull/10)).

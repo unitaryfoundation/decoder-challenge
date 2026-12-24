@@ -24,7 +24,7 @@ import relay_bp
 from beliefmatching import BeliefMatching
 from ldpc import BpDecoder, BpLsdDecoder, BpOsdDecoder
 
-# max_iter is provisional until the freeze measurements pin it (suite.json "max_iter").
+# max_iter was pinned by the freeze measurements (suite.json "max_iter").
 BP = dict(bp_method="minimum_sum", ms_scaling_factor=0.625, max_iter=30, schedule="serial")
 
 

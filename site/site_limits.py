@@ -64,7 +64,7 @@ def record_power(failures, r, delta):
     z(ALPHA_B); and the mean of the two estimates at least EFFECT_BAR (RULES.md, the first
     three conditions; the per-basis one, from 0.2, does not measurably change the power at the limit)."""
     if failures <= EXACT_UP_TO:
-        return exact_power(failures, r, delta, ALPHA_A) * exact_power(failures, r, delta, ALPHA_B)
+        return min(1.0, exact_power(failures, r, delta, ALPHA_A) * exact_power(failures, r, delta, ALPHA_B))
     N = NormalDist()
     sd = (r / failures) ** 0.5
     za, zb = N.inv_cdf(1 - ALPHA_A), N.inv_cdf(1 - ALPHA_B)
@@ -80,7 +80,7 @@ def record_power(failures, r, delta):
         w = 1 if i in (0, n) else (4 if i % 2 else 2)
         p_b = 1 - N.cdf((max(zb * sd, 2 * EFFECT_BAR - x) - delta) / sd)
         total += w * N.pdf((x - delta) / sd) / sd * p_b
-    return total * h / 3
+    return min(1.0, total * h / 3)  # rounding can carry either sum just past 1
 
 
 def mde(failures, r):

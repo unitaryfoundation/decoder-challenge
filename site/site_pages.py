@@ -205,8 +205,12 @@ def leader_line(board, task, regime, rel=""):
         name = f"<a href='{entry_href(lead['id'], rel)}'>{name}</a>"
     cross = bool(not initial and e and e["training_regime"] != regime)
     pending = not (e and is_valid(e, task))
+    best_pinned = ""
+    if initial:
+        best_pinned = " &middot; the best pinned baseline" + (
+            "" if board["status"] == "frozen" else ", provisional until freeze")
     return (f"<p class=leader>Reigning record: <b>{name}</b>"
-            f"{' &middot; the best pinned baseline, provisional until freeze' if initial else ''}"
+            f"{best_pinned}"
             f"{' &middot; a <code>general</code> record that also beat the instance-specific leader' if cross else ''}"
             f"{' &middot; no valid official result on the board yet' if pending else ''}"
             "</p>")
@@ -370,7 +374,7 @@ def detection_rows(board, name, chip, card):
     if card:
         return rows
     if not rows:
-        return [f"<dt>Smallest detectable improvement</dt><dd>published at freeze (<a href='{REPO}/RULES.md#shot-budgets'>"
+        return [f"<dt>Smallest detectable improvement</dt><dd>unknown while the leader has no failure rate (<a href='{REPO}/RULES.md#shot-budgets'>"
                 "RULES.md</a>)</dd>"]
     rows.append("<dt>What that means</dt><dd>The relative cut in LFR that becomes a significant record with "
                 f"{POWER:.0%} probability at this shot budget, with a claim's shards pooled (the minimum detectable effect in <a href='{REPO}/RULES.md"
@@ -998,7 +1002,7 @@ FAQ = [
      "It is the smallest true reduction in LFR that becomes a significant record with 80% probability under the "
      "full rule. It depends on the shot budget, which the time cap limits, and on how differently two decoders "
      "fail. It is for information and never changes a verdict. Where the cap cannot fit the full budget, the "
-     "board states the reduction the frozen budget can detect; the values are published at freeze."),
+     "board states the reduction the frozen budget can detect."),
     ("What does DNF mean?",
      "Did not finish: the decoder did not decode every shot within the task's time cap. No partial run is ever "
      "scored. The cap is 10&times; the wall-clock of serial BP+LSD-0 on the task's shot budget, calibrated in the "
@@ -1026,11 +1030,10 @@ FAQ = [
      "<code>provenance.agent_harness</code>, never as an author; the authors are the people responsible. "
      f"<a href='{REPO}/AGENTS.md'>AGENTS.md</a> is the guide for an agent working on your behalf."),
     ("Are the results final?",
-     "Not yet. Until the v0.1 suite is frozen, shot budgets, caps, the baselines' iteration count and the "
-     "significance bar can still change, every result is labelled draft, and a draft record never replaces a "
-     "reigning record. Submissions are open on these draft values, and draft attempts do not count toward the "
-     "attempt cap once the suite is frozen. At the freeze, the maintainers rerun every merged draft entry on the "
-     "frozen values at no cost to its authors' attempts, and the qLDPC baselines are expected to get stronger."),
+     "Yes, unless they are labelled draft. The v0.1 suite is frozen, so its shot budgets, caps, baselines and "
+     "significance rules no longer change, and a later change becomes a new version. A draft result was judged "
+     "before the freeze: it stays on the board as history, and a draft record never replaces a reigning record. "
+     "The maintainers rerun the entries merged before the freeze, at no cost to their authors' attempts."),
 ]
 
 

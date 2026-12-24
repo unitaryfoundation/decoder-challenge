@@ -155,12 +155,12 @@ def test_version_bump_resets_the_attempt_cap(tmp_path, board):
         {"task_version": old_ver, "authors": ["@Alice"], "claims": ["qldpc-memory.72-12-6"],
          "training_regime": "general"}] * 3}))
     suite_doc = json.loads(official.SUITE.read_text())
-    suite_doc["version"] = "0.1.0"
+    suite_doc["version"] = new_ver = old_ver + ".next"
     official.SUITE.write_text(json.dumps(suite_doc))
     c = candidate(tmp_path, ["qldpc-memory.72-12-6"])
     official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--commit", SHA, "--out", str(tmp_path / "plan.json")])
     plan = json.loads((tmp_path / "plan.json").read_text())
-    assert plan["task_version"] == "0.1.0"
+    assert plan["task_version"] == new_ver
 
 
 def test_claim_outside_the_entry_is_refused(tmp_path, board):

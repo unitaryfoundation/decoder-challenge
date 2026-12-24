@@ -655,7 +655,7 @@ def print_preflight(out, sm):
             line += f"  record {rec['lfr']:.4f}"
         if "projected_seconds" in r:
             line += (f"  time {r['wall_seconds']:.1f} s -> ~{r['projected_seconds']:,.0f} s at "
-                     f"{r['full_shots_per_basis']} shots/basis vs draft cap {r['draft_cap_seconds']:,} s"
+                     f"{r['full_shots_per_basis']} shots/basis vs nominal cap {r['draft_cap_seconds']:,} s"
                      + ("" if r["within_draft_cap"] else "  OVER"))
         out.say(line)
     out.say("preflight " + ("passed" if sm["ok"] else "FAILED"))
@@ -840,7 +840,7 @@ def print_bench(out, sm):
             out.say(f"  chance of a significant record: not given: it needs {CHANCE_MIN} failures of the record and {CHANCE_MIN} shots that tell them apart; raise --shots")
     out.say("")
     if chances:
-        out.say("The chance is for one claim at the draft budget, over the 95% interval of the reduction. It is too high "
+        out.say("The chance is for one claim at the full budget, over the 95% interval of the reduction. It is too high "
                 "if you picked this", "variant as the best of several on these shots: run it again with a new --seed.")
     if not sm["sandboxed"]:
         out.say("Timings without the container are rough: `preflight` or a run without --unsandboxed measures them in the image.")
@@ -884,7 +884,7 @@ def cmd_targets(args, out):
             "no reduction up to r, the most that can occur, gets there)")
     for t in data["tasks"]:
         out.say(f"{t['task']}  ({t['role']}, p={t['p']}, {t['shards']} shards of {t['shots_per_basis']} shots/basis, "
-                f"draft cap {t['cap_seconds']:,} s)")
+                f"nominal cap {t['cap_seconds']:,} s)")
         for regime, lead in t["leaders"].items():
             lfr = "-" if lead["lfr"] is None else f"{lead['lfr']:.4f}"
             m = "  ".join(f"MDE({k}) " + ("-" if v is None else f"{v:.1%}") for k, v in lead["mde"].items())
@@ -965,7 +965,7 @@ def draft_body(sid, method=None, tries=None, no_ai=False):
                   + ")")
         extra = [f"Local draft run in the worker image, {sm['shots_per_basis']} shots per basis, seed "
                  f"{sm['draft_seed']} (not an official result):",
-                 "| task | LFR | 95% interval | time (s) | projected at the budget (s) | draft cap (s) |\n"
+                 "| task | LFR | 95% interval | time (s) | projected at the budget (s) | nominal cap (s) |\n"
                  "|---|---|---|---|---|---|\n" + "\n".join(
                      f"| `{t}` | DNF | | | | |" if r.get("dnf") else
                      f"| `{t}` | {r['lfr']:.4f} | [{r['wilson95'][0]:.4f}, {r['wilson95'][1]:.4f}] | "
