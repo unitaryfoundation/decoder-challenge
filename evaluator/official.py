@@ -16,7 +16,8 @@
   caps, weights), refuses an id that already has a result on main unless
   --rerun says the rerun is deliberate, checks the attempt cap against
   board/attempts.json, and writes the plan: decoder, training regime, the
-  tasks to run (every task the entry names) and the tasks it claims, plus the
+  tasks to run (every task the entry names) and the tasks it claims, each in
+  its time category (evaluator/categories.py), plus the
   pull-request commit it was extracted from and the tree digest of
   submissions/<id>/ (verify/check_result_bindings.py). A claim is fixed here,
   before any shot is drawn. When the attempt ledger holds a fresh seed pair
@@ -72,6 +73,7 @@ from check_result_bindings import tree_sha256  # noqa: E402  one digest for the 
 import check_submissions_format as submission_format  # noqa: E402
 from attribution import HANDLE  # noqa: E402
 from check_submission_scope import SUBMISSION_ID_RE, is_submission_file  # noqa: E402
+import categories  # noqa: E402
 import held_out  # noqa: E402
 import reported  # noqa: E402
 from shards import unit_name  # noqa: E402
@@ -79,6 +81,7 @@ BOARD = ROOT / "board"
 SUBMISSIONS = ROOT / "submissions"
 SUITE = ROOT / "suite" / "suite.json"
 MAX_ATTEMPTS = 3
+MAX_JOBS = 256  # GitHub starts no more jobs than this from one matrix
 
 
 def load_suite():
@@ -91,7 +94,7 @@ def suite_version():
 
 def task_version(task, suite=None):
     """A task's own `version` in suite.json when set, otherwise the suite's (evaluate.py task_version)."""
-    suite = suite or load_suite()
+    suite, task = suite or load_suite(), categories.task_of(task)
     own = {t["version"] for t in suite["tasks"] if t["id"].rsplit("-", 2)[0] == task and t.get("version")}
     if len(own) > 1:
         raise SystemExit(f"{task}: its two bases carry different versions in suite.json")
@@ -105,13 +108,8 @@ def row_version(row, task):
 
 
 def ranked_tasks():
-    suite = load_suite()
-    out = []
-    for t in suite["tasks"]:
-        name = t["id"].rsplit("-", 2)[0]
-        if t["role"] in ("scored", "reference") and name not in out:
-            out.append(name)
-    return out
+    """Every ranked name: from suite version 0.2, a task has one per time category (evaluator/categories.py)."""
+    return categories.ranked(load_suite())
 
 
 def load(path, default):
@@ -226,6 +224,12 @@ def cmd_prepare(args):
     version = suite_version()
     suite = load_suite()
     versions = {t: task_version(t, suite) for t in tasks}
+    # Checked here, before any job starts: without a budget or a starting record a job stops hours later.
+    known = load(BOARD / "leaders.json", {"leaders": {}})["leaders"]
+    for t in tasks:
+        if None in categories.budget(suite, t) or f"{t}|initial" not in known:
+            raise SystemExit(f"{t} has no shot budget or cap in suite/suite.json, or no initial record in "
+                             "board/leaders.json")
     ledger = load(BOARD / "attempts.json", {"attempts": []})["attempts"]
     authors = [a.strip().lower() for a in sub["authors"]]
     tree = tree_sha256(d)
@@ -264,13 +268,16 @@ def cmd_prepare(args):
     # A claimed task is decoded in the suite's shards, and so is every task of a baseline, whose rows the
     # claims are read against. An unclaimed task is not tested for a record, so it gets one shard.
     plan["shards"] = {t: suite["shards"] if t in claims or plan["baseline"] else 1 for t in tasks}
+    if sum(plan["shards"].values()) > MAX_JOBS:
+        raise SystemExit(f"the run needs {sum(plan['shards'].values())} jobs at once, and GitHub starts at most "
+                         f"{MAX_JOBS} from one matrix: split the entry by time category, or claim fewer tasks")
     # The held-out codes a general entry is scored on, drawn now that the submission is fixed. A fresh seed
     # pair is the same attempt, whose first run drew its codes already.
     if held_out.in_force(version) and sub["training_regime"] == "general" and not protocol:
         plan["held_out"] = held_out.draw(plan["tracks"])
     # The reported-only tasks, from the same version on. The first run of an attempt decoded them too.
     if held_out.in_force(version) and not protocol:
-        names = reported.for_run(plan["tracks"], plan["training_regime"], tasks)
+        names = reported.for_run(plan["tracks"], plan["training_regime"], categories.tasks_of(tasks))
         if names:
             plan["reported"] = names
     if protocol:
