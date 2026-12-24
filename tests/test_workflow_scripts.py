@@ -6,6 +6,7 @@
 """The tree sweep and the drift check."""
 
 import pathlib
+import subprocess
 
 import check_submission_tree as T
 import check_upstream_drift as D
@@ -50,11 +51,22 @@ def test_drift_check_finds_headers_and_reports_changes(tmp_path, monkeypatch):
     assert D.main(["--root", str(tmp_path)]) == 0
 
 
+def test_untracked_copies_inside_a_checkout_are_not_read(tmp_path):
+    header = ("# Provenance: copied from unitaryfoundation/synthesis-challenge\n#   path: x.py\n"
+              "#   commit: " + "1" * 40 + "\n")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for name in ("tracked.py", ".claude/worktrees/w/site/copy.py"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(header)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "tracked.py"], check=True)
+    assert [c[0] for c in D.copied_files(tmp_path)] == ["tracked.py"]
+
+
 def test_every_copied_file_in_this_tree_has_a_parsable_header():
     root = pathlib.Path(__file__).resolve().parent.parent
     found = {c[0] for c in D.copied_files(root)}
-    for p in list(root.rglob("*.py")) + list(root.rglob("*.yml")):
-        if ".venv" in p.parts:
+    for p in D.tree_files(root):
+        if p.suffix not in (".py", ".yml") or not p.is_file():
             continue
         if p.read_text(errors="replace").startswith("# Provenance: copied from"):
             assert p.relative_to(root).as_posix() in found, p
