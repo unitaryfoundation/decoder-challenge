@@ -37,6 +37,19 @@
    },
    "redundancy": 0,
    "emlint": {"circuit_role": "transversal_cnot"}
+  },
+  {
+   "name": "noncss-memory.108-12-6",
+   "about": "A code that is not CSS: every check mixes X, Y and Z, so a decoder that uses the checks of one type alone fails far more often.",
+   "track": "qldpc-memory",
+   "code": "108-12-6",
+   "p": 0.003,
+   "shots_per_basis": 200,
+   "bases": {
+    "X": {"source": {"generator": "chamon:memory_x", "distance": 6, "rounds": 6}},
+    "Z": {"source": {"generator": "chamon:memory_z", "distance": 6, "rounds": 6}}
+   },
+   "redundancy": 12
   }
  ]
 }

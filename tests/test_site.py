@@ -1,13 +1,16 @@
 """The board: pages and exports build from empty and populated boards, escape submitted strings, and follow RULES.md."""
 
 import csv
+import html
 import http.client
 import io
 import json
 import math
+import os
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -1772,3 +1775,93 @@ def test_a_font_download_is_retried_when_it_fails_or_is_cut_short(monkeypatch, e
     monkeypatch.setattr(site_fonts.urllib.request, "urlopen", lambda *a, **k: Response())
     monkeypatch.setattr(site_fonts.time, "sleep", lambda s: None)
     assert site_fonts._download("https://example.org/font") == b"font" and len(tries) == 3
+
+
+def _commit_all(root, when):
+    env = dict(os.environ, GIT_COMMITTER_DATE=when, GIT_AUTHOR_DATE=when)
+    ident = ["-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(root), *ident, "commit", "-qm", "x"], check=True, env=env)
+
+
+def _lastmods(tmp_path):
+    ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+    return {u.findtext(ns + "loc").removeprefix(site_render.SITE_URL + "/"): u.findtext(ns + "lastmod")
+            for u in ET.fromstring(read(tmp_path, "sitemap.xml"))}
+
+
+def _dataset(page):
+    return json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)[1])
+
+
+def test_the_board_dates_its_results_by_the_day_they_last_changed_on_main(tmp_path):
+    root = tree(tmp_path)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))})
+    _commit_all(root, "2027-01-01T12:00:00+00:00")
+    add_entry(root, "e2", {QL: task_result(QL, pooled(12))})
+    _commit_all(root, "2027-01-02T23:30:00-05:00")  # the 3rd in UTC
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(13))})  # a rerun
+    _commit_all(root, "2027-01-05T12:00:00+00:00")
+    (root / "board" / "leaders.json").write_text((root / "board" / "leaders.json").read_text() + "\n")
+    _commit_all(root, "2027-02-01T12:00:00+00:00")  # no result
+    build.build(tmp_path / "out", root=root)
+    index = read(tmp_path, "index.html")
+    assert "Latest result added on <time datetime=2027-01-05>2027-01-05</time>." in index
+    assert _dataset(index)["dateModified"] == "2027-01-05"
+    mods = _lastmods(tmp_path)
+    assert mods["index.html"] == mods["entries/e1.html"] == mods[f"tasks/{SURF}.html"] == "2027-01-05"
+    assert mods["entries/e2.html"] == mods[f"tasks/{QL}.html"] == "2027-01-03"
+    assert mods["rules.html"] is None and mods["faq.html"] is None
+
+
+def test_without_a_git_history_no_date_is_claimed(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))})
+    build.build(tmp_path / "out", root=root)
+    index = read(tmp_path, "index.html")
+    assert "Latest result" not in index and "dateModified" not in _dataset(index)
+    assert set(_lastmods(tmp_path).values()) == {None}
+    assert "year =" not in read(tmp_path, "entries/e1.html")
+
+
+def test_the_dataset_description_names_the_exports_that_exist(tmp_path):
+    build.build(tmp_path / "out", root=tree(tmp_path))
+    data = _dataset(read(tmp_path, "index.html"))
+    assert data["@type"] == "Dataset" and data["version"] == json.loads((ROOT / 'suite' / 'suite.json').read_text())["version"]
+    assert 50 <= len(data["description"]) <= 5000
+    for d in data["distribution"]:
+        assert (tmp_path / "out" / d["contentUrl"].removeprefix(site_render.SITE_URL + "/")).exists()
+
+
+def test_a_task_links_its_code_on_the_qec_challenge_unless_its_circuit_is_generated(tmp_path):
+    root = tree(tmp_path)
+    link = "<a href='https://qecchallenge.com/codes/72-12-6.html'>[[72,12,6]]</a>"
+    build.build(tmp_path / "out", root=root)
+    assert link in read(tmp_path, f"tasks/{QL}.html")
+    suite = json.loads((root / "suite" / "suite.json").read_text())
+    for t in suite["tasks"]:
+        if t["code"] == "72-12-6":
+            t["source"] = {"generator": "color_code:x"}
+    (root / "suite" / "suite.json").write_text(json.dumps(suite))
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, f"tasks/{QL}.html")
+    assert "<dt>Code</dt><dd>[[72,12,6]]</dd>" in page and "qecchallenge.com/codes" not in page
+
+
+def test_an_entry_can_be_cited_and_its_authors_cannot_break_the_bibtex(tmp_path):
+    root = tree(tmp_path, frozen=True)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))},
+              authors=("@a-b", "@c", "}, title = {\\input{x}</code><script>"))
+    add_entry(root, "e2", {SURF: task_result(SURF, pooled(12))}, extra_env={"label": "draft"})
+    build.build(tmp_path / "out", root=root)
+
+    def cite(sid):
+        return html.unescape(re.search(r"<pre><code>(@misc.*?)</code></pre>", read(tmp_path, f"entries/{sid}.html"), re.S)[1])
+
+    bib = cite("e1")
+    assert "author = {{a-b} and {c} and {, title  inputxcodescript}}" in bib
+    assert bib.count("{") == bib.count("}") and "\\" not in bib and bib.count("title = ") == 1
+    assert f"url = {{{site_render.SITE_URL}/entries/e1.html}}" in bib
+    assert "note = {Official result" in bib and "note = {Draft result" in cite("e2")
+

@@ -1,4 +1,6 @@
-"""Write a model for faults.cpp. python exact_distance.py OUT chamon A,B,C BASIS ROUNDS | OUT subsystem L BASIS ROUNDS
+"""Write a model for faults.cpp. python exact_distance.py OUT chamon A,B,C BASIS ROUNDS [ORDER] | OUT subsystem L BASIS ROUNDS
+
+ORDER is the order of the six gate layers, such as +y,+x,+z,-z,-x,-y; the default is chamon_memory.ORDER.
 
 For Chamon's code this uses the translation-symmetric detector set (fixed_sets(..., every=True), which detects exactly
 the same errors) to mark one mechanism of each translation orbit with "*". The symmetry is checked on that model: every
@@ -56,13 +58,14 @@ def orbits(mech, perms):
 
 
 if __name__ == "__main__":
-    out, kind, size, basis, rounds = sys.argv[1:]
+    out, kind, size, basis, rounds = sys.argv[1:6]
     reps = set()
     if kind == "chamon":
-        from chamon_memory import fixed_sets, memory, sites
+        from chamon_memory import ORDER, fixed_sets, memory, sites
+        order = tuple(sys.argv[6].split(",")) if len(sys.argv) > 6 else ORDER
         chamon_checks = lambda abc: len(sites(tuple(2 * x for x in abc))[1])
         abc = tuple(map(int, size.split(",")))
-        mech = list(mechanisms(memory(abc, int(rounds), basis, 1e-3, every=True).detector_error_model()))
+        mech = list(mechanisms(memory(abc, int(rounds), basis, 1e-3, order, every=True).detector_error_model()))
         reps = orbits(mech, list(translations(abc, basis, int(rounds))))
         print(len(mech), "mechanisms,", len(reps), "orbits")
         # back to the circuit's own detectors, a subset of the symmetric ones with the same span: a smaller search table
@@ -74,7 +77,7 @@ if __name__ == "__main__":
         cut = lambda d: frozenset(new[x] for x in d if x in new)
         assert len({cut(d) for d, _, _ in mech}) == len(mech)
         mech, reps = [(cut(d), o, p) for d, o, p in mech], {cut(d) for d in reps}
-        plain = memory(abc, int(rounds), basis, 1e-3).detector_error_model()
+        plain = memory(abc, int(rounds), basis, 1e-3, order).detector_error_model()
         assert {(d, o) for d, o, _ in mech} == {(d, o) for d, o, _ in mechanisms(plain)}
     else:
         from memory import memory
