@@ -104,13 +104,14 @@ Biased, SI1000 and erasure noise, held-out codes, and larger codes are not in v0
 
 ## Reported-only tasks, from v0.2
 
-Not in force before v0.2, and never ranked ([`suite/reported.json`](suite/reported.json)). All run in both bases. The first two use the circuits of the `[[49,1,7]]` rotated surface code and models with decomposed errors, for entries on the surface track. The third is a logical gate between two codes, not a memory. Its model cannot be decomposed, so entries on the qLDPC track decode it.
+Not in force before v0.2, and never ranked ([`suite/reported.json`](suite/reported.json)). All run in both bases. The first two use the circuits of the `[[49,1,7]]` rotated surface code and models with decomposed errors, for entries on the surface track. The third is a logical gate between two codes, not a memory. Its model cannot be decomposed, so entries on the qLDPC track decode it. The fourth is a memory of a code that is not CSS, for the same track.
 
 | Task | Shots come from | The decoder gets | Shots per basis |
 | --- | --- | --- | ---: |
 | `erasure.49-1-7` | heralded erasure and Pauli noise, p = 0.02 | the model of that circuit | 1,000 |
 | `uneven-rates.49-1-7` | the ranked noise at a mean p of 0.003, uneven between qubits | the ranked task's model, p = 0.002 | 3,000 |
 | `transversal-cnot.50-2-5` | the ranked noise, p = 0.003 | the model of that circuit | 1,000 |
+| `noncss-memory.108-12-6` | the ranked noise, p = 0.003 | the model of that circuit | 200 |
 
 - **`erasure.49-1-7`.** Each two-qubit gate is followed by an erasure of each of its qubits with probability 0.9p and by two-qubit depolarizing noise with probability 0.1p. Resets and measurements flip with probability p, unheralded, and idle qubits have no noise. Each erasure sets a flag, which the decoder sees as a detector: 2,352 flags after the circuit's own 336 detectors. A decoder that ignores them loses most of the advantage.
 - **`uneven-rates.49-1-7`.** Every channel keeps its place, and its rate is 0.003 times a fixed log-normal factor (mean 1, sigma 1) of its own qubit or pair of qubits. About two thirds of the factors lie between 0.2 and 1.6. The decoder gets, byte for byte, the model of `surface-memory.49-1-7`, so an `instance_specific` entry that declares that task decodes this one too.
@@ -118,3 +119,8 @@ Not in force before v0.2, and never ranked ([`suite/reported.json`](suite/report
   - **What it measures.** The Z circuit starts in |00⟩ and reads both logical Zs. The X circuit starts in |++⟩ and reads both logical Xs. A shot fails if either is wrong. The gate copies X errors from control to target and Z errors from target to control, so the target is the harder one in the Z circuit and the control in the X circuit.
   - **Detectors.** The gate turns some checks of one code into a product with the other's, and their first detector after it compares outcomes of both, as in Cain et al. ([arXiv:2403.03272](https://arxiv.org/abs/2403.03272)). A measurement error just before the gate then flips three detectors over the two codes. No edges of the model add up to that, so matching decoders cannot use such errors: BeliefMatching and EBP + PyMatching refuse the model, and PyMatching ignores every error with more than two detectors.
   - **Distance.** The circuit distance is 5 in both bases, by an exact search in [`tests/test_transversal_cnot.py`](tests/test_transversal_cnot.py).
+- **`noncss-memory.108-12-6`.** A memory of Chamon's code ([arXiv:1006.4871](https://arxiv.org/abs/1006.4871)) on a 6 × 6 × 6 torus. Every check has weight 6: X on two qubits, Y on two and Z on two. The code is not CSS in any choice of basis for each qubit. The circuits have 6 rounds, one ancilla per check and the ranked noise, preparation and readout included. [`suite/chamon.py`](suite/chamon.py) generates them.
+  - **What it measures.** All data qubits are prepared and measured in X, or all in Z, and a shot fails if any of the 12 logical operators read out is wrong. It asks what a decoder loses if it relies on a CSS code's split into X and Z checks. Given the information of one type alone, serial BP+LSD-0 failed on 57 of 100 shots, against 5 with every check. On `[[72,12,6]]`, at p = 0.004, it was 9 against 0.
+  - **Detectors.** The preparation fixes products of 6 or 9 checks, not single ones, so the first and last detectors are such products. In between, each check has a detector per round. 12 of the 612 detectors are combinations of others.
+  - **Distance.** The circuit distance is 6 in both bases, by an exact search ([`scouting/noncss/REPORT.md`](scouting/noncss/REPORT.md)).
+  - **Precision.** 200 shots per basis keep the reference decoder within its 10 minutes. They show large differences between decoders only.

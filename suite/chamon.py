@@ -1,5 +1,7 @@
 """Memory circuits of Chamon's code, which is not CSS, for suite/build.py (issue #198).
 
+The reported-only task noncss-memory.108-12-6 uses them.
+
 The code is that of Bravyi, Leemhuis and Terhal, "Topological order in an exactly solvable 3D spin model"
 (arXiv:1006.4871), on a cubic torus of side `distance`: [[distance^3 / 2, 2 * distance, distance]], so distance 6
 gives [[108, 12, 6]]. Sites are (x, y, z). Those with an even sum hold the data qubits. Each of the others holds a

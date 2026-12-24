@@ -1,6 +1,6 @@
 # A non-CSS candidate for v0.2 (issue #198)
 
-23 to 24 December 2026. No task uses this code: `suite/chamon.py` can generate its circuits, and whether and when it becomes a task is the maintainers' decision.
+23 to 24 December 2026. The code is now the reported-only task `noncss-memory.108-12-6`, at p = 0.003 with 200 shots per basis (`suite/reported.json`). `suite/chamon.py` generates its circuits.
 
 ## Result
 

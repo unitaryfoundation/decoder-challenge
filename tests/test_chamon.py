@@ -1,11 +1,16 @@
-"""suite/chamon.py: the memory circuits of Chamon's code, which is not CSS (issue #198). No task uses them yet."""
+"""suite/chamon.py: the memory circuits of Chamon's code, which is not CSS of the
+reported-only task noncss-memory.108-12-6 (issue #198)."""
 
 import hashlib
+import pathlib
+import sys
 
 import numpy as np
 import pytest
 import stim
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "evaluator"))
+import reported  # noqa: E402
 from test_suite_build import build  # noqa: E402  (puts suite/ on the path)
 
 import chamon  # noqa: E402
@@ -15,10 +20,11 @@ PROVEN = {"X": "8d3ee113f471be9411e129e6cee90c798ad282410f4e4274e639046c0fec861a
           "Z": "9eeeca6d08f3b074f1ab8e9abb0e6a042b1ac76b4530a66c3694965d26d5db09"}
 
 
-def task(basis, p=0.003, **changes):
-    return {"id": f"noncss-memory.108-12-6-{basis.lower()}-p{p}", "track": "qldpc-memory", "code": "108-12-6",
-            "basis": basis, "p": p, "redundancy": 12,
-            "source": {"generator": f"chamon:memory_{basis.lower()}", "distance": 6, "rounds": 6}, **changes}
+NAME = "noncss-memory.108-12-6"
+
+
+def task(basis):
+    return next(nominal for nominal, _ in reported.models(reported.entry_of(NAME)) if nominal["basis"] == basis)
 
 
 def paulis(distance):
@@ -112,21 +118,28 @@ def test_a_logical_error_of_six_faults_exists(basis):
 
 
 @pytest.mark.parametrize("basis", ["X", "Z"])
-def test_the_suite_builder_makes_it_and_emlint_passes_every_check(basis, tmp_path, monkeypatch):
+def test_the_live_task_is_built_from_the_generator_and_emlint_passes_every_check(basis, tmp_path, monkeypatch):
     monkeypatch.setattr(build, "TASKS", tmp_path)
     entry = build.build(None, tasks=[task(basis)])["tasks"][task(basis)["id"]]
-    assert entry["source_sha256"] == PROVEN[basis]
+    pinned = reported.manifest()[task(basis)["id"]]
+    assert entry["source_sha256"] == PROVEN[basis] == pinned["source_sha256"]
+    assert all(entry[k] == pinned[k] for k in ("circuit_sha256", "dem_sha256"))
     assert (entry["detectors"], entry["observables"]) == (612, 12)
     lint = entry["emlint"]
     assert lint["context"]["expected_redundancy"] == lint["context"]["expected_observables"] == 12
     assert set({**lint["circuit"], **lint["dem"], **entry["emlint_provisional"]}.values()) == {"pass"}
 
 
+def test_only_general_entries_of_the_qldpc_track_decode_the_live_task():
+    assert NAME in reported.for_run(["qldpc-memory"], "general", [])
+    assert NAME not in reported.for_run(["surface-memory"], "general", [])
+
+
 def test_the_tracks_default_redundancy_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "TASKS", tmp_path)
     # [[32,8,4]]: the default is k/2 = 4, and 8 detectors are combinations of others.
-    small = task("Z", id="noncss-memory.32-8-4-z-p0.003", code="32-8-4",
-                 source={"generator": "chamon:memory_z", "distance": 4, "rounds": 4})
+    small = {**task("Z"), "id": "noncss-memory.32-8-4-z-p0.003", "code": "32-8-4",
+             "source": {"generator": "chamon:memory_z", "distance": 4, "rounds": 4}}
     assert build.build(None, tasks=[{**small, "redundancy": 8}])["tasks"]
     default = {k: v for k, v in small.items() if k != "redundancy"}
     with pytest.raises(SystemExit):
