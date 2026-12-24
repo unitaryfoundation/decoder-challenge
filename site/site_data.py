@@ -134,6 +134,8 @@ def attempts_used(attempts, sid, authors, task, version=None):
 
     RULES.md: each author has at most three attempts per task and task
     version, shared across both regimes. Handles compare case-insensitively.
+    A row with ``uses_attempt`` false is the rerun of an entry merged before
+    the freeze, which counts as no attempt.
     For a multi-author entry, returns the highest attempt count among its
     authors (the count checked by the cap).
     """
@@ -143,10 +145,8 @@ def attempts_used(attempts, sid, authors, task, version=None):
     counts = {h: 0 for h in mine}
     for a in attempts:
         if ((a.get("task_versions") or {}).get(task) or a.get("task_version")) != version:
-            if a.get("submission_id") == sid:
-                break
             continue
-        if task in (a.get("claims") or []):
+        if task in (a.get("claims") or []) and a.get("uses_attempt", True):
             for h in mine & _handles(a.get("authors")):
                 counts[h] += 1
         if a.get("submission_id") == sid:

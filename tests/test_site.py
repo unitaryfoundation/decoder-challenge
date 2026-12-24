@@ -1065,6 +1065,36 @@ def test_a_frozen_suite_drops_the_freeze_runs_best_baseline_row(tmp_path):
     assert "Best baseline" not in read(tmp_path, f"tasks/{QL}.html")
 
 
+def test_a_frozen_board_shows_the_leaders_freeze_rate_until_it_has_an_official_result(tmp_path):
+    root = tree(tmp_path, frozen=True)
+    (root / "freeze").mkdir()
+    shutil.copy(ROOT / "freeze" / "main_run.json", root / "freeze" / "main_run.json")
+    add_entry(root, "a1", {QL: task_result(QL, pooled(42))})
+
+    def pages():
+        build.build(tmp_path / "out", root=root)
+        return card(read(tmp_path, "index.html"), QL), read(tmp_path, f"tasks/{QL}.html")
+
+    home, page = pages()
+    assert "Relay-BP (baseline)<br>LFR 2.21% in the confirm run, no official result yet</dd>" in home
+    assert f"{NO_RESULT} &middot; LFR 2.21% in the <a href=" in page and "/actions/runs/51353778073'>confirm run</a>" in page
+    [svg] = charts(page)
+    assert set(_line_ys(svg)) == {_base_y(svg, "Relay-BP (freeze run)")}
+    assert "starts at the initial reigning record, Relay-BP (baseline)," in page
+    # Its own result takes over.
+    add_baseline(root, "baseline-relaybp", QL, 44)
+    home, page = pages()
+    assert "confirm run" not in home + page and "freeze run" not in charts(page)[0] and NO_RESULT not in page
+
+
+def test_the_ledger_page_marks_a_rerun_that_uses_no_attempt(tmp_path):
+    root = tree(tmp_path)
+    rows = [{"submission_id": s, "authors": ["@a"], "claims": [QL], "task_version": "0.1.0"} for s in ("e1", "e2")]
+    (root / "board" / "attempts.json").write_text(json.dumps({"attempts": [rows[0], dict(rows[1], uses_attempt=False)]}))
+    build.build(tmp_path / "out", root=root)
+    assert read(tmp_path, "attempts.html").count("uses no attempt") == 1
+
+
 def test_a_bool_freeze_run_id_is_not_linked(tmp_path):
     root = tree(tmp_path)
     (root / "freeze").mkdir()

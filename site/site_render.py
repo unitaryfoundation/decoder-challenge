@@ -355,12 +355,9 @@ def page_hero(title, lead, rel="", current=None):
     )
 
 
-def suite_line(version, frozen):
-    """The footer's suite version: a link to its tag's release once the suite is frozen, plain until then."""
-    name = f"Suite {html.escape(version)}"
-    if frozen:
-        name = f'<a href="{REPO_ROOT}/releases/tag/v{html.escape(version)}">{name}</a>'
-    return f'{name} (<a href="{REPO}/CHANGELOG.md">changelog</a>)'
+def suite_line(version):
+    """The footer's suite version, with a link to the changelog that says what it judged results by."""
+    return f'Suite {html.escape(version)} (<a href="{REPO}/CHANGELOG.md">changelog</a>)'
 
 
 def challenges_block():
@@ -390,5 +387,5 @@ def page_footer(rel=""):
         + challenges_block() +
         "<div class=footbar>&copy; 2026 &middot; Built by "
         '<a href="https://unitary.foundation">Unitary Foundation</a> '
-        f'&middot; <a href="{REPO}/LICENSE">Apache 2.0</a> &middot; {suite_line(suite['version'], suite['frozen'])}</div></footer>'
+        f'&middot; <a href="{REPO}/LICENSE">Apache 2.0</a> &middot; {suite_line(suite['version'])}</div></footer>'
     )
