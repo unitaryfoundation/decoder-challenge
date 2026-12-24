@@ -78,9 +78,10 @@
    },
    "chunks": 16,
    "chunks_planned": 16,
+   "reference_seconds_per_shot": 0.8447205247559979,
    "shots_per_basis_in_shard": {
-    "1x": 5207,
-    "10x": 520
+    "1x": 5327,
+    "10x": 532
    },
    "leader": "relay_n30_g010_bb",
    "discordance": {
@@ -164,9 +165,10 @@
    },
    "chunks": 16,
    "chunks_planned": 16,
+   "reference_seconds_per_shot": 0.8808949889039996,
    "shots_per_basis_in_shard": {
-    "1x": 5087,
-    "10x": 508
+    "1x": 5108,
+    "10x": 510
    },
    "leader": "relay_n30_g010_bb",
    "discordance": {
@@ -250,9 +252,10 @@
    },
    "chunks": 16,
    "chunks_planned": 16,
+   "reference_seconds_per_shot": 0.6449369074000006,
    "shots_per_basis_in_shard": {
-    "1x": 7052,
-    "10x": 705
+    "1x": 6977,
+    "10x": 697
    },
    "leader": "relay_n30_g010_bb",
    "discordance": {
@@ -336,9 +339,10 @@
    },
    "chunks": 16,
    "chunks_planned": 16,
+   "reference_seconds_per_shot": 1.374926975098,
    "shots_per_basis_in_shard": {
-    "1x": 3267,
-    "10x": 326
+    "1x": 3272,
+    "10x": 327
    },
    "leader": "bplsd0",
    "discordance": {
@@ -422,9 +426,10 @@
    },
    "chunks": 16,
    "chunks_planned": 16,
+   "reference_seconds_per_shot": 3.7739882677919994,
    "shots_per_basis_in_shard": {
-    "1x": 930,
-    "10x": 93
+    "1x": 1192,
+    "10x": 119
    },
    "leader": "relay_n30_g010_bb",
    "discordance": {

@@ -4,6 +4,7 @@
     python suite/build.py --board /path/to/qldpc-challenge --update   # build and rewrite MANIFEST.json
     python suite/build.py --board /path/to/qldpc-challenge --held-out all|<track>.<code>...   # the held-out pool
     python suite/build.py --board /path/to/qldpc-challenge --reported all|<name>...   # the reported-only tasks
+    python suite/build.py --board /path/to/qldpc-challenge --next     # the ranked tasks of the next version
 
 For each task it reads `circuits/<code>/memory_<basis>.stim` at the commit
 pinned in suite.json (with `git show`, so the clone's checkout does not
@@ -39,7 +40,8 @@ described above, and every v0.1 task does.
 --held-out builds codes of the held-out pool (held_out.json) instead of the tasks, the same way, and checks
 them against HELD_OUT_MANIFEST.json. An official run builds only the codes it drew. --reported does the same
 for the reported-only tasks (reported.json, REPORTED_MANIFEST.json). One that samples its shots from another
-circuit than the decoder's model describes has both built, linted and pinned.
+circuit than the decoder's model describes has both built, linted and pinned. --next does it for the ranked
+tasks that wait for the next suite version (next.json, NEXT_MANIFEST.json).
 """
 
 import argparse
@@ -560,7 +562,7 @@ def drift(built, pinned):
 
 
 def one_line_per_task(manifest):
-    """The layout of the held-out and reported-only manifests: a line for each model, so adding a code to the pool is a two-line diff."""
+    """The layout of every manifest but the suite's own: a line for each model, so adding a code to the pool is a two-line diff."""
     head = json.dumps({k: v for k, v in manifest.items() if k != "tasks"}, indent=1).removesuffix("\n}")
     tasks = ",\n".join(f"  {json.dumps(t)}: {json.dumps(e)}" for t, e in manifest["tasks"].items())
     return f'{head},\n "tasks": {{\n{tasks}\n }}\n}}\n'
@@ -577,8 +579,10 @@ def main(argv=None):
                        help="build these codes of the held-out pool instead of the tasks, or `all` of them")
     which.add_argument("--reported", nargs="+", metavar="NAME",
                        help="build these reported-only tasks instead of the ranked ones, or `all` of them")
+    which.add_argument("--next", action="store_true",
+                       help="build the ranked tasks of the next suite version instead of the ones in force")
     args = ap.parse_args(argv)
-    chosen = args.held_out or args.reported
+    chosen = args.held_out or args.reported or (["all"] if args.next else None)
     whole = chosen in (None, ["all"])
     if args.update and not whole:
         raise SystemExit("--update rewrites the whole manifest: pass `all`")
@@ -590,6 +594,8 @@ def main(argv=None):
         doc = reported.load()
         entries = doc["tasks"] if whole else [reported.entry_of(n, doc) for n in chosen]
         tasks, path = [t for e in entries for t in reported.tasks(e)], reported.MANIFEST
+    elif args.next:
+        tasks, path = json.loads((HERE / "next.json").read_text())["tasks"], HERE / "NEXT_MANIFEST.json"
     else:
         tasks, path = None, TASKS / "MANIFEST.json"
     built = build(args.board, check_lint=not args.no_lint, tasks=tasks)
@@ -614,7 +620,8 @@ def main(argv=None):
     if differences:
         print("\n".join(differences), file=sys.stderr)
         return 1
-    what = "held-out codes match" if args.held_out else "reported-only tasks match" if args.reported else "suite matches"
+    what = "held-out codes match" if args.held_out else "reported-only tasks match" if args.reported else \
+        "next version's tasks match" if args.next else "suite matches"
     print(f"{what} {path.name}")
     return 0
 

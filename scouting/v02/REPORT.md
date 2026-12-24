@@ -14,7 +14,7 @@ Issues: #186 (this work), #135 (what v0.2 ranks), #159 (speed tiers), #27 item 3
 | `[[104,30,8]]` | 0.003 | rank at 1x only | k = 30 and weight-8 checks, but too few shots per shard at 10x |
 | `[[128,8,6]]` | 0.003 | keep in reserve | same family as `[[102,8,6]]`, and does not separate the two Relay-BP settings |
 
-**`[[104,30,8]]` was scouted at 0.0025, not at the 0.003 recommended here.** `relay_nconv1` fails on 1.3% of shots at 0.0025, below the 2% to 5% target. At 0.003 it failed on 5.7% of the pilot's 1,000 shots and took 0.59 times the reference's time, which improves the smallest detectable reduction at 1x from about 19% to 9%.
+**`[[104,30,8]]` was scouted at 0.0025, not at the 0.003 recommended here.** `relay_nconv1` fails on 1.3% of shots at 0.0025, below the 2% to 5% target. At 0.003 it failed on 5.7% of the pilot's 1,000 shots and took 0.59 times the reference's time, which improves the smallest detectable reduction at 1x from about 16% to 9%.
 
 ## Wave 1 results
 
@@ -22,12 +22,13 @@ Run on GitHub-hosted `ubuntu-24.04` runners by `freeze/scout.py`. Each decoder r
 
 | Code | p | Serial BP+LSD-0 | s per shot | `relay_nconv1` | Time | `relay_n30_g010_bb` | Time |
 | --- | ---: | --- | ---: | --- | ---: | --- | ---: |
-| `[[102,8,6]]` | 0.0035 | 4.95% (4.3 to 5.7) | 0.86 | 3.00% (2.5 to 3.6) | 0.48 | **2.20%** (1.8 to 2.7) | 6.4 |
+| `[[102,8,6]]` | 0.0035 | 4.95% (4.3 to 5.7) | 0.84 | 3.00% (2.5 to 3.6) | 0.48 | **2.20%** (1.8 to 2.7) | 6.4 |
 | `[[128,8,6]]` | 0.003 | 4.72% (4.1 to 5.4) | 0.88 | 2.77% (2.3 to 3.3) | 0.59 | **2.55%** (2.1 to 3.1) | 6.5 |
 | `[[130,14,6]]` | 0.003 | 3.08% (2.6 to 3.7) | 0.64 | 3.02% (2.5 to 3.6) | 0.20 | **1.90%** (1.5 to 2.4) | 3.9 |
-| `[[104,30,8]]` | 0.0025 | 5.67% (5.0 to 6.4) | 4.84 | 1.30% (1.0 to 1.7) | 0.20 | **0.88%** (0.6 to 1.2) | 2.5 |
+| `[[104,30,8]]` | 0.0025 | 5.67% (5.0 to 6.4) | 3.77 | 1.30% (1.0 to 1.7) | 0.20 | **0.88%** (0.6 to 1.2) | 2.5 |
 | `[[90,4,9]]` | 0.004 | **2.53%** (2.1 to 3.1) | 1.38 | 3.15% (2.7 to 3.7) | 1.03 | 4.80% (4.2 to 5.5) | 7.6 |
 
+- **Seconds per shot** are the median over the 16 jobs of a code. An earlier version of this report gave the mean, 4.84 s on `[[104,30,8]]`. One of its jobs ran on a runner about seven times slower than others with the same CPU model (21.3 s per shot against 2.8), which also made the shots per shard look too few. Failures and time ratios are not affected: without that job the ratios are 0.19 and 2.55.
 - **The codes do not all give the same order.** On `[[90,4,9]]` `relay_n30_g010_bb` is the worst of the three (p = 2e-9 against serial BP+LSD-0). Serial BP+LSD-0 and `relay_nconv1` are not clearly apart there (p = 0.07).
 - **The two Relay-BP settings** differ clearly on `[[130,14,6]]` (p = 7e-6) and `[[102,8,6]]` (p = 0.002), weakly on `[[104,30,8]]` (p = 0.03), and not measurably on `[[128,8,6]]` (p = 0.45). These are exact paired tests, not corrected for the number of comparisons.
 - **Caps.** `relay_n30_g010_bb` stays under 10x on all five codes. `relay_nconv1` stays under 1x on four, and is at 1.03x on `[[90,4,9]]`, so it may not qualify there as it stands.
@@ -36,11 +37,11 @@ The smallest reduction a full official run could detect, for the best decoder me
 
 | Code | p | Shots per basis and shard, 1x / 10x | At 1x | At 10x |
 | --- | ---: | ---: | ---: | ---: |
-| `[[102,8,6]]` | 0.0035 | 5,207 / 520 | 5% | 19% |
-| `[[128,8,6]]` | 0.003 | 5,087 / 508 | 5% | 18% |
-| `[[130,14,6]]` | 0.003 | 7,052 / 705 | 4% | 18% |
-| `[[90,4,9]]` | 0.004 | 3,267 / 326 | 7% | 22% |
-| `[[104,30,8]]` | 0.0025 | 930 / 93 | 19% | 72% |
+| `[[102,8,6]]` | 0.0035 | 5,327 / 532 | 5% | 19% |
+| `[[128,8,6]]` | 0.003 | 5,108 / 510 | 5% | 18% |
+| `[[130,14,6]]` | 0.003 | 6,977 / 697 | 4% | 18% |
+| `[[90,4,9]]` | 0.004 | 3,272 / 327 | 7% | 22% |
+| `[[104,30,8]]` | 0.0025 | 1,192 / 119 | 16% | 63% |
 | `[[104,30,8]]`, from the pilot | 0.003 | 894 / 89 | 9% | not measured |
 
 These use the approximation behind the F = 5,300 r of `RULES.md`, and leave out the 5% bar and the replication step. The two Relay-BP settings had r between 1.1 and 1.5 against each other wherever one of them led, so r = 1 is not a pessimistic choice. A small change to the leading decoder can have a lower r.
@@ -58,6 +59,8 @@ These use the approximation behind the F = 5,300 r of `RULES.md`, and leave out 
 **Cost:** 62.8 job-hours of the 150 approved: 8.4 for the pilot, 34.2 for four codes and 20.2 for `[[104,30,8]]`.
 
 **Runs:** [pilot](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51421430226), [four codes](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51436870158), [`[[104,30,8]]`](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51460654727). Their receipts are kept on GitHub for 90 days. The pooled summaries are in `results/`, and `tools/results.py` prints the figures above from them.
+
+**Next:** tuning Relay-BP on the four codes chosen, and their draft shot budgets, caps and baselines, are in `RANKED.md` (#215).
 
 **Limits**
 

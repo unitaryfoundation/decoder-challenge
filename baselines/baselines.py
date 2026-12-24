@@ -318,6 +318,26 @@ def relay(**kw):
 relaybp = relay(stop_nconv=30, gamma0=0.1)
 
 
+# ---------------------------------------------------------------- VibeLSD
+
+
+def vibelsd_with(**kw):
+    """A VibeLSD decoder: serial BP members with shuffled schedules, LSD-0 behind them (vibelsd.py). Not a v0.1 baseline."""
+    def make(H, p):
+        from vibelsd import VibeLSD  # here, so that the pinned baselines never load numba
+        return VibeLSD(H, p, **kw)
+    return _Baseline(make)
+
+
+# A candidate for the color code of v0.2 (issue #181), with the paper's settings, then other ensemble sizes and numbers of
+# solutions to stop at: vibelsd_l<members>_m<solutions>.
+vibelsd = vibelsd_with(size=32, stop=5)
+VIBELSD_GRID = ((8, 1), (32, 1), (64, 10), (128, 40))
+for _l, _m in VIBELSD_GRID:
+    globals()[f"vibelsd_l{_l}_m{_m}"] = vibelsd_with(size=_l, stop=_m)
+del _l, _m
+
+
 # Variants for the freeze measurements' max_iter sweep and timing: bplsd_iter100, bposd_iter1000, ...
 SWEEP_ITERS = (30, 100, 300, 1000)
 for _k in SWEEP_ITERS:

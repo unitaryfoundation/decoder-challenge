@@ -138,16 +138,23 @@ def main(argv=None):
     args = ap.parse_args(argv)
     tasks = common.task_pair(args.task)
     settings = {d: sweep.variant_settings(d) for d in args.decoders}  # an unknown name stops before any run
-    image_id = sandbox._docker("image", "inspect", "-f", "{{.Id}}", args.image).stdout.strip()
-    rec = {"phase": "timing", "task": args.task, "tag": args.tag, "environment": common.environment(),
-           "image": args.image, "image_id": image_id,
-           "image_digest": worker_image.registry_digest(args.image),
+    measure(args.task, tasks, settings, args.out, image=args.image, target_s=args.target_seconds,
+            max_shots=args.max_shots, timeout_s=args.timeout_seconds, tag=args.tag)
+
+
+def measure(name, tasks, settings, out, *, image=sandbox.IMAGE, target_s=240.0, max_shots=20_000, timeout_s=3 * 3600, tag=""):
+    """Time each decoder of `settings` ({name: None, or its Relay-BP settings}) on the task pair `tasks`, whose
+    models are built, and write the receipt. freeze/scout.py calls this for tasks that are not in the suite."""
+    image_id = sandbox._docker("image", "inspect", "-f", "{{.Id}}", image).stdout.strip()
+    rec = {"phase": "timing", "task": name, "tag": tag, "environment": common.environment(),
+           "image": image, "image_id": image_id,
+           "image_digest": worker_image.registry_digest(image),
            "worker": common.suite()["worker"], "decoders": []}
-    out = pathlib.Path(args.out)
+    out = pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    receipt = out / f"timing-{args.task}{'-' + args.tag if args.tag else ''}.json"
-    for d in args.decoders:
-        r = time_decoder(tasks, d, settings[d], args.image, args.target_seconds, args.max_shots, args.timeout_seconds)
+    receipt = out / f"timing-{name}{'-' + tag if tag else ''}.json"
+    for d in settings:
+        r = time_decoder(tasks, d, settings[d], image, target_s, max_shots, timeout_s)
         rec["decoders"].append(r)
         print(json.dumps({k: r.get(k) for k in ("decoder", "fixed_seconds", "seconds_per_shot", "lfr_pooled", "error")}),
               flush=True)
