@@ -100,4 +100,16 @@ Before the freeze, the freeze measurements checked retuned baselines, Relay-BP, 
 
 ## Out of scope for v0.1
 
-Biased, SI1000 and erasure noise, held-out codes, and larger codes are not in v0.1. Held-out codes are scored from v0.2. From then on, tasks with other noise, circuits that are not memories, or shots from another model than the decoder's can also be reported without being ranked ([`RULES.md`](RULES.md), "Reported-only tasks"). They belong to no ranked task list, and none is defined yet. `[[90,4,9]]`, `[[96,4,10]]`, `[[130,14,6]]` and `[[144,12,12]]` are v0.2 candidates.
+Biased, SI1000 and erasure noise, held-out codes, and larger codes are not in v0.1. Held-out codes are scored from v0.2. From then on, tasks with other noise, circuits that are not memories, or shots from another model than the decoder's can also be reported without being ranked ([`RULES.md`](RULES.md), "Reported-only tasks"). They belong to no ranked task list. The ones defined so far are below. `[[90,4,9]]`, `[[96,4,10]]`, `[[130,14,6]]` and `[[144,12,12]]` are v0.2 candidates.
+
+## Reported-only tasks, from v0.2
+
+Not in force before v0.2, and never ranked. Both use the circuits of the `[[49,1,7]]` rotated surface code, in both bases, and models with decomposed errors ([`suite/reported.json`](suite/reported.json)).
+
+| Task | Shots come from | The decoder gets | Shots per basis |
+| --- | --- | --- | ---: |
+| `erasure.49-1-7` | heralded erasure and Pauli noise, p = 0.02 | the model of that circuit | 1,000 |
+| `uneven-rates.49-1-7` | the ranked noise at a mean p of 0.003, uneven between qubits | the ranked task's model, p = 0.002 | 3,000 |
+
+- **`erasure.49-1-7`.** Each two-qubit gate is followed by an erasure of each of its qubits with probability 0.9p and by two-qubit depolarizing noise with probability 0.1p. Resets and measurements flip with probability p, unheralded, and idle qubits have no noise. Each erasure sets a flag, which the decoder sees as a detector: 2,352 flags after the circuit's own 336 detectors. A decoder that ignores them loses most of the advantage.
+- **`uneven-rates.49-1-7`.** Every channel keeps its place, and its rate is 0.003 times a fixed log-normal factor (mean 1, sigma 1) of its own qubit or pair of qubits. About two thirds of the factors lie between 0.2 and 1.6. The decoder gets, byte for byte, the model of `surface-memory.49-1-7`, so an `instance_specific` entry that declares that task decodes this one too.
