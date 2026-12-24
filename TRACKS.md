@@ -113,7 +113,7 @@ Not in force before v0.2 ([#215](https://github.com/unitaryfoundation/decoder-ch
 | `qldpc-memory.90-4-9` | `[[90,4,9]]` code with weight-5 checks | 0.004 | 9 | 1,620 | 4 | 30,420 / 30,150 | 1x and 10x |
 | `qldpc-memory.104-30-8` | `[[104,30,8]]` pair-partition code with weight-8 checks | 0.003 | 8 | 2,496 | 30 | 49,738 / 49,738 | 1x only |
 
-A time category holds an entry to 1 or to 10 times the time of serial BP+LSD-0 ([#159](https://github.com/unitaryfoundation/decoder-challenge/issues/159)). Shot budgets, nominal caps and starting baselines are drafts until they are measured in the worker container: [`scouting/v02/RANKED.md`](scouting/v02/RANKED.md) says where each comes from.
+A time category holds an entry to about 1 or to 10 times the time of serial BP+LSD-0 ([#159](https://github.com/unitaryfoundation/decoder-challenge/issues/159)). Shot budgets, nominal caps and starting baselines are drafts until they are measured in the worker container: [`scouting/v02/RANKED.md`](scouting/v02/RANKED.md) says where each comes from.
 
 ## Reported-only tasks, from v0.2
 

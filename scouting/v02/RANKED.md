@@ -6,27 +6,30 @@
 
 | Task | Category | Shots per basis and shard | Nominal cap | Starting baseline | Smallest detectable reduction |
 | --- | --- | ---: | ---: | --- | ---: |
-| `qldpc-memory.102-8-6` | 1x | 5,300 | 9,000 s | `relay_nconv1` | 5% |
-| `qldpc-memory.130-14-6` | 1x | 6,900 | 9,000 s | `relay_nconv1` | 4% |
-| `qldpc-memory.90-4-9` | 1x | 3,200 | 9,000 s | `bplsd` (see below) | 7% |
-| `qldpc-memory.104-30-8` | 1x | 1,100 | 9,000 s | `relay_nconv1` | 8% |
-| `qldpc-memory.102-8-6` | 10x | 530 | 9,000 s | `relaybp` | 19% |
-| `qldpc-memory.130-14-6` | 10x | 690 | 9,000 s | `relaybp` | 18% |
-| `qldpc-memory.90-4-9` | 10x | 320 | 9,000 s | `bplsd` | 23% |
+| `qldpc-memory.102-8-6` | 1x | 3,500 | 9,000 s | `relay_nconv1` | 7% |
+| `qldpc-memory.130-14-6` | 1x | 4,600 | 9,000 s | `relay_nconv1` | 6% |
+| `qldpc-memory.90-4-9` | 1x | 2,100 | 9,000 s | `bplsd` | 9% |
+| `qldpc-memory.104-30-8` | 1x | 750 | 9,000 s | `relay_nconv1` | 10% |
+| `qldpc-memory.102-8-6` | 10x | 530 | 9,000 s | `relaybp` | 20% |
+| `qldpc-memory.130-14-6` | 10x | 690 | 9,000 s | `relaybp` | 19% |
+| `qldpc-memory.90-4-9` | 10x | 320 | 9,000 s | `bplsd` | 24% |
 
-Baselines are decoders of `baselines/baselines.py`. The last column assumes 16 shards, 80% power and a discordance ratio r = 1, and leaves out the 5% bar and the replication step, as in `REPORT.md`.
+Baselines are decoders of `baselines/baselines.py`. The last column assumes 16 shards, 80% power and a discordance ratio r = 1, and leaves out the 5% bar and the replication step. Unlike `REPORT.md`, it counts the v0.2 families: 8 tasks at 1x and 7 at 10x, with the four v0.1 tasks in both categories.
 
 **Where each figure comes from**
 
-- **Shots per basis:** 9,000 s / (2 × multiplier × t), rounded down, where t is serial BP+LSD-0's time per shot. That is how the v0.1 budgets were set, except that t here is the median job of the scouting runs, timed in the job's own process. The v0.1 times came from the worker container. t is 0.84 s, 0.64 s and 1.37 s on `[[102,8,6]]`, `[[130,14,6]]` and `[[90,4,9]]`, from 16 jobs each.
+- **Shots per basis:** what serial BP+LSD-0 decodes, both bases together, in 900 s at 10x and in 6,000 s at 1x, rounded down. The 10x rule is v0.1's. At 1x a job is stopped at 1.5 times serial BP+LSD-0's time (#159), and 6,000 × 1.5 is the 9,000 s nominal cap. The time per shot, t, is the median job of the scouting runs, timed in the job's own process. The v0.1 times came from the worker container. t is 0.84 s, 0.64 s and 1.37 s on `[[102,8,6]]`, `[[130,14,6]]` and `[[90,4,9]]`, from 16 jobs each.
 - **`[[104,30,8]]` is the weakest budget.** At p = 0.003 the reference was timed on 200 shots in four jobs: 3.9 to 4.1 s on one CPU model and 6.0 to 6.1 s on a slower one. I use t = 4.0 s, because 16 jobs at p = 0.0025 gave a median of 3.8 s.
-- **Nominal cap:** 9,000 s in both categories, as in v0.1. A 1x shard then costs as much runner time as a 10x shard, and holds ten times the shots.
+- **Nominal cap:** 9,000 s in both categories, as in v0.1. A 1x shard holds between six and seven times the shots of a 10x shard.
 - **Baselines:** the decoder with the fewest failures among the three scouted, within the category's time. On `[[104,30,8]]` the figure is from the pilot's 1,000 shots.
 
-## Open points for the category rules (#159)
+## How this fits the category rules (#159)
 
-1. **`[[90,4,9]]` at 1x has no safe baseline yet.** The best decoder within 1x is serial BP+LSD-0 itself, whose own time sets the cap. It would miss its own cap about half the time, from timing noise alone. `relay_nconv1` ran at 1.03x. Either tuning finds a setting safely under 1x that fails no more often, or the rules must let the reference count as within 1x.
-2. **The calibration limit is too short for `[[104,30,8]]`.** The evaluator times at least 300 shots per basis, about 2,400 s on this code, but stops the calibration after nominal cap × 1.5 / 10 = 1,350 s. Dividing by the category's own multiplier instead gives 13,500 s at 1x, which is enough.
+The rules being prepared for #159 limit an entry at 1x to 1.05 times serial BP+LSD-0's time, averaged over all its shards.
+
+- **`[[90,4,9]]` at 1x:** serial BP+LSD-0 is the best decoder scouted within the limit, and it can hold the record: by that change's draft of the rules, it measures 0.97 to 1.03 times its own predicted time. `relay_nconv1` ran at 1.03x here, which leaves little margin.
+- **`[[104,30,8]]`:** at 750 shots per basis, calibration decodes 300 of them, about 2,400 s. The 1x timeout in that change allows about 5,400 s. The evaluator on `main` today would stop at 1,350 s, so this task needs that change first.
+- **New baseline entry:** `relay_nconv1` is in `baselines/baselines.py` but has no entry under `submissions/`. It needs one before it can be a first record.
 
 ## Local pilots
 
