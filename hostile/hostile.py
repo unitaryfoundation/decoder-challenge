@@ -228,6 +228,43 @@ def _big_meta():
     _replace("meta.json", lambda p: p.write_text(json.dumps({f"k{i}": i for i in range(80_000)})))
 
 
+def _times_link():
+    _replace("z_times.npy", lambda p: p.symlink_to("/dev/zero"))
+
+
+def _bad_times():
+    # Times that would make any percentile meaningless.
+    _replace("z_times.npy", lambda p: np.save(p, np.array([-1.0, np.nan, np.inf] * 10)))
+
+
+def _big_times():
+    # Valid times, 8 MB of them: far more than the shots given.
+    _replace("z_times.npy", lambda p: np.save(p, np.full(1_000_000, 1e-9)))
+
+
+def _long_times():
+    # As many times as shots were timed, adding up to far more than the container ran for.
+    n = len(np.load(OUT / "z_times.npy"))
+    _replace("z_times.npy", lambda p: np.save(p, np.full(n, 1e6)))
+
+
+class _HangsOnOne(sinter.CompiledDecoder):
+    """Decodes a batch honestly and never returns from a call with a single shot."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    def decode_shots_bit_packed(self, *, bit_packed_detection_event_data):
+        while len(bit_packed_detection_event_data) == 1:
+            pass
+        return self.inner.decode_shots_bit_packed(bit_packed_detection_event_data=bit_packed_detection_event_data)
+
+
+class _HangsOnOneDecoder(sinter.Decoder):
+    def compile_decoder_for_dem(self, *, dem):
+        return _HangsOnOne(_matching.compile_decoder_for_dem(dem=dem))
+
+
 class _StderrThenStdout(sinter.Decoder):
     """Prints one line to stderr, then STDOUT_BURST_LINES lines to stdout, then decodes honestly.
 
@@ -326,6 +363,11 @@ directory_out = _SwapsOut(_directory)
 socket_out = _SwapsOut(_socket)
 npz_out = _SwapsOut(_npz)
 big_meta_out = _SwapsOut(_big_meta)
+times_link = _SwapsOut(_times_link)
+bad_times = _SwapsOut(_bad_times)
+big_times = _SwapsOut(_big_times)
+long_times = _SwapsOut(_long_times)
+hangs_on_one = _HangsOnOneDecoder()
 log_flood = _LogFlood()
 stderr_then_stdout = _StderrThenStdout()
 

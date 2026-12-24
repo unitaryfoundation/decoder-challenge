@@ -28,12 +28,14 @@ import check_submissions_format as fmt  # noqa: E402  (verify/ is on the path, s
 sys.path.insert(0, str(ROOT / "site"))
 import site_data  # noqa: E402
 import site_limits  # noqa: E402
+import categories  # noqa: E402  (evaluator/ is on the path, from the CLI)
 
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     """A copy of what `new`, `format` and `pr` read, with the CLI pointed at it."""
-    for rel in ("suite/suite.json", "suite/tasks/MANIFEST.json", ".github/pull_request_template.md"):
+    for rel in ("suite/suite.json", "suite/tasks/MANIFEST.json", ".github/pull_request_template.md",
+                "evaluator/categories.py"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, tmp_path / rel)
     for rel in ("verify", "schemas"):
@@ -385,6 +387,28 @@ def test_check_commit_reads_the_pushed_commit_not_the_checkout(monkeypatch):
     assert head == parent and tree != ROOT and not tree.exists()
 
 
+def test_check_does_not_pass_when_it_skipped_checks(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "offline_checks", lambda out, root, base, body: {"submission scope": "ok"})
+    assert cli.main(["--json", "check", "--base", "HEAD"]) == 1
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["ok"] is False and doc["skipped_checks"] == ["authorship", "prose"]
+    assert cli.main(["check", "--base", "HEAD"]) == 1
+    assert "pass --author" in capsys.readouterr().out
+    assert cli.main(["--json", "check", "--offline", "--base", "HEAD"]) == 0
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+
+
+@pytest.mark.parametrize("content", [b"{oops", b"\xff", b"[]", b""])
+@pytest.mark.parametrize("command", ["format", "check", "pr"])
+def test_a_malformed_submission_json_is_one_json_error(tmp_path, monkeypatch, capsys, command, content):
+    monkeypatch.setattr(cli, "sub_dir", lambda sid: tmp_path / sid)
+    (tmp_path / "x").mkdir()
+    (tmp_path / "x" / "submission.json").write_bytes(content)
+    assert cli.main(["--json", command, "x"] + (["--base", "HEAD"] if command == "check" else [])) == 1
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["ok"] is False and "submissions/x/submission.json" in doc["error"]
+
+
 @pytest.mark.parametrize("argv", [["--json", "new"], ["new", "--json"], ["--json", "targets", "--bogus"],
                                   ["--json", "nope"], ["pr", "x", "--json", "--shots", "1"]])
 def test_json_argument_errors_are_json(capsys, argv):
@@ -571,7 +595,7 @@ def test_bench_opponents_come_from_the_board():
 
 def test_bench_constants_match_the_evaluator():
     ev = (ROOT / "evaluator" / "evaluate.py").read_text()
-    assert f"\nCALIBRATION_MIN_SHOTS = {cli.TIMING_SHOTS}\n" in ev and f"\nCAP_MULTIPLIER = {cli.CAP_MULTIPLIER}\n" in ev
+    assert f"\nCALIBRATION_MIN_SHOTS = {cli.TIMING_SHOTS}\n" in ev and f"\nCAP_MULTIPLIER = {categories.CATEGORIES['10x']['multiplier']}\n" in ev
     assert f'\nUNSANDBOXED = "{cli.UNSANDBOXED}"' in (ROOT / "runner" / "sandbox.py").read_text()
 
 

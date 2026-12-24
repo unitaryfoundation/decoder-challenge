@@ -1,4 +1,4 @@
-"""suite/color_code.py: the superdense color code circuit, the v0.2 candidate of issue #181 (freeze/scout_color.json)."""
+"""suite/color_code.py: the superdense color code circuit of a ranked task of v0.2 (issue #181)."""
 
 import json
 import pathlib
@@ -86,25 +86,43 @@ def test_a_size_it_cannot_make_is_refused(d, rounds):
         color_code.superdense("Z", 0.001, distance=d, rounds=rounds)
 
 
-# ---------------------------------------------------------------- the candidate, in freeze/scout_color.json
+# ---------------------------------------------------------------- the ranked task: freeze/scout_color.json and suite/next.json
 
-def test_the_candidate_is_scouted_from_its_own_config(monkeypatch, capsys):
-    default = json.loads(json.dumps(scout.CONFIG))
-    try:
-        scout.main(["--config", str(ROOT / "freeze" / "scout_color.json"), "plan", "scout"])
-        jobs = json.loads(capsys.readouterr().out)["include"]
-        assert {(j["code"], j["p"]) for j in jobs} == {(c, p) for c, ps in CANDIDATE["scout"]["rates"].items() for p in ps}
-        t = scout.task("37-1-7", "X", 0.002)
-        assert t["id"] == "color-memory.37-1-7-x-p0.002" and t["track"] == "qldpc-memory"
-        assert t["source"] == {"generator": "color_code:superdense_memory_x", "distance": 7, "rounds": 7}
-        with pytest.raises(SystemExit, match="--board"):
-            monkeypatch.setitem(scout.CONFIG["codes"]["37-1-7"], "source", None) or \
-                monkeypatch.delitem(scout.CONFIG["codes"]["37-1-7"], "source")
-            scout.run_job("scout", "37-1-7", "X", CANDIDATE["scout"]["rates"]["37-1-7"][0], 0, 1, None, "unused")
-    finally:
-        scout.CONFIG.clear()
-        scout.CONFIG.update(default)
-    assert "source" not in scout.task("90-4-9", "X", 0.004) and scout.task("90-4-9", "X", 0.004)["id"].startswith("qldpc-memory.")
+@pytest.fixture
+def color():
+    """scout.CONFIG as `--config freeze/scout_color.json` leaves it, and scout.json's again afterwards."""
+    default = dict(scout.CONFIG)
+    scout.CONFIG.clear()
+    scout.CONFIG.update(json.loads(json.dumps(CANDIDATE)))
+    yield scout.CONFIG
+    scout.CONFIG.clear()
+    scout.CONFIG.update(default)
+
+
+def test_what_is_tuned_and_timed_is_the_task_of_the_next_version(color):
+    tasks = {t["id"]: t for t in json.loads((ROOT / "suite" / "next.json").read_text())["tasks"] if t["code"] == "37-1-7"}
+    assert len(tasks) == 2
+    for stage in ("scout", "timing"):
+        cells = {(j["code"], j["p"]) for j in scout.plan(stage)}
+        assert cells == {("37-1-7", t["p"]) for t in tasks.values()}
+        for code, p in cells:
+            for basis in "XZ":
+                t = scout.task(code, basis, p)
+                assert {**t, "role": "scored"} == tasks[t["id"]]
+    assert scout.plan("confirm") == []  # until the scout stage has picked
+
+
+def test_every_decoder_of_the_config_exists_under_its_name(color):
+    for name, target in color["decoders"].items():
+        resolved, _ = scout.resolve(name)  # refuses settings under another name
+        assert scout.decoder(name) is not None and (isinstance(target, str) or resolved == name)
+    assert set(color["timing"]["decoders"]["37-1-7"]) <= set(color["decoders"])
+
+
+def test_only_a_generated_code_does_without_the_board(color):
+    del color["codes"]["37-1-7"]["source"]
+    with pytest.raises(SystemExit, match="--board"):
+        scout.run_job("scout", "37-1-7", "X", color["scout"]["rates"]["37-1-7"][0], 0, 1, None, "unused")
 
 
 @pytest.mark.parametrize("basis", ["X", "Z"])

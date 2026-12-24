@@ -26,9 +26,11 @@ sys.path.insert(0, str(ROOT / "suite"))
 
 # "tune2" is the extended Relay-BP tuning (measure/tune-2): fresh shots, apart from tune-1's "tune" range.
 # "cluster" is for the measurements run on a cluster (issue #3), or on Actions in their place.
-# "v02_scout" is for the candidate codes of v0.2 (freeze/scout.py).
+# "v02_scout" is for the candidate codes of v0.2 (freeze/scout.py), and "v02_tune" for tuning Relay-BP on the
+# ranked ones among them, and confirming the picks (freeze/scout_ranked.json).
 SEED_RANGES = {"timing": 8_100_000_000, "pilot": 7_100_000_000, "main": 7_200_000_000, "tune": 7_300_000_000,
-               "tune2": 7_400_000_000, "cluster": 7_500_000_000, "v02_scout": 7_600_000_000}
+               "tune2": 7_400_000_000, "cluster": 7_500_000_000, "v02_scout": 7_600_000_000,
+               "v02_tune": 7_700_000_000}
 PACKAGES = ("stim", "sinter", "ldpc", "pymatching", "beliefmatching", "numpy", "scipy", "relay-bp")
 
 

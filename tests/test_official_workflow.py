@@ -193,6 +193,59 @@ def test_ci_runs_one_task_under_the_calibrated_cap():
     assert '["cap_calibration"]' in step
 
 
+def _tests_scope(tmp_path, files, event="pull_request", merge=True):
+    """The `run` output of tests.yml's first step on a merge commit that brings in `files`."""
+    text = (WORKFLOWS / "tests.yml").read_text()
+    step = text.split("        id: scope\n", 1)[1].split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
+    repo = tmp_path / "repo"
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.org",
+                        "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+    repo.mkdir()
+    git("init", "-q", "-b", "main")
+    (repo / "suite.json").write_text("{}")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    git("switch", "-qc", "pr")
+    for name in files:
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text("changed")
+    git("add", "-A")
+    git("commit", "-qm", "pr", "--allow-empty")
+    if merge:
+        git("switch", "-q", "main")
+        git("merge", "-q", "--no-ff", "-m", "merge", "pr")
+    out = tmp_path / "output"
+    p = subprocess.run(["bash", "-e", "-c", textwrap.dedent(step)], cwd=repo, capture_output=True, text=True,
+                       env=dict(os.environ, EVENT=event, GITHUB_OUTPUT=str(out)))
+    return out.read_text().strip() if p.returncode == 0 else "failed"
+
+
+@pytest.mark.parametrize("files, run", [
+    (["submissions/x/decoder.py", "submissions/x/submission.json"], "false"),
+    (["submissions/x/decoder.py", "suite.json"], "true"),
+    (["submissions.py"], "true"), (["docs/submissions/x.md"], "true"), (["board/results/x.json"], "true"), ([], "true")])
+def test_only_a_pull_request_that_changes_nothing_but_submissions_skips_the_tests(tmp_path, files, run):
+    assert _tests_scope(tmp_path, files) == f"run={run}"
+
+
+def test_a_push_always_runs_the_tests_and_an_unreadable_diff_fails_the_job(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    assert _tests_scope(tmp_path / "a", ["submissions/x/decoder.py"], event="push") == "run=true"
+    assert _tests_scope(tmp_path / "b", ["submissions/x/decoder.py"], merge=False) == "failed"
+
+
+def test_every_later_step_of_the_tests_job_follows_the_scope_step():
+    # The job itself has no `if:`: a required job that is skipped as a whole would count as passed.
+    head, steps = (WORKFLOWS / "tests.yml").read_text().split("    steps:\n", 1)
+    assert "if:" not in head.split("\njobs:\n", 1)[1]
+    steps = re.split(r"(?m)^      - ", steps)[1:]
+    assert "actions/checkout@" in steps[0] and "id: scope" in steps[1] and len(steps) > 5
+    assert all("steps.scope.outputs.run == 'true'" in s for s in steps[2:])
+
+
 def test_preflight_warns_on_a_timeout_and_fails_on_a_crash():
     pre = (pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflows" / "preflight.yml").read_text()
     assert 'c["dnf"] and c.get("timed_out")' in pre and "::warning::" in pre
@@ -296,6 +349,8 @@ def _main_with_baseline(tmp_path):
     sub = ROOT / "submissions" / "baseline-bplsd0"
     shutil.copytree(sub, tmp_path / "submissions" / "baseline-bplsd0")
     shutil.copytree(ROOT / "verify", tmp_path / "verify", ignore=shutil.ignore_patterns("__pycache__"))
+    (tmp_path / "evaluator").mkdir()
+    shutil.copy(ROOT / "evaluator" / "categories.py", tmp_path / "evaluator")  # what verify/ imports from there
     (tmp_path / ".gitignore").write_text("candidate/\nbin/\norigin.git/\n")
     _git(tmp_path, "init", "-q", "-b", "main")
     _git(tmp_path, "add", "-A")

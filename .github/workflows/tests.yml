@@ -4,6 +4,8 @@ name: tests
 # pinned runner: the validity checks and one task at a few hundred shots, then
 # one task at a few shots under the cap calibrated in the container.
 # Read-only token, no secrets, fixed public seeds.
+# A pull request that changes only submissions/ skips the work: nothing here runs a new submission, and the
+# other required checks and the evaluator judge it. The job still runs and reports, since it is required.
 on:
   pull_request:
   push:
@@ -24,23 +26,45 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2   # a pull request's merge commit and its base, for the next step
+      - name: see whether only submissions changed
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=true
+          if [ "$EVENT" = pull_request ]; then
+            git rev-parse --quiet --verify HEAD^2 > /dev/null
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            if [ -n "$files" ] && ! grep -qv '^submissions/' <<< "$files"; then
+              run=false
+              echo "Only submissions/ changed: the unit tests and smoke runs are skipped."
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.scope.outputs.run == 'true'
         with:
           enable-cache: false
       - name: pinned environment
+        if: steps.scope.outputs.run == 'true'
         run: |
           uv venv --python 3.12 .venv
           uv pip install --python .venv/bin/python --require-hashes \
             -r container/requirements.txt -r suite/requirements-build.txt -r tests/requirements.txt
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: build the suite
+        if: steps.scope.outputs.run == 'true'
         run: |
           git clone --quiet --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge "$RUNNER_TEMP/qldpc"
           python suite/build.py --board "$RUNNER_TEMP/qldpc"
       - run: python -m pytest -q tests
+        if: steps.scope.outputs.run == 'true'
       - name: build the worker image
+        if: steps.scope.outputs.run == 'true'
         run: docker build -t decoder-challenge-worker:local -f container/Dockerfile .
       - name: evaluator smoke run (draft)
+        if: steps.scope.outputs.run == 'true'
         run: |
           python evaluator/evaluate.py checks --submission baselines --decoder baselines:bplsd \
             --regime general --tasks qldpc-memory.48-4-7 --out smoke
@@ -50,6 +74,7 @@ jobs:
           echo '{"submission_id": "baseline-bposd0", "tasks": ["qldpc-memory.48-4-7"], "claims": ["qldpc-memory.48-4-7"]}' > smoke/claim.json
           python evaluator/evaluate.py adjudicate --claim smoke/claim.json --results smoke --stage A --out smoke
       - name: evaluator smoke run with the calibrated cap (draft)
+        if: steps.scope.outputs.run == 'true'
         run: |
           # No --cap-seconds: the job calibrates the cap the way an official job does, by running serial
           # BP+LSD-0 in the worker container and reading the per-basis timings its harness reports.
@@ -64,6 +89,7 @@ jobs:
           assert cal["decode_seconds"] > 0 and cal["shots_per_basis"] == 20 and c["cap_seconds"] > 0' \
             smoke-calibrated/qldpc-memory.48-4-7.A/result.json
       - name: contributor bench in the worker image (draft)
+        if: steps.scope.outputs.run == 'true'
         run: |
           python cli/decoder.py --json bench lsd-class-likelihood --task qldpc-memory.48-4-7 --shots 20 --no-build > bench.json
           python -c 'import json
@@ -73,7 +99,7 @@ jobs:
           assert d["ok"] and d["sandboxed"] and r["pooled"]["shots"] == 40
           assert r["time"]["claimant"]["vs_serial_bplsd0"] > 0'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+        if: always() && steps.scope.outputs.run == 'true'
         with:
           name: evaluator-smoke
           path: |

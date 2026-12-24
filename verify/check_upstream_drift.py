@@ -1,7 +1,7 @@
 # Provenance: copied from unitaryfoundation/synthesis-challenge
 #   path: verify/check_upstream_drift.py
 #   commit: 07896f457333dfe81903334aed01090c5ecc182a
-#   adapted: the request's User-Agent names this repository
+#   adapted: the request's User-Agent names this repository; in a git checkout only tracked files are read
 """Report copied files whose upstream source changed since the commit in their provenance header.
 
     python3 verify/check_upstream_drift.py [--root .] [--out report.md]
@@ -22,6 +22,7 @@ something did, 2 if upstream could not be read. Standard library only.
 import argparse
 import pathlib
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -31,8 +32,17 @@ HEADER = re.compile(r"^# Provenance: copied from (unitaryfoundation/[A-Za-z0-9_.
 SKIP = {".git", ".venv", "build", "__pycache__", "node_modules"}
 
 
+def tree_files(root: pathlib.Path):
+    """The files git tracks in a checkout, so that other worktrees and scratch directories inside it are
+    left out; every file under a root that is not a checkout."""
+    if not (root / ".git").exists():
+        return sorted(root.rglob("*"))
+    out = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], check=True, capture_output=True, text=True).stdout
+    return sorted(root / name for name in out.split("\0") if name)
+
+
 def copied_files(root: pathlib.Path):
-    for p in sorted(root.rglob("*")):
+    for p in tree_files(root):
         if p.is_file() and not SKIP.intersection(p.relative_to(root).parts) and p.suffix in (".py", ".sh", ".yml", ""):
             try:
                 head = p.read_text(errors="replace")[:2000]

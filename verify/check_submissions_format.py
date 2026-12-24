@@ -44,11 +44,12 @@ import re
 import subprocess
 import sys
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "evaluator"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import categories  # noqa: E402  the trusted checkout's own, as the rest of these checks
 import envelope_schema  # noqa: E402
 import weights_format  # noqa: E402
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 ENVELOPE_FILE = "submission.json"
 CHALLENGE_ID = "qec.decoder"
@@ -72,15 +73,10 @@ def canonical(doc):
 
 
 def ranked_tasks(root=ROOT):
-    """The ranked task names, ``<track>.<code>``, from the scored and reference tasks of suite/suite.json."""
+    """The ranked names of suite/suite.json: ``<track>.<code>`` and, from suite version 0.2, ``<track>.<code>.1x``
+    for the same task in the 1x time category (evaluator/categories.py)."""
     with open(os.path.join(root, "suite", "suite.json"), encoding="utf-8") as f:
-        suite = json.load(f)
-    names = []
-    for t in suite["tasks"]:
-        name = f"{t['track']}.{t['code']}"
-        if t.get("role") in ("scored", "reference") and name not in names:
-            names.append(name)
-    return names
+        return categories.ranked(json.load(f))
 
 
 def changed_submissions(base, root):

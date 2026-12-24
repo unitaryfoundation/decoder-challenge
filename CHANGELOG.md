@@ -8,14 +8,28 @@ A version is frozen by the commit that sets `frozen` in `suite/suite.json`, and 
 
 Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 or later. Results judged under an earlier version keep their verdicts.
 
+### Tasks
+
+- Four more ranked tasks on the `qldpc-memory` track: `[[102,8,6]]` at p = 0.0035, `[[130,14,6]]` at 0.003, `[[90,4,9]]` at 0.004 and `[[104,30,8]]` at 0.003. The last is ranked in the 1x time category only. They are defined in `suite/next.json`, with draft budgets, caps and baselines. The four v0.1 tasks stay ranked ([#215](https://github.com/unitaryfoundation/decoder-challenge/issues/215)).
+- A ranked 2D color code task, `[[37,1,7]]` at p = 0.003, on the `qldpc-memory` track, in both time categories. It is in `suite/next.json` too, with draft budgets, caps and baselines ([#181](https://github.com/unitaryfoundation/decoder-challenge/issues/181)).
+
 ### Judging
 
 - A significant record must also hold up in both memory bases: on seeds A and B pooled, the entry may fail at most 5% more often than the leader in each basis, on the same shots. This applies against the reigning record and against the `instance_specific` leader, and to methods in the confirm stage of the baseline check. The ranking and the paired tests stay pooled ([#149](https://github.com/unitaryfoundation/decoder-challenge/issues/149)).
+
+### Time categories
+
+- A task can have two records: the most accurate decoder within 10× serial BP+LSD-0's time, as before, and the most accurate within 1×. The second is named `<track>.<code>.1x` and has its own shot budget, cap, reigning records and three attempts per author. A task can be ranked in one category only. In the 1x category, an entry's time over all its shards may be at most 1.05 times serial BP+LSD-0's, on seed A and on seeds A and B pooled, and a single shard is stopped at 1.5 times ([#159](https://github.com/unitaryfoundation/decoder-challenge/issues/159)).
+- Each category is a Holm–Bonferroni family of its own at family-wise α = 0.01. Results published before keep the family they were judged in ([#159](https://github.com/unitaryfoundation/decoder-challenge/issues/159)).
 
 ### Running a decoder
 
 - Public compiled packages can be added to the worker image on request, if they meet the conditions in RULES.md. Submitted native code and custom images stay out ([#150](https://github.com/unitaryfoundation/decoder-challenge/issues/150)).
 - The worker image adds `onnxruntime` 1.28.0, for small neural decoders on the CPU, with the two packages it needs, `flatbuffers` 26.12.11 and `protobuf` 7.37.1. No package already in the image changes version ([#214](https://github.com/unitaryfoundation/decoder-challenge/issues/214)).
+
+### Single-shot times
+
+- Each official run also times the entry one shot at a time, on up to 1,000 shots per task, and reports the median, 95th and 99th percentiles and maximum. The times are self-reported and never ranked. The pass runs in its own container, after the task's result is written ([#184](https://github.com/unitaryfoundation/decoder-challenge/issues/184)).
 
 ### Held-out codes
 
@@ -23,7 +37,7 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 
 
 ### Reported-only tasks
 
-- An official run can also decode tasks that are reported and never ranked, defined in `suite/reported.json`, next to serial BP+LSD-0 on the same shots. Such a task may sample its shots from another circuit than the decoder's model describes. A failure there changes no verdict. The first two are on the `[[49,1,7]]` surface code: `erasure.49-1-7` has heralded erasures, and `uneven-rates.49-1-7` gives the decoder the ranked model for shots with higher and uneven error rates ([#183](https://github.com/unitaryfoundation/decoder-challenge/issues/183)). The third, `transversal-cnot.50-2-5`, is a logical CNOT between two distance-5 surface codes, for entries on the qLDPC track: errors spread between the codes, so it asks whether a decoder uses both together ([#182](https://github.com/unitaryfoundation/decoder-challenge/issues/182)).
+- An official run can also decode tasks that are reported and never ranked, defined in `suite/reported.json`, next to serial BP+LSD-0 on the same shots. Such a task may sample its shots from another circuit than the decoder's model describes. A failure there changes no verdict. The first two are on the `[[49,1,7]]` surface code: `erasure.49-1-7` has heralded erasures, and `uneven-rates.49-1-7` gives the decoder the ranked model for shots with higher and uneven error rates ([#183](https://github.com/unitaryfoundation/decoder-challenge/issues/183)). The third, `transversal-cnot.50-2-5`, is a logical CNOT between two distance-5 surface codes, for entries on the qLDPC track: errors spread between the codes, so it asks whether a decoder uses both together ([#182](https://github.com/unitaryfoundation/decoder-challenge/issues/182)). The fourth, `noncss-memory.108-12-6`, is a memory of Chamon's code, also for the qLDPC track: its checks mix X, Y and Z, so it cannot be split into an X and a Z problem ([#198](https://github.com/unitaryfoundation/decoder-challenge/issues/198)). Two more on that track have unequal error types: `si1000.30-4-6` has SI1000 noise, and `biased.48-4-7` favours Z errors ten to one ([#216](https://github.com/unitaryfoundation/decoder-challenge/issues/216)). `low-rate.25-1-5`, for entries on the surface track, has the ranked noise at half the ranked rate ([#217](https://github.com/unitaryfoundation/decoder-challenge/issues/217)).
 
 ## 0.1.0
 

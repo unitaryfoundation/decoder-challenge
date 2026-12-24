@@ -62,7 +62,24 @@ The held-out pool is in `suite/held_out.json`, with its own manifest, `suite/HEL
 
 The reported-only tasks are in `suite/reported.json`, with their own manifest, `suite/REPORTED_MANIFEST.json`. `evaluator/reported.py` describes the keys of a task, and `suite/build.py --reported all` rebuilds and checks them, with `--update` after adding one. The file also sets the reference decoder and its time limit. The entry gets up to ten times that limit, so raise the timeout of the `reported` job in `official.yml` with it. Add tasks only with a new suite version, and never change or remove one.
 
+The ranked tasks of the next version wait in `suite/next.json`, with their own manifest, `suite/NEXT_MANIFEST.json`. `suite/build.py --next` rebuilds and checks them, with `--update` after a deliberate change. Its `tasks`, `shots_per_basis`, `cap_seconds` and `time_categories` have the form of those in `suite/suite.json`, and move there when the version switches ([#218](https://github.com/unitaryfoundation/decoder-challenge/issues/218)). The budgets and caps are drafts, and `baselines` names a proposed first record for each task and time category.
+
 The builder also takes optional keys on a task: another noise recipe, a generated circuit instead of one from qldpc-challenge, options for the detector error model, its own redundancy and its own `emlint` settings. The docstrings in `suite/build.py` describe them. No v0.1 task uses any, and every entry of `tasks` in `suite/suite.json` is live, so do not add a candidate for a later version there.
+
+**Time categories, from suite version 0.2.** `shots_per_basis` and `cap_seconds` in `suite/suite.json` are the budgets of the 10x category. Those of the 1x category go under `time_categories`, which has no effect below 0.2:
+
+```json
+"time_categories": {"1x": {"shots_per_basis": {"qldpc-memory.72-12-6": 3500}, "cap_seconds": {"qldpc-memory.72-12-6": 9000}}}
+```
+
+The shot count there is only an example. For each task that is ranked in the 1x category:
+
+- **Budget.** A shard is stopped at 1.5× serial BP+LSD-0's time. At a nominal cap of 9,000 s, set the shots per basis to what serial BP+LSD-0 decodes in 6,000 s, both bases together, on the median runner.
+- **Calibration.** Each job first runs serial BP+LSD-0 on a tenth of the shots, and at least 300 per basis. Keep the budget at 650 shots per basis or more, so that the calibration and the decode fit in one hosted job.
+- **First record.** Add `<track>.<code>.1x|initial` to `board/leaders.json`: the best pinned baseline that keeps to the 1x limit. `evaluator/official.py prepare` refuses to start a run on a task with no budget, cap or initial record.
+- **One category only.** To rank a task in the 1x category alone, put `"time_categories": ["1x"]` on both of its entries under `tasks`.
+
+GitHub starts at most 256 jobs from one matrix, and a baseline takes 16 shards of every task it names. So a baseline can name at most 16 tasks in one entry, counting a task once per category, and `prepare` refuses more. Split such a baseline by task, with both categories of a task in the same entry: the duplicate check refuses the same decoder twice on one task, whatever the category.
 
 A frozen task is never edited. A later change becomes a new task version, which resets the attempt counts on that task alone ([`RULES.md`](RULES.md), "Significant records").
 
@@ -91,6 +108,8 @@ To publish and pin an image, a maintainer:
 Publish and pin again after any change to those three files. That change must also set `worker_image` back to null, or `tests/test_worker_image.py` fails: until the new image is pinned, runs build from the tree. An official run in progress is not affected, because all its jobs use the commit of `main` it picked; one whose jobs used different images or commits is refused before anything is published. Never delete a published version that a result names.
 
 `.github/workflows/pinned-image.yml` runs the go/no-go check on the pinned image every week and after every push to `main` that changes `suite/suite.json`, since the required checks never run it. If the image cannot be pulled or fails the check, the run fails and opens one issue, which the next passing run closes.
+
+`runner/shot_worker.py`, which times single shots from v0.2, is not in the image. The sandbox mounts it read-only from the checkout, so changing it needs no new image. Its shot count and limits are in `evaluator/shot_times.py`. The timing runs in the `stage-a` jobs of `official.yml`, so keep its limit within that job's timeout.
 
 ### Adding a package to the worker image
 
@@ -123,7 +142,7 @@ The pinned baselines are in `baselines/baselines.py`, with their settings record
 
 The freeze measurements in `freeze/` (timing, the pilot, the main run and the baseline-strength sweep) are run by the `measure` workflow on `measure/` branches. Their receipts stay in the workflow's artifacts and are never committed. `freeze/main_run.json` records the best baseline's figures on each task, which the board uses until that baseline has an official result.
 
-The v0.2 scouting runs ([#186](https://github.com/unitaryfoundation/decoder-challenge/issues/186)) are separate: `freeze/scout.py` runs candidate codes that are not in the suite, with the codes, rates and shots in `freeze/scout.json`. The `scout` workflow runs them on `scout/` branches, `scout/pilot-<n>` first and then `scout/scout-<n>`, at the rates picked from the pilot. `--config` reads another file instead: `freeze/scout_color.json` defines the 2D color code candidate ([#181](https://github.com/unitaryfoundation/decoder-challenge/issues/181)), whose circuits `suite/color_code.py` generates. The workflow does not run that one.
+The v0.2 scouting runs ([#186](https://github.com/unitaryfoundation/decoder-challenge/issues/186)) are separate: `freeze/scout.py` runs candidate codes that are not in the suite, with the codes, rates and shots in `freeze/scout.json`. The `scout` workflow runs them on `scout/` branches, `scout/pilot-<n>` first and then `scout/scout-<n>`, at the rates picked from the pilot. `--config` reads another file instead: `freeze/scout_color.json` tunes and times the baselines of the 2D color code task ([#181](https://github.com/unitaryfoundation/decoder-challenge/issues/181)), whose circuits `suite/color_code.py` generates. The workflow runs it by hand, in the same stages as the next one. `freeze/scout_ranked.json` tunes Relay-BP on the four new ranked codes ([#215](https://github.com/unitaryfoundation/decoder-challenge/issues/215)). Start its stages by hand, in this order: `scout` compares every setting, `confirm` repeats the picks on fresh shots, and `timing` runs them in the worker container. The last two plan no job until the picks are filled in.
 
 ## Handling a submission
 
