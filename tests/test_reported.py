@@ -220,7 +220,7 @@ def prepare(tiny, tmp_path, monkeypatch):
     board = tmp_path / "board"
     (board / "results").mkdir(parents=True)
     (board / "attempts.json").write_text('{"attempts": []}')
-    (board / "leaders.json").write_text('{"leaders": {}}')
+    shutil.copy(ROOT / "board" / "leaders.json", board / "leaders.json")
     monkeypatch.setattr(official, "BOARD", board)
     monkeypatch.setattr(official, "SUBMISSIONS", tmp_path / "submissions")
     monkeypatch.setattr(official, "SUITE", tmp_path / "suite.json")

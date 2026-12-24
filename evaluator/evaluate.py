@@ -42,7 +42,8 @@ makes the task DNF: partial results are never scored.
   the result records both, with their hashes. It changes no verdict either,
   and a lost result does not hold one up.
 - adjudicate: the significance rule. At stage A it applies Holm–Bonferroni
-  over the 4 ranked tasks and the 5% bar, and lists the tasks that go on to
+  over the ranked tasks of each time category (evaluator/categories.py; v0.1
+  has one category and 4 tasks) and the 5% bar, and lists the tasks that go on to
   seed B. At `final` it adds the seed-B replication test and the pooled 5%
   bar (and, from suite version 0.2, the condition that neither basis is more
   than 5% worse than the leader's), and writes the result envelope with its SHA-256. The envelope lists
@@ -84,6 +85,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 TASKS = ROOT / "suite" / "tasks"
 sys.path.insert(0, str(ROOT / "runner"))
 sys.path.insert(0, str(ROOT / "evaluator"))
+import categories  # noqa: E402
 import contract  # noqa: E402
 import held_out  # noqa: E402
 import known_answer  # noqa: E402
@@ -93,7 +95,7 @@ from shards import unit_name  # noqa: E402
 import stats  # noqa: E402
 import worker_image  # noqa: E402
 
-EVALUATOR_FILES = ("evaluator/evaluate.py", "evaluator/stats.py", "evaluator/shards.py", "evaluator/held_out.py", "evaluator/reported.py", "runner/worker.py", "runner/sandbox.py",
+EVALUATOR_FILES = ("evaluator/evaluate.py", "evaluator/stats.py", "evaluator/shards.py", "evaluator/categories.py", "evaluator/held_out.py", "evaluator/reported.py", "runner/worker.py", "runner/sandbox.py",
                    "runner/contract.py", "runner/known_answer.py", "runner/worker_image.py",
                    "container/Dockerfile", "container/requirements.txt", "suite/build.py", "suite/suite.json",
                    "suite/tasks/MANIFEST.json", "suite/held_out.json", "suite/HELD_OUT_MANIFEST.json",
@@ -106,6 +108,7 @@ GATE_CAP_S = 900
 # The time cap is CAP_MULTIPLIER x the wall-clock serial BP+LSD-0 needs for the task's budget, measured
 # in the same job, on the same CPU, as the decoders it caps (calibrate_cap). Runners under one image
 # label differ by up to about 1.8x in speed, so a cap fixed in seconds would depend on the runner.
+# In the 1x category of suite version 0.2 the multiplier is another one (categories.multiplier).
 CAP_MULTIPLIER = 10
 CALIBRATION = {"submission": str(ROOT / "baselines"), "decoder": "baselines:bplsd", "id": "calibration-bplsd0"}
 # At least 300 shots per basis: the per-shot decode time varies, and at 100 shots the calibrated cap
@@ -188,7 +191,7 @@ def task_version(name, s=None):
 
     RULES.md counts attempts per task and task version, and a later change to one task becomes a new
     version of that task alone, so its attempt counts reset and no other task's do."""
-    s = s or suite()
+    s, name = s or suite(), categories.task_of(name)
     own = {t["version"] for t in s["tasks"] if t["id"].rsplit("-", 2)[0] == name and t.get("version")}
     if len(own) > 1:
         raise SystemExit(f"{name}: its two bases carry different versions in suite.json")
@@ -196,19 +199,15 @@ def task_version(name, s=None):
 
 
 def task_pair(name):
-    ts = [t for t in suite()["tasks"] if t["id"].rsplit("-", 2)[0] == name]
+    ts = [t for t in suite()["tasks"] if t["id"].rsplit("-", 2)[0] == categories.task_of(name)]
     if sorted(t["basis"] for t in ts) != ["X", "Z"]:
         raise SystemExit(f"{name}: expected an X and a Z task")
     return sorted(ts, key=lambda t: t["basis"])
 
 
 def ranked_tasks():
-    out = []
-    for t in suite()["tasks"]:
-        name = t["id"].rsplit("-", 2)[0]
-        if t["role"] in ("scored", "reference") and name not in out:
-            out.append(name)
-    return out
+    """Every ranked name: from suite version 0.2, a task has one per time category (evaluator/categories.py)."""
+    return categories.ranked(suite())
 
 
 def check_manifest():
@@ -278,17 +277,21 @@ def calibration_shots(shots):
     return min(shots, max(CALIBRATION_MIN_SHOTS, -(-shots // 10)))
 
 
-def calibration_timeout(nominal):
+def calibration_timeout(nominal, multiplier=CAP_MULTIPLIER, share=1.0):
     """The calibration decode's own timeout: the serial time at the cap's ceiling (CAP_CEILING x the
     nominal serial time, nominal / CAP_MULTIPLIER), 1,350 s at a 9,000 s nominal cap. The calibration
     decodes at most the full budget, so one that runs longer predicts a serial time above the ceiling's,
     a cap the ceiling would clamp anyway: past that point the runner is broken, or the baseline hung,
-    and the job fails as an evaluator error instead of holding the runner for hours."""
-    return nominal * CAP_CEILING / CAP_MULTIPLIER
+    and the job fails as an evaluator error instead of holding the runner for hours.
+
+    At a smaller multiplier the serial time is most of the cap, so the timeout also counts the `share` of the
+    budget the calibration decodes, with a factor of 1.5 to spare. At 10x it is the whole serial time."""
+    serial = nominal * CAP_CEILING / multiplier
+    return serial if multiplier >= CAP_MULTIPLIER else serial * min(1.0, 1.5 * share)
 
 
-def calibrate_cap(run, tids, dets, shots, nominal):
-    """The task's cap on this runner: CAP_MULTIPLIER x the serial BP+LSD-0 wall-clock for `shots` per basis.
+def calibrate_cap(run, tids, dets, shots, nominal, multiplier=CAP_MULTIPLIER):
+    """The task's cap on this runner: `multiplier` x the serial BP+LSD-0 wall-clock for `shots` per basis.
 
     Serial BP+LSD-0 (the pinned baseline, trusted code) decodes the first calibration_shots(shots) of
     each basis in the same container. Its harness reports compile and decode times per basis; the rest
@@ -296,10 +299,11 @@ def calibrate_cap(run, tids, dets, shots, nominal):
     is fixed + compile + decode per shot x shots. A calibration that fails is an evaluator error, never
     a DNF of the entry.
 
-    The calibration decode is itself held to calibration_timeout(nominal): the largest serial time the
+    The calibration decode is itself held to calibration_timeout: the largest serial time the
     ceiling allows, so a hung baseline fails the job in minutes rather than at the ceiling."""
     k = calibration_shots(shots)
-    r = decode_entry(run, CALIBRATION, tids, {t: dets[t][:k] for t in tids}, calibration_timeout(nominal))
+    r = decode_entry(run, CALIBRATION, tids, {t: dets[t][:k] for t in tids},
+                     calibration_timeout(nominal, multiplier, k / shots))
     meta = r.get("self_reported") or {}
     bases = [t.split("-")[-2] for t in tids]
     try:
@@ -316,12 +320,12 @@ def calibrate_cap(run, tids, dets, shots, nominal):
     compile_s, decode_s = sum(compiles), sum(decodes)
     fixed = max(0.0, r["wall_seconds"] - compile_s - decode_s)
     serial = fixed + compile_s + decode_s / k * shots
-    cap = CAP_MULTIPLIER * serial
+    cap = multiplier * serial
     clamped = cap > nominal * CAP_CEILING
     return min(cap, nominal * CAP_CEILING), {
         "decoder": CALIBRATION["decoder"], "shots_per_basis": k, "wall_seconds": r["wall_seconds"],
         "compile_seconds": compile_s, "decode_seconds": decode_s, "fixed_seconds": fixed,
-        "predicted_serial_seconds": serial, "multiplier": CAP_MULTIPLIER, "nominal_cap_seconds": nominal,
+        "predicted_serial_seconds": serial, "multiplier": multiplier, "nominal_cap_seconds": nominal,
         "ceiling_seconds": nominal * CAP_CEILING, "clamped": clamped}
 
 
@@ -359,11 +363,11 @@ def declared_tasks(args):
     return list(dict.fromkeys(tasks))
 
 
-def task_gate_cap(s, task, shots):
+def task_gate_cap(s, name, shots):
     """The cap of a declared task's single-fault gate: GATE_CAP_S, or more where the task's own cap allows
     more time per shot. `shots` is the gate's count over both bases. A decoder that is slow but inside the
     task's cap, at its ceiling, is therefore not stopped by the gate."""
-    budget, nominal = s["shots_per_basis"].get(task), s["cap_seconds"].get(task)
+    budget, nominal = categories.budget(s, name)
     if not budget or not nominal:
         return GATE_CAP_S
     return max(GATE_CAP_S, nominal * CAP_CEILING * shots / (2 * budget))
@@ -412,11 +416,13 @@ def known_answer_check(run, s, args, tasks):
     general = args.regime == "general"
     gate = single_fault_gate(run, args, s["known_answer_tasks"]) if general else {"passed": True}
     own = {}
-    for task in tasks:
+    for task in categories.tasks_of(tasks):
         if general and not task.startswith("qldpc-memory."):
             continue
+        # A task declared in two time categories is one model: it is checked once, within the longer cap.
+        names = [n for n in tasks if categories.task_of(n) == task]
         own[task] = single_fault_gate(run, args, [t["id"] for t in task_pair(task)], s["known_answer_sample"],
-                                      lambda shots, task=task: task_gate_cap(s, task, shots))
+                                      lambda shots, names=names: max(task_gate_cap(s, n, shots) for n in names))
     if own:
         gate["tasks"] = own
         failed = [t for t, g in own.items() if not g["passed"]]
@@ -432,7 +438,7 @@ def smoke_task(s, args, tasks):
     the surface track only (where matching decoders, which need a decomposed model, apply). An
     `instance_specific` entry that does not declare that code gets the Z basis of its first declared task."""
     tid = s["smoke_task"] if any(t.startswith("qldpc-memory.") for t in tasks) else s["surface_smoke_task"]
-    if args.regime == "instance_specific" and tid.rsplit("-", 2)[0] not in tasks:
+    if args.regime == "instance_specific" and tid.rsplit("-", 2)[0] not in categories.tasks_of(tasks):
         tid = next(t["id"] for t in task_pair(tasks[0]) if t["basis"] == "Z")
     return tid
 
@@ -530,10 +536,10 @@ def cmd_task(args):
     s = suite()
     check_manifest()
     tids = [t["id"] for t in task_pair(args.task)]
-    shots = args.shots or (s["shots_per_basis"].get(args.task) if isinstance(s["shots_per_basis"], dict)
-                           else s["shots_per_basis"])
-    cap = args.cap_seconds or (s["cap_seconds"].get(args.task) if isinstance(s["cap_seconds"], dict)
-                               else s["cap_seconds"])
+    if args.task not in ranked_tasks() and categories.category_of(args.task) != categories.DEFAULT:
+        raise SystemExit(f"{args.task}: suite version {s['version']} does not rank this task in that time category")
+    shots, cap = categories.budget(s, args.task)
+    shots, cap = args.shots or shots, args.cap_seconds or cap
     if not shots or not cap:
         budgets = [k for k in ("shots_per_basis", "cap_seconds") if isinstance(s[k], dict)]
         if budgets:
@@ -614,7 +620,7 @@ def cmd_task(args):
             # Every job that decodes calibrates on its own CPU. The claimant, the reigning record, a
             # DNF rerun and the instance_specific leader each run in a job of their own, so each
             # gets its own runner's cap, and no job holds two decoders near the cap.
-            cap, calibration = calibrate_cap(run, tids, dets, shots, cap)
+            cap, calibration = calibrate_cap(run, tids, dets, shots, cap, categories.multiplier(args.task))
             rec["cap_seconds"] = cap
         if args.leader_is_only:
             roles = [("leader_is", leader_is)]
@@ -1089,9 +1095,9 @@ def leader_is_missing(r):
 LEADER_IS_MISSING = "the instance_specific leader's own decode (the -is job) is missing"
 
 
-def stage_a(claim, results, leader="leader"):
-    """Holm over the fixed family of ranked tasks, and the seed-A bar."""
-    family = ranked_tasks()
+def stage_a(claim, results, leader="leader", family=None):
+    """Holm over the fixed family of ranked tasks, one per time category, and the seed-A bar."""
+    family = family or ranked_tasks()
     pvals, rows = {}, {}
     for task in family:
         r = against(results.get(task), leader)
@@ -1110,11 +1116,15 @@ def stage_a(claim, results, leader="leader"):
             continue
         cl, ld = r["decoders"]["claimant"], r["decoders"].get("leader")
         row.update(claimant_dnf=cl["dnf"], leader_dnf=bool(ld and ld["dnf"]))
+        # An entry over its category's time limit is not in that category: like a DNF, it scores p = 1.
+        late = None if cl["dnf"] else categories.time_check(task, cl)
+        if late:
+            row["time"] = late
         role = "leader" if leader == "leader" else "leader_is"
         gone = [d for d in r.get("dropped", []) if d.get("role") == role]
         if gone and not ld:
             row["dropped"] = gone
-        if cl["dnf"] or not ld or ld["dnf"] or "paired" not in r:
+        if cl["dnf"] or not ld or ld["dnf"] or "paired" not in r or (late and not late["met"]):
             pvals[task] = 1.0
         else:
             w, l_ = r["paired"]["wins"], r["paired"]["losses"]
@@ -1123,7 +1133,9 @@ def stage_a(claim, results, leader="leader"):
             row.update(wins=w, losses=l_, reduction=red, valid_better_than_zeros=cl["pooled"]["failures"] < r["all_zeros_failures"])
         row["p"] = pvals[task]
         rows[task] = row
-    rejected = stats.holm(pvals, FAMILY_ALPHA)
+    rejected = {}
+    for names in categories.families(family).values():
+        rejected.update(stats.holm({n: pvals[n] for n in names}, FAMILY_ALPHA))
     for task, row in rows.items():
         row["holm_rejects"] = rejected[task]
         row["to_seed_b"] = bool(rejected[task] and (row.get("reduction") or 0) >= BAR
@@ -1182,6 +1194,12 @@ def seed_b(ra, rb, fresh_pair=True, margin=None):
             out.update(significant_record=False, reason=f"on seeds A and B pooled, it fails over {margin:.0%} more "
                                                         f"often than the leader in the {worse} basis")
     return out
+
+
+def time_over_both_seeds(name, ra, rb):
+    """The claimant's time check over seeds A and B together, or None where its category has none or it is DNF."""
+    decs = [r["decoders"]["claimant"] for r in (ra, rb)]
+    return None if any(d["dnf"] for d in decs) else categories.time_check(name, *decs)
 
 
 FRESH_PAIR_REASON = ("the reigning record was DNF on seed %s, and again on its rerun on the same inputs: "
@@ -1243,20 +1261,26 @@ def cmd_adjudicate(args):
     claim = json.loads(pathlib.Path(args.claim).read_text())
     shards = claim.get("shards") or {}
     a = load_results(args.results, "A", shards=shards)
-    rows = stage_a(claim, a)
     s = suite()
+    # A rescored result keeps the family it was published with: a later suite version ranks more tasks, and a
+    # larger family would test an old claim at a stricter level.
+    family = getattr(args, "family", None) or ranked_tasks()
+    rows = stage_a(claim, a, family=family)
     # Draft unless the suite is frozen: with no stage-A results (failed checks), `a` is empty.
     draft = not s["frozen"] or any(r["label"] == "draft" for r in a.values())
     # The rules a result is judged under are those of its suite version: rescoring one published under an
     # earlier version passes that version, so a later rule never changes an old verdict.
     margin = stats.basis_margin(getattr(args, "rules_version", None) or s["version"])
     out = {"label": "draft" if draft else "official", "task_version": s["version"],
-           "task_versions": {name: task_version(name, s) for name in ranked_tasks()},
-           "claim": claim, "family": ranked_tasks(), "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
+           "task_versions": {name: task_version(name, s) for name in family},
+           "claim": claim, "family": family, "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
     if margin is not None:
         out["basis_margin"] = margin
+    if len(categories.families(family)) > 1:
+        # family_alpha holds within each of these, not over all of them together.
+        out["families"] = categories.families(family)
     general = claim.get("training_regime") == "general"
-    rows_is = stage_a(claim, a, leader="instance_specific") if general else {}
+    rows_is = stage_a(claim, a, leader="instance_specific", family=family) if general else {}
     # Stage B is loaded once, for the missing-decode check and the verdicts alike.
     b = load_results(args.results, "B", expect=a, shards=shards) if args.stage != "A" else {}
     if general:
@@ -1289,6 +1313,13 @@ def cmd_adjudicate(args):
             v.update(reason=FRESH_PAIR_REASON % "A", rerun_fresh_seed_pair=True)
         if row["to_seed_b"]:
             v.update(seed_b(a[task], b.get(task), margin=margin))
+            late = time_over_both_seeds(task, a[task], b[task])
+            if late:
+                # The time limit, like the 5% bar, holds on seed A and on both seeds together.
+                v["time_pooled"] = late
+                if not late["met"]:
+                    v.pop("rerun_fresh_seed_pair", None)
+                    v.update(significant_record=False, reason="on seeds A and B pooled, " + categories.over_limit(late))
         if general and row["claimed"]:
             # A general record also replaces the instance_specific leader if it passes the
             # same rule against that leader, on the same seed-A and seed-B shots.
@@ -1314,6 +1345,9 @@ def cmd_adjudicate(args):
             entry["leader_is"] = r["decoders"]["leader_is"]
         if r.get("dropped"):
             entry["dropped"] = r["dropped"]
+        late = None if cl["dnf"] else categories.time_check(task, cl)
+        if late:
+            entry["time"] = late
         if cl.get("pooled"):
             t = task_pair(task)[0]
             man = json.loads((TASKS / "MANIFEST.json").read_text())["tasks"][t["id"]]
@@ -1338,6 +1372,7 @@ def cmd_adjudicate(args):
     checks = json.loads(cp.read_text()) if cp and cp.exists() else {"passed": False, "reason": "no checks on record"}
     out["checks"] = checks
     out["valid_tasks"] = {t: bool(checks.get("passed") and not e["claimant"]["dnf"]
+                                  and e.get("time", {"met": True})["met"]
                                   and e["claimant"]["pooled"]["failures"] < e["stage_a"]["all_zeros_failures"])
                           for t, e in tasks.items()}
     out["valid"] = any(out["valid_tasks"].values())
@@ -1360,6 +1395,9 @@ def cmd_adjudicate(args):
             # comes first, so an invalid entry is told why, not that the reigning record was DNF.
             del v["rerun_fresh_seed_pair"]
             v["reason"] = "not a valid entry on this task" if checks.get("passed") else "the validity checks failed"
+    for task, e in tasks.items():
+        if checks.get("passed") and not e.get("time", {"met": True})["met"]:
+            verdicts[task]["reason"] = categories.over_limit(e["time"])  # claimed or not: why it is not valid here
     if claim.get("protocol_rerun"):
         # This run is the attempt's one fresh seed pair: a reigning record DNF again owes nothing more.
         for v in verdicts.values():
@@ -1381,7 +1419,8 @@ def cmd_adjudicate(args):
 
 
 # Envelope fields read from suite/suite.json at adjudication time, not from the run. Rescoring an
-# archive after the suite changes legitimately changes them, so a difference there is a note.
+# archive after the suite changes legitimately changes them, so a difference there is a note. A rescore takes the
+# family from the envelope, so that one differs only for an envelope that has none.
 SUITE_FIELDS = ("task_version", "task_versions", "family")
 
 
@@ -1437,7 +1476,7 @@ def cmd_rescore(args):
             with contextlib.redirect_stdout(io.StringIO()):
                 cmd_adjudicate(argparse.Namespace(claim=str(claim), results=str(results), stage="final",
                                                   checks=str(results / "checks.json"), out=str(out),
-                                                  rules_version=env.get("task_version")))
+                                                  rules_version=env.get("task_version"), family=env.get("family")))
             again = json.loads((out / "envelope.json").read_text())
     if again is None:
         report = {"problems": problems, "notes": notes, "verdicts": None}
@@ -1587,7 +1626,8 @@ def main(argv=None):
     p.add_argument("--submission-id", default="claimant")
     p.add_argument("--decoder", required=True)
     p.add_argument("--regime", required=True, choices=["general", "instance_specific"])
-    p.add_argument("--task", required=True, help="<track>.<code>; both bases run")
+    p.add_argument("--task", required=True, help="<track>.<code>, or <track>.<code>.1x in the 1x time category; "
+                   "both bases run")
     p.add_argument("--stage", required=True, choices=["A", "B"])
     p.add_argument("--shard", type=int, default=0, help="which shard of the task, from 0 (suite.json shards)")
     p.add_argument("--shots", type=int, help="shots per basis; draft only, until the suite is frozen")
