@@ -4,20 +4,28 @@ name: scout
 # times on candidate codes, on the pinned ubuntu-24.04 runner. Nothing here is
 # official and nothing in v0.1 reads it. Read-only token, no secrets.
 #
-# A stage runs on a push to a branch named scout/<stage>-<anything> (pilot or
-# scout), or by hand. freeze/scout.py turns freeze/scout.json into the job
-# matrix, so the jobs are fixed by the commit. Each job uploads its receipts
-# and per-shot arrays; the merge job pools them and uploads the summary.
+# A stage runs on a push to a branch named scout/<stage>-<anything> (pilot,
+# scout, confirm or timing), or by hand. freeze/scout.py turns a config into
+# the job matrix, so the jobs are fixed by the commit: freeze/scout.json, or by
+# hand also scout_ranked.json (issue #215). Each job uploads its receipts and
+# per-shot arrays; the merge job pools them and uploads the summary. timing runs
+# the decoders in the worker container, the way measure.yml does.
 on:
   push:
     branches: ["scout/**"]
   workflow_dispatch:
     inputs:
       stage:
-        description: pilot or scout
+        description: pilot, scout, confirm or timing
         required: true
         type: choice
-        options: [pilot, scout]
+        options: [pilot, scout, confirm, timing]
+      config:
+        description: the file under freeze/ that fixes the jobs
+        required: true
+        type: choice
+        options: [scout, scout_ranked]
+        default: scout
 
 permissions:
   contents: read
@@ -36,6 +44,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       stage: ${{ steps.p.outputs.stage }}
+      config: ${{ steps.p.outputs.config }}
       matrix: ${{ steps.p.outputs.matrix }}
     steps:
       - &checkout
@@ -45,12 +54,16 @@ jobs:
       - id: p
         env:
           INPUT_STAGE: ${{ inputs.stage }}
+          INPUT_CONFIG: ${{ inputs.config }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           stage="$INPUT_STAGE"
           if [ -z "$stage" ]; then stage="${REF_NAME#scout/}"; stage="${stage%%-*}"; fi
-          case "$stage" in pilot|scout) ;; *) echo "unknown stage: $stage"; exit 1;; esac
-          matrix="$(python3 freeze/scout.py plan "$stage")"
+          case "$stage" in pilot|scout|confirm|timing) ;; *) echo "unknown stage: $stage"; exit 1;; esac
+          config="${INPUT_CONFIG:-scout}"
+          case "$config" in scout|scout_ranked) ;; *) echo "unknown config: $config"; exit 1;; esac
+          matrix="$(python3 freeze/scout.py --config "freeze/$config.json" plan "$stage")"
+          echo "config=freeze/$config.json" >> "$GITHUB_OUTPUT"
           echo "stage=$stage" >> "$GITHUB_OUTPUT"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
@@ -76,16 +89,30 @@ jobs:
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: the pinned source of the circuits
         run: git clone --quiet --filter=blob:none --no-checkout "$QLDPC_REPO" "$RUNNER_TEMP/qldpc"
+      - name: the worker image, pinned or built
+        if: needs.plan.outputs.stage == 'timing'
+        run: python3 runner/worker_image.py prepare
+      - name: build the models and time the decoders in the container
+        if: needs.plan.outputs.stage == 'timing'
+        timeout-minutes: 330
+        env:
+          CONFIG: ${{ needs.plan.outputs.config }}
+          CODE: ${{ matrix.code }}
+          P: ${{ matrix.p }}
+          REPEAT: ${{ matrix.repeat }}
+        run: python freeze/scout.py --config "$CONFIG" time --code "$CODE" --p "$P" --repeat "$REPEAT" --board "$RUNNER_TEMP/qldpc" --out out
       - name: build the model and decode
+        if: needs.plan.outputs.stage != 'timing'
         # A step timeout inside the job's 350 minutes, so a slow job still has time to upload.
         timeout-minutes: 330
         env:
+          CONFIG: ${{ needs.plan.outputs.config }}
           STAGE: ${{ needs.plan.outputs.stage }}
           CODE: ${{ matrix.code }}
           P: ${{ matrix.p }}
           BASIS: ${{ matrix.basis }}
           CHUNKS: ${{ matrix.chunks }}
-        run: python freeze/scout.py run "$STAGE" --code "$CODE" --p "$P" --basis "$BASIS" --chunks "$CHUNKS" --board "$RUNNER_TEMP/qldpc" --out out
+        run: python freeze/scout.py --config "$CONFIG" run "$STAGE" --code "$CODE" --p "$P" --basis "$BASIS" --chunks "$CHUNKS" --board "$RUNNER_TEMP/qldpc" --out out
       - name: artifact name
         if: ${{ !cancelled() }}
         id: n
@@ -118,7 +145,12 @@ jobs:
           pattern: shard-*
           path: out
           merge-multiple: true
-      - run: python freeze/scout.py merge --out out
+      - env:
+          CONFIG: ${{ needs.plan.outputs.config }}
+          STAGE: ${{ needs.plan.outputs.stage }}
+        run: |
+          if [ "$STAGE" = timing ]; then python freeze/timing_summary.py --out out
+          else python freeze/scout.py --config "$CONFIG" merge --out out; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: summary

@@ -8,6 +8,10 @@ A version is frozen by the commit that sets `frozen` in `suite/suite.json`, and 
 
 Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 or later. Results judged under an earlier version keep their verdicts.
 
+### Tasks
+
+- Four more ranked tasks on the `qldpc-memory` track: `[[102,8,6]]` at p = 0.0035, `[[130,14,6]]` at 0.003, `[[90,4,9]]` at 0.004 and `[[104,30,8]]` at 0.003. The last is ranked in the 1x time category only. They are defined in `suite/next.json`, with draft budgets, caps and baselines. The four v0.1 tasks stay ranked ([#215](https://github.com/unitaryfoundation/decoder-challenge/issues/215)).
+
 ### Judging
 
 - A significant record must also hold up in both memory bases: on seeds A and B pooled, the entry may fail at most 5% more often than the leader in each basis, on the same shots. This applies against the reigning record and against the `instance_specific` leader, and to methods in the confirm stage of the baseline check. The ranking and the paired tests stay pooled ([#149](https://github.com/unitaryfoundation/decoder-challenge/issues/149)).

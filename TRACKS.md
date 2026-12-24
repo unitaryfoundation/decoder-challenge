@@ -100,7 +100,20 @@ Before the freeze, the freeze measurements checked retuned baselines, Relay-BP, 
 
 ## Out of scope for v0.1
 
-Biased, SI1000 and erasure noise, held-out codes, and larger codes are not in v0.1. Held-out codes are scored from v0.2. From then on, tasks with other noise, circuits that are not memories, or shots from another model than the decoder's can also be reported without being ranked ([`RULES.md`](RULES.md), "Reported-only tasks"). They belong to no ranked task list. The ones defined so far are below. `[[90,4,9]]`, `[[96,4,10]]`, `[[130,14,6]]` and `[[144,12,12]]` are v0.2 candidates.
+Biased, SI1000 and erasure noise, held-out codes, and larger codes are not in v0.1. Held-out codes are scored from v0.2. From then on, tasks with other noise, circuits that are not memories, or shots from another model than the decoder's can also be reported without being ranked ([`RULES.md`](RULES.md), "Reported-only tasks"). They belong to no ranked task list. The ones defined so far are below.
+
+## New ranked tasks, from v0.2
+
+Not in force before v0.2 ([#215](https://github.com/unitaryfoundation/decoder-challenge/issues/215)). [`suite/next.json`](suite/next.json) defines four more tasks on the `qldpc-memory` track, and [`suite/NEXT_MANIFEST.json`](suite/NEXT_MANIFEST.json) pins their circuits and models. The circuits are read from the same commit as the v0.1 tasks', with the same noise, and pass the same `emlint` checks. The four v0.1 tasks stay ranked.
+
+| Task | Code | p | Rounds | Detectors | Observables | Mechanisms (X / Z) | Time categories |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `qldpc-memory.102-8-6` | `[[102,8,6]]` planar code with open boundaries | 0.0035 | 6 | 996 | 8 | 20,551 / 20,536 | 1x and 10x |
+| `qldpc-memory.130-14-6` | `[[130,14,6]]` lifted-product code | 0.003 | 6 | 720 | 14 | 20,270 / 20,190 | 1x and 10x |
+| `qldpc-memory.90-4-9` | `[[90,4,9]]` code with weight-5 checks | 0.004 | 9 | 1,620 | 4 | 30,420 / 30,150 | 1x and 10x |
+| `qldpc-memory.104-30-8` | `[[104,30,8]]` pair-partition code with weight-8 checks | 0.003 | 8 | 2,496 | 30 | 49,738 / 49,738 | 1x only |
+
+A time category holds an entry to 1 or to 10 times the time of serial BP+LSD-0 ([#159](https://github.com/unitaryfoundation/decoder-challenge/issues/159)). Shot budgets, nominal caps and starting baselines are drafts until they are measured in the worker container: [`scouting/v02/RANKED.md`](scouting/v02/RANKED.md) says where each comes from.
 
 ## Reported-only tasks, from v0.2
 

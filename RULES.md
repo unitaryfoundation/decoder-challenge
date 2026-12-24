@@ -186,4 +186,4 @@ Before the freeze, the freeze measurements checked whether a retuned baseline or
 - Latency ranking, streaming and real-time decoding, and lattice surgery.
 - Biased, SI1000 and erasure noise, circuits that are not memories, and shots from another model than the decoder's. From v0.2 these can be reported without being ranked ("Reported-only tasks", above).
 - Held-out codes: scored from v0.2 ("Held-out codes", above).
-- Larger codes: `[[90,4,9]]`, `[[96,4,10]]`, `[[130,14,6]]` and `[[144,12,12]]` are v0.2 candidates.
+- Larger codes. Four more qLDPC codes are ranked from v0.2: see [`TRACKS.md`](TRACKS.md), "New ranked tasks, from v0.2".

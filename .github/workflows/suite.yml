@@ -50,6 +50,7 @@ jobs:
           else
             python suite/build.py --board "$RUNNER_TEMP/qldpc" --held-out all
             python suite/build.py --board "$RUNNER_TEMP/qldpc" --reported all
+            python suite/build.py --board "$RUNNER_TEMP/qldpc" --next
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
