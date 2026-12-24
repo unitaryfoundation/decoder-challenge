@@ -61,6 +61,7 @@ sys.path.append(str(HERE))  # for whoever loads this file by its path, as the te
 import color_code  # noqa: E402
 import held_out  # noqa: E402
 import reported  # noqa: E402
+import transversal_cnot  # noqa: E402
 P_REF = 0.001  # the rate the board commits its circuits at
 NOISE = {"X_ERROR", "Z_ERROR", "DEPOLARIZE1", "DEPOLARIZE2"}
 MEASURES = {"M", "MX", "MY", "MR", "MRX", "MRY", "MPP"}
@@ -292,6 +293,8 @@ GENERATORS = {f"stim:{name}": (basis, functools.partial(_stim_generated, name)) 
     ("color_code:memory_xyz", "Z"))}
 GENERATORS.update({f"color_code:superdense_memory_{basis.lower()}": (
     basis, functools.partial(color_code.superdense, basis, P_REF)) for basis in "XZ"})
+GENERATORS.update({f"transversal_cnot:surface_{basis.lower()}": (
+    basis, functools.partial(transversal_cnot.surface, basis, P_REF)) for basis in "XZ"})
 
 
 def source_circuit(task, board, commit):
