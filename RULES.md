@@ -101,7 +101,18 @@ Held-out codes and reported-only tasks keep the 10× limit for every entry.
 
 - **Measured by the evaluator:** total wall-clock (from the container's own start and finish times), peak memory (from the container's cgroup), and the timeout rate.
 - **Self-reported:** the split between compile and decode time. It comes from the submission's `meta.json`.
+- **Self-reported, from v0.2:** the time per shot when shots are decoded one at a time ("Single-shot times", below).
 - **Derived from the pooled LFR, for information:** the per-round failure rate ε_r = 1 − (1 − P_B)^(1/R) over R rounds, and the memory quop proxy Q = k / ε_r for k logical qubits. Neither is a headline number.
+
+### Single-shot times
+
+The wall-clock is that of one call per basis holding every shot, so it says nothing of the slowest ones. From v0.2, an official run also gives the entry single shots, one call each, on every task it finishes. These figures are reported and never ranked: they change no verdict, no validity check and no evidence level.
+
+- **What runs.** A separate container, in the job of the task's first shard on seed A, after that job's result is written. So it runs on the CPU that shard's wall-clock was measured on, and it uses none of the entry's time cap and changes none of its predictions. It decodes the first 500 shots of each basis that have a detection event, after 5 untimed ones. The leaders' decodes, seed B, the held-out codes and the reported-only tasks are not timed this way.
+- **Its limit.** No new shot starts after 20 minutes, compilation included, and the container is stopped 2 minutes later. If the job has less time left than that, as it can on a slow runner in the 1x category, the limit is what is left. A slow decoder is therefore timed on fewer shots. If the container fails or is stopped, the entry's page says why it has no figures, and nothing else changes.
+- **What is shown.** The median, the 95th and 99th percentiles and the maximum, pooled over both bases, with the number of shots. A percentile is shown only if at least 10 timed shots lie above it: 20 shots for the median, 200 for the 95th and 1,000 for the 99th.
+- **Who measures.** The process that runs the submission takes these times, so they are self-reported. The evaluator only refuses times that add up to more than the container's own wall-clock. The predictions of this pass are not checked.
+- **How to read them.** A decoder that works in batches looks slower one shot at a time, so the page also shows the average decode time per shot of the batch run, self-reported too. Times from two runs may come from different CPUs.
 
 ## Held-out codes
 

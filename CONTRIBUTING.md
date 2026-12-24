@@ -109,6 +109,8 @@ Publish and pin again after any change to those three files. That change must al
 
 `.github/workflows/pinned-image.yml` runs the go/no-go check on the pinned image every week and after every push to `main` that changes `suite/suite.json`, since the required checks never run it. If the image cannot be pulled or fails the check, the run fails and opens one issue, which the next passing run closes.
 
+`runner/shot_worker.py`, which times single shots from v0.2, is not in the image. The sandbox mounts it read-only from the checkout, so changing it needs no new image. Its shot count and limits are in `evaluator/shot_times.py`. The timing runs in the `stage-a` jobs of `official.yml`, so keep its limit within that job's timeout.
+
 ### Adding a package to the worker image
 
 Requests for a compiled package come in through the package request form ([`.github/ISSUE_TEMPLATE/5-package-request.yml`](.github/ISSUE_TEMPLATE/5-package-request.yml)). [`RULES.md`](RULES.md) ("Compiled packages") says what a package needs. One maintainer who neither asked for the package nor wrote it decides. They check, and record on the request:

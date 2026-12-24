@@ -453,6 +453,25 @@ def test_reported_only_tasks_are_on_the_entry_page_and_apart_in_the_json(tmp_pat
     assert rows["lost.1"]["missing"]
 
 
+def test_single_shot_times_are_on_the_entry_page_only_where_a_run_took_them(tmp_path):
+    root = tree(tmp_path)
+    full = {"shots": {"x": 500, "z": 500}, "p50_seconds": 1.23e-5, "p95_seconds": 0.0456, "p99_seconds": 0.9996,
+            "max_seconds": 1234.0, "wall_seconds": 99.0, "batch_seconds_per_shot": 4e-6}
+    few = {"shots": {"x": 15, "z": 15}, "p50_seconds": 8.0, "max_seconds": 9.0, "batch_seconds_per_shot": 8.5}
+    for sid, st in (("full", full), ("few", few), ("none", {"missing": "exit 1: <b>", "wall_seconds": None})):
+        add_entry(root, sid, {QL: task_result(QL, pooled(30), shot_times=st)})
+    add_entry(root, "old", {QL: task_result(QL, pooled(30))})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, "entries/full.html")
+    assert ("p50 12.3 &micro;s &middot; p95 45.6 ms &middot; p99 1,000 ms &middot; max 1,234 s, over 1,000 shots, "
+            "self-reported. In the batch run: 4 &micro;s per shot on average, self-reported.") in page
+    assert "works in batches looks slower one shot at a time. Reported, never ranked" in page
+    page = read(tmp_path, "entries/few.html")
+    assert "p50 8 s &middot; max 9 s, over 30 shots" in page and "p95" not in page
+    assert "No figures: exit 1: &lt;b&gt;. Reported, never ranked" in read(tmp_path, "entries/none.html")
+    assert "One shot at a time" not in read(tmp_path, "entries/old.html")
+
+
 def test_entry_page_links_the_archived_arrays(tmp_path):
     root = tree(tmp_path)
     add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))})

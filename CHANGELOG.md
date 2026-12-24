@@ -26,6 +26,10 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 
 
 - Public compiled packages can be added to the worker image on request, if they meet the conditions in RULES.md. Submitted native code and custom images stay out ([#150](https://github.com/unitaryfoundation/decoder-challenge/issues/150)).
 
+### Single-shot times
+
+- Each official run also times the entry one shot at a time, on up to 1,000 shots per task, and reports the median, 95th and 99th percentiles and maximum. The times are self-reported and never ranked. The pass runs in its own container, after the task's result is written ([#184](https://github.com/unitaryfoundation/decoder-challenge/issues/184)).
+
 ### Held-out codes
 
 - Each official run of a `general` entry also scores it on codes drawn at random from a public pool, `suite/held_out.json`, next to serial BP+LSD-0 on the same shots. The results are reported and never ranked ([#138](https://github.com/unitaryfoundation/decoder-challenge/issues/138)).
