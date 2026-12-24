@@ -121,7 +121,7 @@ An approved package stays in the image while any entry on the board uses it. If 
 
 The pinned baselines are in `baselines/baselines.py`, with their settings recorded under `baselines` in `suite/suite.json`. `freeze/make_baselines.py` writes each one as an ordinary submission, `submissions/baseline-<name>/`, so it goes through the same pull request, preflight, official run and board as any other entry. Only maintainers may add a submission with `"baseline": true`.
 
-The freeze measurements in `freeze/` (timing, the pilot, the main run and the baseline-strength sweep) are run by the `measure` workflow on `measure/` branches. Their receipts stay in the workflow's artifacts and are never committed. `freeze/main_run.json` records the main run's draft baseline figures that the board shows.
+The freeze measurements in `freeze/` (timing, the pilot, the main run and the baseline-strength sweep) are run by the `measure` workflow on `measure/` branches. Their receipts stay in the workflow's artifacts and are never committed. `freeze/main_run.json` records the best baseline's figures on each task, which the board uses until that baseline has an official result.
 
 The v0.2 scouting runs ([#186](https://github.com/unitaryfoundation/decoder-challenge/issues/186)) are separate: `freeze/scout.py` runs candidate codes that are not in the suite, with the codes, rates and shots in `freeze/scout.json`. The `scout` workflow runs them on `scout/` branches, `scout/pilot-<n>` first and then `scout/scout-<n>`, at the rates picked from the pilot.
 

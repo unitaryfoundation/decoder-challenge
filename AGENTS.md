@@ -89,4 +89,4 @@ Never merge a pull request, push to `main` or change repository settings. A main
 
 ## Citing
 
-Use the name "Decoder Challenge", follow [`CITATION.cff`](CITATION.cff), name the commit or date you read the board at, and cite an entry by its `submissions/<id>/` path. Until the freeze, every result is draft. Never invent a paper, DOI, version or author list.
+Use the name "Decoder Challenge", follow [`CITATION.cff`](CITATION.cff), name the commit or date you read the board at, and cite an entry by its `submissions/<id>/` path. Say so when a result you cite is labelled draft: it was judged before the freeze. Never invent a paper, DOI, version or author list.

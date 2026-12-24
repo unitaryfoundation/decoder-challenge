@@ -2,7 +2,7 @@
 
 Two tracks group the v0.1 tasks, and a correctness gate checks every entry before any task is scored. A track is a grouping, never a ranking: each task has its own reigning record in each training regime, and no figure is summed over a track.
 
-[`suite/suite.json`](suite/suite.json) defines the tasks and [`suite/tasks/MANIFEST.json`](suite/tasks/MANIFEST.json) pins every circuit and model by SHA-256; both are binding. [`RULES.md`](RULES.md) says how a task is run and ranked. **Status: draft.** The suite (`0.1.0-draft`) is not frozen, and every budget, cap and baseline figure below can still change.
+[`suite/suite.json`](suite/suite.json) defines the tasks and [`suite/tasks/MANIFEST.json`](suite/tasks/MANIFEST.json) pins every circuit and model by SHA-256; both are binding. [`RULES.md`](RULES.md) says how a task is run and ranked. **Status: frozen.** The suite (`0.1.0`) is in force, and the tasks, budgets, caps and baselines below no longer change.
 
 ## The tracks
 
@@ -34,7 +34,7 @@ The surface-code models have their errors decomposed into edges, so matching dec
 
 `emlint` runs under one profile per track, set in [`suite/build.py`](suite/build.py). Surface-code files use `graphlike`, which also checks that every edge touches at most two detectors, as matching decoders need, and the circuit is checked through the same decomposed model that ships. qLDPC files use `strict-dem`: `emlint` has no profile for hypergraph decoders, and `graphlike` warns on any error that touches more than two detectors, which most qLDPC errors do. The default checks a profile leaves out run beside it, except the one on how long an error spans in time, which needs detector coordinates these circuits do not carry. `emlint` is also told the number of observables and of redundant detectors the code implies, so a missing observable or a repeated detector fails the build. The first is a minimum: `emlint` accepts more observables than it is told, unless one is a combination of the others. `emlint` does not promise its circuit checks stable between releases, so the manifest keeps their outcomes apart, under `emlint_provisional`, and compares them only under the pinned `emlint` version; a warning or error from one still fails the build.
 
-### Budgets and caps (draft)
+### Budgets and caps
 
 | Task | Shots per basis | Nominal time cap |
 | --- | ---: | ---: |
@@ -45,7 +45,7 @@ The surface-code models have their errors decomposed into edges, so matching dec
 
 A claimed task is decoded as 16 shards of this budget, pooled before the test, and so is every task of a baseline; an unclaimed task gets one ([`RULES.md`](RULES.md), "How it runs").
 
-The cap covers compile and decode for both bases of one shard. Each official job calibrates it on its own runner, as 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, held to at most 1.5× the nominal cap. The shot budgets are what 10× serial BP+LSD-0 decodes in 9,000 s on the median runner of the freeze timing. The decoder runs on one CPU with 4,096 MB of memory and no network. [`RULES.md`](RULES.md), "How it runs" and "Shot budgets", gives the details. The minimum detectable effect of each task is published at freeze.
+The cap covers compile and decode for both bases of one shard. Each official job calibrates it on its own runner, as 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, held to at most 1.5× the nominal cap. The shot budgets are what 10× serial BP+LSD-0 decodes in 9,000 s on the median runner of the freeze timing. The decoder runs on one CPU with 4,096 MB of memory and no network. [`RULES.md`](RULES.md), "How it runs" and "Shot budgets", gives the details. "Shot budgets" there also gives the minimum detectable effect of each task.
 
 ## The correctness gate
 
@@ -83,11 +83,11 @@ The pinned baselines are in [`baselines/baselines.py`](baselines/baselines.py), 
 | EBP+PyMatching (`ebpmatching`) | PyMatching with extrinsic BP weights, 20 BP iterations, damping 0.5 | `surface-memory.49-1-7` |
 | Relay-BP (`relaybp`) | Relay-BP, stop_nconv 30, gamma0 0.1, 80 pre-iterations, then up to 300 relay legs of 60 iterations | `qldpc-memory.72-12-6` `qldpc-memory.56-6-7` `qldpc-memory.48-4-7` |
 
-The BP iteration count is pinned at freeze; its draft value is 30. Serial BP+LSD-0 also sets each job's time cap.
+The BP iteration count is 30. Serial BP+LSD-0 also sets each job's time cap.
 
-Each task's reigning record starts as its best pinned baseline. The draft values, both bases pooled, are recorded in [`freeze/main_run.json`](freeze/main_run.json). They come from the confirm runs that pinned those baselines, on held-out shots of the main freeze run (`max_iter` 30). On the qLDPC tasks that is run [51353778073](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51353778073), with 16,000 shots per task. There Relay-BP failed 54.2%, 75.4% and 71.0% less often than BP+OSD-0, the best baseline until then, on `[[72,12,6]]`, `[[56,6,7]]` and `[[48,4,7]]`. On the surface task it is run [51318852605](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51318852605), which pinned EBP+PyMatching on 1,320,000 held-out shots of the main run. There it failed 23.0% less often than BeliefMatching, the best baseline until then (0.46%). [`board/leaders.json`](board/leaders.json) names the initial leaders:
+Each task's reigning record starts as its best pinned baseline. Their failure rates, both bases pooled, are recorded in [`freeze/main_run.json`](freeze/main_run.json). They come from the confirm runs that pinned those baselines, on held-out shots of the main freeze run (`max_iter` 30). On the qLDPC tasks that is run [51353778073](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51353778073), with 16,000 shots per task. There Relay-BP failed 54.2%, 75.4% and 71.0% less often than BP+OSD-0, the best baseline until then, on `[[72,12,6]]`, `[[56,6,7]]` and `[[48,4,7]]`. On the surface task it is run [51318852605](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51318852605), which pinned EBP+PyMatching on 1,320,000 held-out shots of the main run. There it failed 23.0% less often than BeliefMatching, the best baseline until then (0.46%). [`board/leaders.json`](board/leaders.json) names the initial leaders:
 
-| Task | Best baseline (draft) | LFR (draft) |
+| Task | Best baseline | LFR |
 | --- | --- | ---: |
 | `qldpc-memory.72-12-6` | Relay-BP | 2.21% |
 | `qldpc-memory.56-6-7` | Relay-BP | 0.68% |
@@ -96,7 +96,7 @@ Each task's reigning record starts as its best pinned baseline. The draft values
 
 The board's task tables put the reigning record first, then any earlier records, newest first. The other valid entries follow under a "Not ranked" line, by LFR.
 
-Before freeze, the freeze measurements check that no retuned baseline, Relay-BP, PanDEMonium or (on the surface task) correlated matching or matching with extrinsic BP weights clears the 5% significance bar within the cap ([`RULES.md`](RULES.md), "Baselines").
+Before the freeze, the freeze measurements checked retuned baselines, Relay-BP, PanDEMonium and (on the surface task) correlated matching and matching with extrinsic BP weights against the 5% significance bar within the cap, and pinned the strongest method that cleared it ([`RULES.md`](RULES.md), "Baselines").
 
 ## Out of scope for v0.1
 
