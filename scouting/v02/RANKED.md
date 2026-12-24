@@ -57,7 +57,7 @@ The container timing also ran once locally, on `[[130,14,6]]` with 100 shots per
 
 ## Runs still needed
 
-None has been started, and each needs a maintainer's approval. [RUNS.md](RUNS.md) joins them with the other v0.2 runs, sets their order and holds their status. The stages are:
+The first two were started on 24 December 2026. The third needs the picks and a maintainer's approval. [RUNS.md](RUNS.md) joins them with the other v0.2 runs, sets their order and holds their status. The stages are:
 
 ```sh
 gh workflow run scout.yml --ref claude/v02-long-run -f stage=scout   -f config=scout_ranked
