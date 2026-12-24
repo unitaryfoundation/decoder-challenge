@@ -319,6 +319,11 @@ def test_a_category_without_a_budget_or_a_first_record_stops_prepare(tmp_path, r
         prepare(fast_candidate(tmp_path, ()), tmp_path)
 
 
+def test_prepare_asks_for_neither_before_0_2(tmp_path, board):  # noqa: F811
+    (board / "leaders.json").write_text('{"leaders": {}}')
+    assert prepare(fast_candidate(tmp_path, (), names=(T,)), tmp_path)["shards"] == {T: 1}
+
+
 def test_a_run_too_large_for_one_matrix_is_refused(tmp_path, ranked_02, monkeypatch):
     monkeypatch.setattr(official, "MAX_JOBS", 31)
     with pytest.raises(SystemExit, match="needs 32 jobs at once"):

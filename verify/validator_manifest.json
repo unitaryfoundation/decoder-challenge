@@ -62,7 +62,7 @@
     "evaluator/categories.py": "a4d707ca633078bba1c3c06b544d28e180e4db74ce42339bd86786351367a647",
     "evaluator/evaluate.py": "8f69e46b4151e4039992b35558e2774938930a86510e2bd96f273c5049389e23",
     "evaluator/held_out.py": "501a4f69f68d6cc7d35a85c8aad7228b23d45faf9b492e86b3128fba1eefc91b",
-    "evaluator/official.py": "125943455ee84004d4e7735a942ac0a12abbb9b5a882b7aed51147719b5f7a42",
+    "evaluator/official.py": "e75ceb7256e52d0ec61109cf78092b1f2a214fac55cfa6814a804ed4967f4258",
     "evaluator/reported.py": "143aa5b62ee1f5ec9c6ee7cae07884c8f8c821843952b25f1cd58ac6c8ab5e20",
     "evaluator/rescore_board.py": "f007e90fd32bd86ddd9e9392ae2fe9a0cdf4accad6a9746ba72bf3e9390effb4",
     "evaluator/shards.py": "07819741830b4f7ec0b56abddfd66f68006175c775fb718208df6e2f85c59a5a",

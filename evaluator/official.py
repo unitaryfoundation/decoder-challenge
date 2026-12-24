@@ -224,9 +224,9 @@ def cmd_prepare(args):
     version = suite_version()
     suite = load_suite()
     versions = {t: task_version(t, suite) for t in tasks}
-    # Checked here, before any job starts: without a budget or a starting record a job stops hours later.
+    # From 0.2, checked here, before any job starts: without a budget or a starting record a job stops hours later.
     known = load(BOARD / "leaders.json", {"leaders": {}})["leaders"]
-    for t in tasks:
+    for t in tasks if categories.in_force(suite["version"]) else ():
         if None in categories.budget(suite, t) or f"{t}|initial" not in known:
             raise SystemExit(f"{t} has no shot budget or cap in suite/suite.json, or no initial record in "
                              "board/leaders.json")
@@ -270,7 +270,7 @@ def cmd_prepare(args):
     plan["shards"] = {t: suite["shards"] if t in claims or plan["baseline"] else 1 for t in tasks}
     if sum(plan["shards"].values()) > MAX_JOBS:
         raise SystemExit(f"the run needs {sum(plan['shards'].values())} jobs at once, and GitHub starts at most "
-                         f"{MAX_JOBS} from one matrix: split the entry by time category, or claim fewer tasks")
+                         f"{MAX_JOBS} from one matrix: split the entry by task, or claim fewer tasks")
     # The held-out codes a general entry is scored on, drawn now that the submission is fixed. A fresh seed
     # pair is the same attempt, whose first run drew its codes already.
     if held_out.in_force(version) and sub["training_regime"] == "general" and not protocol:
