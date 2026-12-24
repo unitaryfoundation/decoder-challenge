@@ -104,7 +104,10 @@ def ranked(monkeypatch):
 
 def test_the_ranked_config_runs_the_next_versions_tasks(ranked):
     """The rates, codes and redundancy are suite/next.json's, so what is tuned is what will be ranked."""
-    tasks = {t["id"]: t for t in json.loads((ROOT / "suite" / "next.json").read_text())["tasks"]}
+    # The color code is tuned from its own config (issue #181), so only this config's codes are compared.
+    tasks = {t["id"]: t for t in json.loads((ROOT / "suite" / "next.json").read_text())["tasks"]
+             if t["code"] in ranked["codes"]}
+    assert len(tasks) == 2 * len(ranked["codes"])
     for stage in ("scout", "timing"):
         cells = {(j["code"], j["p"]) for j in scout.plan(stage)}
         assert cells == {(t["code"], t["p"]) for t in tasks.values()}
