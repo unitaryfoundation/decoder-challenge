@@ -47,6 +47,8 @@ A claimed task is decoded as 16 shards of this budget, pooled before the test, a
 
 The cap covers compile and decode for both bases of one shard. Each official job calibrates it on its own runner, as 10× the wall-clock of serial BP+LSD-0 on the task's shot budget, held to at most 1.5× the nominal cap. The shot budgets are what 10× serial BP+LSD-0 decodes in 9,000 s on the median runner of the freeze timing. The decoder runs on one CPU with 4,096 MB of memory and no network. [`RULES.md`](RULES.md), "How it runs" and "Shot budgets", gives the details. "Shot budgets" there also gives the minimum detectable effect of each task.
 
+From v0.2, a task can also have a second record, for decoders within 1× serial BP+LSD-0's time. It has a shot budget and a nominal cap of its own, and its name ends in `.1x` ([`RULES.md`](RULES.md), "Time categories"). No v0.1 task has one.
+
 ## The correctness gate
 
 These models are never ranked. They decide whether an entry is valid.
@@ -104,7 +106,7 @@ Biased, SI1000 and erasure noise, held-out codes, and larger codes are not in v0
 
 ## Reported-only tasks, from v0.2
 
-Not in force before v0.2, and never ranked ([`suite/reported.json`](suite/reported.json)). All but `biased.48-4-7` run in both bases. The first three use rotated surface codes and models with decomposed errors, for entries on the surface track. Entries on the qLDPC track decode the other three, whose models are not decomposed. `transversal-cnot.50-2-5` is a logical gate between two codes, not a memory.
+Not in force before v0.2, and never ranked ([`suite/reported.json`](suite/reported.json)). All but `biased.48-4-7` run in both bases. The first three use rotated surface codes and models with decomposed errors, for entries on the surface track. Entries on the qLDPC track decode the other four, whose models are not decomposed. `transversal-cnot.50-2-5` is a logical gate between two codes, not a memory, and `noncss-memory.108-12-6` is a memory of a code that is not CSS.
 
 | Task | Shots come from | The decoder gets | Shots per basis |
 | --- | --- | --- | ---: |
@@ -112,6 +114,7 @@ Not in force before v0.2, and never ranked ([`suite/reported.json`](suite/report
 | `uneven-rates.49-1-7` | the ranked noise at a mean p of 0.003, uneven between qubits | the ranked task's model, p = 0.002 | 3,000 |
 | `low-rate.25-1-5` | the ranked noise, p = 0.001 | the model of that circuit | 35,000 |
 | `transversal-cnot.50-2-5` | the ranked noise, p = 0.003 | the model of that circuit | 1,000 |
+| `noncss-memory.108-12-6` | the ranked noise, p = 0.003 | the model of that circuit | 200 |
 | `si1000.30-4-6` | SI1000 noise, p = 0.0025 | the model of that circuit | 450 |
 | `biased.48-4-7` | noise that favours Z errors ten to one, p = 0.003 | the model of that circuit | 900, X basis only |
 
@@ -122,5 +125,11 @@ Not in force before v0.2, and never ranked ([`suite/reported.json`](suite/report
   - **What it measures.** The Z circuit starts in |00⟩ and reads both logical Zs. The X circuit starts in |++⟩ and reads both logical Xs. A shot fails if either is wrong. The gate copies X errors from control to target and Z errors from target to control, so the target is the harder one in the Z circuit and the control in the X circuit.
   - **Detectors.** The gate turns some checks of one code into a product with the other's, and their first detector after it compares outcomes of both, as in Cain et al. ([arXiv:2403.03272](https://arxiv.org/abs/2403.03272)). A measurement error just before the gate then flips three detectors over the two codes. No edges of the model add up to that, so matching decoders cannot use such errors: BeliefMatching and EBP + PyMatching refuse the model, and PyMatching ignores every error with more than two detectors.
   - **Distance.** The circuit distance is 5 in both bases, by an exact search in [`tests/test_transversal_cnot.py`](tests/test_transversal_cnot.py).
+- **`noncss-memory.108-12-6`.** A memory of Chamon's code ([arXiv:1006.4871](https://arxiv.org/abs/1006.4871)) on a 6 × 6 × 6 torus. Every check has weight 6: X on two qubits, Y on two and Z on two. The code is not CSS in any choice of basis for each qubit. The circuits have 6 rounds, one ancilla per check and the ranked noise, preparation and readout included. [`suite/chamon.py`](suite/chamon.py) generates them.
+  - **What it measures.** All data qubits are prepared and measured in X, or all in Z, and a shot fails if any of the 12 logical operators read out is wrong. It asks what a decoder loses if it relies on a CSS code's split into X and Z checks. Given the information of one type alone, serial BP+LSD-0 failed on 57 of 100 shots, against 5 with every check. On `[[72,12,6]]`, at p = 0.004, it was 9 against 0.
+  - **Detectors.** The preparation fixes products of 6 or 9 checks, not single ones, so the first and last detectors are such products. In between, each check has a detector per round. 12 of the 612 detectors are combinations of others.
+  - **Distance.** The circuit distance is 6 in both bases, by an exact search ([`scouting/noncss/REPORT.md`](scouting/noncss/REPORT.md)).
+  - **What it cannot show.** Serial BP+LSD-0 fails on about 4% of shots, or about 16 of the 400. That pins a failure rate to about plus or minus 2 points, and two decoders less than about 3 points apart cannot be told apart reliably. A better decoder than the reference will rarely stand out here. A much worse one will.
+  - **Time.** The reference decoder should need 270 to 450 s of its 600 s on an official runner. This is an estimate, scaled from laptop timings ([`scouting/noncss/REPORT.md`](scouting/noncss/REPORT.md)).
 - **`si1000.30-4-6`.** SI1000 ([arXiv:2108.10457](https://arxiv.org/abs/2108.10457)) models superconducting hardware. With p the error rate of a two-qubit gate, a reset fails with probability 2p and a measurement with 5p, a one-qubit gate or an idle step has error p/10, and a qubit that waits while others are measured or reset has a further 2p. The circuit keeps its own gates and is not recompiled to SI1000's.
 - **`biased.48-4-7`.** On gates and idle qubits, Z errors (Z, or IZ, ZI and ZZ after a two-qubit gate) are together ten times as likely as all others. Resets and measurements flip with probability p. Only the X memory runs, because Z errors break it: in pilots, the Z memory did not fail once.

@@ -165,7 +165,7 @@ def running_best_svg(points, baselines, label, start=None):
 
 
 TIME_PAD_R = 24
-CAP_MULTIPLE = 10  # RULES.md, "Time cap"
+CAP_MULTIPLE = 10  # RULES.md, "Time cap". Serial BP+LSD-0's own time, at 1, is where the 1x category ends
 MAX_LABELS = 8
 CHAR_W = 6.5  # px, a generous width for one character of a dot's name
 
