@@ -149,7 +149,7 @@ jobs:
         env:
           M: ${{ toJSON(matrix) }}
         run: echo "name=$(printf '%s' "$M" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # A timing job that failed or hit its step timeout still uploads the receipts it
         # finished (each one complete). A failed pilot, main or tune shard uploads nothing: its
         # receipt is written only at the end, so its arrays would be unreferenced.
@@ -180,7 +180,7 @@ jobs:
       - *suite
       - &source_arrays
         name: the main run's arrays
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           run-id: ${{ needs.plan.outputs.source_run }}
           github-token: ${{ github.token }}
@@ -189,7 +189,7 @@ jobs:
           merge-multiple: true
       - &source_receipts
         name: the main run's merged receipts (their SHA-256 is pinned in freeze/params.json)
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           run-id: ${{ needs.plan.outputs.source_run }}
           github-token: ${{ github.token }}
@@ -205,7 +205,7 @@ jobs:
           CHUNKS: ${{ matrix.chunks }}
         run: python freeze/sweep.py run --stage "$STAGE" --task "$TASK" --basis "$BASIS" --variant "$VARIANT" --chunks "$CHUNKS" --source source --out out
       - *artifact_name
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && success() }}
         with:
           if-no-files-found: ignore
@@ -227,7 +227,7 @@ jobs:
           uv pip install --python .venv/bin/python --require-hashes -r container/requirements.txt
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - &this_run
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: shard-*
           path: out
@@ -245,7 +245,7 @@ jobs:
             if [ "$PHASE" = main ]; then python freeze/d1.py derive --out out; fi
           fi
       - &summary
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: summary
           path: |
@@ -270,7 +270,7 @@ jobs:
       - *source_receipts
       - name: the timing run's receipts
         if: needs.plan.outputs.timing_run != ''
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           run-id: ${{ needs.plan.outputs.timing_run }}
           github-token: ${{ github.token }}
@@ -279,7 +279,7 @@ jobs:
           merge-multiple: true
       - name: the screen's timing run's receipts (confirm stage)
         if: needs.plan.outputs.timing_run_2 != '' && needs.plan.outputs.timing_run_2 != needs.plan.outputs.timing_run
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           run-id: ${{ needs.plan.outputs.timing_run_2 }}
           github-token: ${{ github.token }}
@@ -288,7 +288,7 @@ jobs:
           merge-multiple: true
       - name: the screen's summary
         if: needs.plan.outputs.stage == 'confirm'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           run-id: ${{ needs.plan.outputs.screen_run }}
           github-token: ${{ github.token }}
