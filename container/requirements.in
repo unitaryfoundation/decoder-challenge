@@ -9,3 +9,4 @@ networkx==3.4.2
 numba==0.61.2
 relay-bp==0.3.0
 safetensors==0.8.0
+onnxruntime==1.28.0
