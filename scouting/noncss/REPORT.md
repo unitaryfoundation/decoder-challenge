@@ -101,9 +101,9 @@ Start-up, imports and compiling both models add about 5 s (12 s for BP+OSD-0). T
 
 The failures pool these timings with the runs of `split.py` below, over both bases.
 
-- At p = 0.003, 200 shots per basis take 270 to 450 s on a runner. On this laptop they would take about 820 s and not fit.
+- At p = 0.003, 200 shots per basis take 270 to 450 s on a runner. That leaves a margin of a quarter on the slowest runner measured, so a budget of 270 would be too tight. On this laptop 200 would take about 820 s and not fit.
 - 400 shots at a failure rate near 4% give it to about plus or minus 2 points. That shows a large difference between decoders, not a small one.
-- Relay-BP costs 5.5 times serial BP+LSD-0 at p = 0.003, inside the entry's cap of 10 times.
+- Relay-BP should finish. It costs 5.5 times serial BP+LSD-0 per shot at p = 0.003 (11.12 s against 2.04 s), and an entry's cap is 10 times the reference's time. That ratio rests on 30 shots per basis, and Relay-BP's time varies a lot from shot to shot.
 
 ## Splitting by Pauli type
 
