@@ -15,9 +15,10 @@ from site_charts import running_best_svg, time_svg
 from site_data import (CODE_TEXT, REGIMES, TRACK_TITLES, TRACKS, categories, claimed_no_record, draft_baseline,
                        evidence_level, has_categories, in_regime, is_draft, is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
                        replaces_instance_specific, siblings, table_rows, task_budget, task_result, time_multiple, valid_rows)
+from site_exports import bibtex, dataset_json
 from site_limits import DISCORDANCE, POWER, leader_rate, limits
 from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, md_to_html, \
-    page_footer, page_hero, safe_url
+    json_for_html, page_footer, page_hero, safe_url
 
 MEGAQUOP = 1e6
 
@@ -85,6 +86,14 @@ def q_cell(q):
 def code_name(code):
     n, k, d = code.split("-")
     return f"[[{n},{k},{d}]]"
+
+
+def code_link(t):
+    """The code's name, linked to its page on the QEC Challenge when its circuits come from there."""
+    name = code_name(t["code"])
+    if not t.get("on_qec_challenge"):
+        return name
+    return f"<a href='https://qecchallenge.com/codes/{esc(t['code'])}.html'>{name}</a> on the QEC Challenge"
 
 
 def task_href(task, rel=""):
@@ -532,6 +541,9 @@ def home_page(board):
                "memory experiments, and ranked by block logical failure rate, pooled over both memory bases.",
                status, "")
     P.append("<main class=wrap id=main tabindex=-1>")
+    P.append(f'<script type="application/ld+json">{json_for_html(dataset_json(board))}</script>')
+    if board["updated"]:
+        P.append(f"<p class=note>Latest result added on <time datetime={board['updated']}>{board['updated']}</time>.</p>")
     P.append(participate_block(status))
     for track, desc in TRACKS.items():
         P.append(f"<h2>{esc(TRACK_TITLES[track])}</h2><p>{esc(desc)}</p><div class=taskgrid>")
@@ -620,6 +632,7 @@ def task_page(board, name):
                f"{esc(CODE_TEXT.get(t['code'], ''))} {esc(TRACKS[t['track']])}", board["status"], rel)
     P.append("<main class=wrap id=main tabindex=-1><h2>Task</h2><dl class=facts>"
              f"<dt>Task id</dt><dd><code>{esc(name)}</code></dd>"
+             f"<dt>Code</dt><dd>{code_link(t)}</dd>"
              f"<dt>Track</dt><dd>{esc(TRACK_TITLES[t['track']])} (<code>{esc(t['track'])}</code>)</dd>"
              f"<dt>Noise</dt><dd>uniform circuit-level depolarizing, p = {esc(t['p'])}</dd>"
              f"<dt>Rounds</dt><dd>{esc(t['code'].split('-')[2])} (the code distance)</dd>")
@@ -819,6 +832,9 @@ def entry_page(board, sid):
         P.append("<h2>Notes from the authors</h2><p class=note>Written by the authors in "
                  f"<a href='{REPO}/notes/{esc(sid)}.md'>notes/{esc(sid)}.md</a>; not checked by the evaluator."
                  f"</p><div class=notebox><div class=notebody>{md_to_html(e['note_md'])}</div></div>")
+    P.append("<h2>Cite this entry</h2><p class=note>To cite the whole board, use "
+             f"<a href='{REPO}/CITATION.cff'>CITATION.cff</a>.</p>"
+             f"<div class=codeblock><pre><code>{esc(bibtex(board, sid))}</code></pre></div>")
     P.append(f"<p><a href='{REPO_ROOT}/tree/main/submissions/{esc(sid)}'>submission</a> &middot; "
              f"<a href='{REPO}/board/results/{esc(sid)}.json'>result envelope</a></p>")
     P.append(_close(rel))
@@ -1045,8 +1061,8 @@ FAQ = [
      "different constructions: a [[72,12,6]] bivariate bicycle code, a [[56,6,7]] two-block group-algebra code and a "
      "[[48,4,7]] generalized bicycle code with a one-flag syndrome circuit. The [[49,1,7]] rotated surface code is a "
      "ranked reference. Its initial reigning record is EBP+PyMatching, matching with weights from extrinsic belief "
-     "propagation, which failed 23.0% less often than BeliefMatching on 1,320,000 held-out shots. The noise is the board's uniform circuit-level recipe, rescaled to each task's physical error rate. Larger codes, "
-     "such as [[144,12,12]], are candidates for v0.2."),
+     "propagation, which failed 23.0% less often than BeliefMatching on 1,320,000 held-out shots. The noise is the board's uniform circuit-level recipe, rescaled to each task's physical error rate. More codes "
+     "join in v0.2."),
     ("What is the difference between general and instance-specific?",
      "A <code>general</code> decoder works from the detector error model alone. An <code>instance_specific</code> "
      "decoder was tuned or trained on these tasks. Each submission declares one, and the two are ranked "

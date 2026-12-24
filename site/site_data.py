@@ -6,6 +6,7 @@ who submitted it and the declared method and provenance, which the pages
 label as such. Entries are listed in the order their results reached main.
 """
 
+import datetime
 import json
 import math
 import os
@@ -76,6 +77,23 @@ def _results_order(root):
         if line.startswith("board/results/") and name not in order:
             order.append(name)
     return order
+
+
+def _result_dates(root):
+    """{result id: the UTC day its file last changed on main's first-parent history, YYYY-MM-DD}."""
+    if not (root / ".git").exists():
+        return {}
+    out = subprocess.run(
+        ["git", "-C", str(root), "log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
+         "--name-only", "--format=@%ct", "--", "board/results/*.json"],
+        check=True, capture_output=True, text=True).stdout
+    dates, day = {}, None
+    for line in out.splitlines():
+        if line.startswith("@"):
+            day = datetime.datetime.fromtimestamp(int(line[1:]), datetime.timezone.utc).date().isoformat()
+        elif line.startswith("board/results/"):
+            dates.setdefault(pathlib.Path(line.strip()).stem, day)  # newest commit first
+    return dates
 
 
 def _json(path, default):
@@ -226,7 +244,9 @@ def load_board(root=ROOT, rescore=None):
             if t["id"].rsplit("-", 2)[0] != categories.task_of(name):
                 continue
             entry = tasks.setdefault(name, {"name": name, "track": t["track"], "code": t["code"], "p": t["p"],
-                                            "role": t["role"], "bases": {}, "category": categories.category_of(name)})
+                                            "role": t["role"], "bases": {}, "category": categories.category_of(name),
+                                            # A generated circuit has no page on the QEC Challenge.
+                                            "on_qec_challenge": "source" not in t})
             entry["bases"][t["basis"]] = {"id": t["id"], **manifest.get(t["id"], {})}
     entries = {}
     for p in sorted((root / "board" / "results").glob("*.json")) if (root / "board" / "results").exists() else []:
@@ -243,6 +263,10 @@ def load_board(root=ROOT, rescore=None):
         r["attempts"] = {t: attempts_used(attempts, r["submission_id"], r.get("authors"), t, per.get(t) or ver)
                          for t in (r["envelope"].get("tasks") or {})}
         entries[r["submission_id"]] = r
+    dates = _result_dates(root)
+    for sid, e in entries.items():
+        e["result_date"] = dates.get(sid)
+    updated = max((e["result_date"] for e in entries.values() if e["result_date"]), default=None)
     order = [s for s in _results_order(root) if s in entries]
     order += [s for s in sorted(entries) if s not in order]
     # Draft figures from the main freeze run: each task's best baseline and its pooled LFR.
@@ -250,7 +274,7 @@ def load_board(root=ROOT, rescore=None):
     main_run = main_run if isinstance(main_run, dict) else {}
     freeze_params = _json(root / "freeze" / "params.json", {})
     return {"suite": suite, "tasks": tasks, "entries": entries, "order": order, "leaders": leaders,
-            "attempts": attempts, "main_run": main_run, "freeze_params": freeze_params,
+            "updated": updated, "attempts": attempts, "main_run": main_run, "freeze_params": freeze_params,
             "status": "frozen" if suite.get("frozen") else "draft"}
 
 
