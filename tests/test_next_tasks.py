@@ -1,5 +1,6 @@
 """suite/next.json: the ranked tasks that wait for the next suite version (issues #215 and #218)."""
 
+import importlib.util
 import json
 import pathlib
 import sys
@@ -7,9 +8,11 @@ import sys
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "suite"))
 sys.path.insert(0, str(ROOT / "baselines"))
-import build  # noqa: E402
+# Loaded by path: site/build.py is also imported as "build" by the site tests.
+_spec = importlib.util.spec_from_file_location("suite_build", ROOT / "suite" / "build.py")
+build = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(build)
 
 NEXT = json.loads((ROOT / "suite" / "next.json").read_text())
 SUITE = json.loads((ROOT / "suite" / "suite.json").read_text())
