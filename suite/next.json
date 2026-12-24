@@ -25,5 +25,5 @@
   }
  },
  "_baselines": "The proposed first record of each ranked name, as a decoder of baselines/baselines.py: the best one scouted within the category's time. They become the `<name>|initial` entries of board/leaders.json.",
- "baselines": {"qldpc-memory.102-8-6": "relaybp", "qldpc-memory.130-14-6": "relaybp", "qldpc-memory.90-4-9": "bplsd", "qldpc-memory.102-8-6.1x": "relay_nconv1", "qldpc-memory.130-14-6.1x": "relay_nconv1", "qldpc-memory.90-4-9.1x": "bplsd", "qldpc-memory.104-30-8.1x": "relay_nconv1", "qldpc-memory.37-1-7": "relay_nconv1", "qldpc-memory.37-1-7.1x": "relay_nconv1"}
+ "baselines": {"qldpc-memory.102-8-6": "relaybp", "qldpc-memory.130-14-6": "relaybp", "qldpc-memory.90-4-9": "bplsd", "qldpc-memory.102-8-6.1x": "relay_nconv1", "qldpc-memory.130-14-6.1x": "relay_nconv1", "qldpc-memory.90-4-9.1x": "bplsd", "qldpc-memory.104-30-8.1x": "relay_nconv1", "qldpc-memory.37-1-7": "relaybp", "qldpc-memory.37-1-7.1x": "relay_nconv1"}
 }
