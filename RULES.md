@@ -85,7 +85,9 @@ A task in the 10x category keeps its name, such as `qldpc-memory.72-12-6`. In th
 - **Over the limit on seed A:** the entry is not valid in that category, its claim enters the test with p = 1, and seed B does not run.
 - **Over it on both seeds pooled:** the claim is not a significant record.
 - **Per shard:** a shard is stopped at 1.5× serial BP+LSD-0's time, and is then DNF as under "Time cap". The shard is also held to 1.5× the nominal cap.
-- **The reigning record** only has to finish within that 1.5×. Timing noise in a later run never takes its record away.
+- **The reigning record** met the same 1.05 limit when it entered. When it is decoded again for a later claim, it only has to finish within the 1.5×, so timing noise does not take its record away.
+- **The reference itself**, serial BP+LSD-0, can hold a 1x record. The 5% keeps it within the limit, and a claimant gets the same 5%.
+- **Calibration.** The calibration decode may take up to 1.5× its share of the shot budget's longest allowed serial time. For a slow code this is longer than the 1,350 s above.
 
 **Entering both.** An entry may claim a task in both categories at once. Each claim is decoded on its own shots, judged on its own and uses one attempt in its own category. No record moves from one category to the other by itself. The same decoder cannot be entered again later for the other category, so name both from the start.
 

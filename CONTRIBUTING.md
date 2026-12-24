@@ -73,7 +73,7 @@ The builder also takes optional keys on a task: another noise recipe, a generate
 The shot count there is only an example. For each task that is ranked in the 1x category:
 
 - **Budget.** A shard is stopped at 1.5× serial BP+LSD-0's time. At a nominal cap of 9,000 s, set the shots per basis to what serial BP+LSD-0 decodes in 6,000 s, both bases together, on the median runner.
-- **Calibration.** Each job first runs serial BP+LSD-0 on a tenth of the shots, and at least 300 per basis. Keep the budget at 900 shots per basis or more, so that the calibration and the decode fit in one hosted job.
+- **Calibration.** Each job first runs serial BP+LSD-0 on a tenth of the shots, and at least 300 per basis. Keep the budget at 650 shots per basis or more, so that the calibration and the decode fit in one hosted job.
 - **First record.** Add `<track>.<code>.1x|initial` to `board/leaders.json`: the best pinned baseline that keeps to the 1x limit. `evaluator/official.py prepare` refuses to start a run on a task with no budget, cap or initial record.
 - **One category only.** To rank a task in the 1x category alone, put `"time_categories": ["1x"]` on both of its entries under `tasks`.
 

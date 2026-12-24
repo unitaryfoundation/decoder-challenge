@@ -285,9 +285,9 @@ def calibration_timeout(nominal, multiplier=CAP_MULTIPLIER, share=1.0):
     and the job fails as an evaluator error instead of holding the runner for hours.
 
     At a smaller multiplier the serial time is most of the cap, so the timeout also counts the `share` of the
-    budget the calibration decodes, with a factor of 2 to spare. At 10x it is the whole serial time."""
+    budget the calibration decodes, with a factor of 1.5 to spare. At 10x it is the whole serial time."""
     serial = nominal * CAP_CEILING / multiplier
-    return serial if multiplier >= CAP_MULTIPLIER else serial * min(1.0, 2 * share)
+    return serial if multiplier >= CAP_MULTIPLIER else serial * min(1.0, 1.5 * share)
 
 
 def calibrate_cap(run, tids, dets, shots, nominal, multiplier=CAP_MULTIPLIER):

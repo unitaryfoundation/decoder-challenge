@@ -102,11 +102,23 @@ def test_a_1x_job_is_stopped_well_above_the_limit(monkeypatch):
     run = FakeRunner(per_shot=0.5, compile_s=2.0, fixed=1.0)
     cap, cal = evaluate.calibrate_cap(run, TIDS, dets(5_000), 5_000, 9_000, categories.multiplier(FAST))
     assert cal["multiplier"] == 1.5 and cap == pytest.approx(1.5 * 5_005)
-    # A tenth of the shots, so a fifth of the serial time at the ceiling (9,000 s).
-    assert run.calls[0]["cap"] == pytest.approx(1_800)
+    # A tenth of the shots, so 1.5 tenths of the serial time at the ceiling (9,000 s).
+    assert run.calls[0]["cap"] == pytest.approx(1_350)
 
 
-@pytest.mark.parametrize("shots", [900, 5_000])
+def test_a_slow_codes_calibration_is_not_cut_short_in_the_1x_category():
+    # [[104,30,8]] needs about 2,455 s for the 300 calibration shots per basis, and 730 fit in 6,000 s.
+    timeout = evaluate.calibration_timeout(9_000, categories.multiplier(FAST), evaluate.calibration_shots(730) / 730)
+    assert timeout > 2 * 2_455
+    assert evaluate.calibration_timeout(9_000) == 1_350  # the 10x category, as in v0.1
+
+
+def test_the_reference_decoder_meets_the_1x_limit_at_its_measured_spread():
+    # Serial BP+LSD-0 can hold a 1x record: every job at the slowest multiple measured (1.033) is still within it.
+    assert categories.time_check(FAST, timed(*[1.033] * 16))["met"]
+
+
+@pytest.mark.parametrize("shots", [650, 730, 5_000])
 def test_a_1x_job_fits_the_time_limit_of_a_hosted_job(shots):
     share = evaluate.calibration_shots(shots) / shots
     ceiling = 9_000 * evaluate.CAP_CEILING
