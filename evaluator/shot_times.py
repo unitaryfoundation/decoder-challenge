@@ -18,8 +18,8 @@ import numpy as np
 BASES = ("x", "z")
 SHOTS_PER_BASIS = 500  # timed; 1,000 over both bases is what p99 needs, below
 WARMUP = 5  # untimed shots before them in each basis: caches, lazy set-up, numba's compilation
-# Serial BP+LSD-0 takes about 0.85 s per qLDPC shot at the nominal cap, so 1,000 shots take it about 15 minutes. A
-# decoder near the cap, ten times slower, is timed on some 140 shots.
+# Serial BP+LSD-0 took 0.4 to 0.5 s per qLDPC shot in its official run (0.85 s would be the nominal cap's), so 1,000
+# shots take it 7 to 15 minutes. A decoder near the cap, ten times slower, is timed on some 140 to 290 shots.
 BUDGET_S = 1200  # no new shot starts after this
 GRACE_S = 120  # then the last shot may finish; the container is killed at the end of it
 # A percentile is published only with at least this many timed shots above it. With fewer, it is hardly
