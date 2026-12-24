@@ -11,9 +11,9 @@ from ldpc import BpDecoder
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "suite"), str(ROOT / "baselines")]
 import baselines  # noqa: E402
-import build  # noqa: E402
 import color_code  # noqa: E402
 import vibelsd  # noqa: E402
+from test_suite_build import build  # noqa: E402  (by path: site/build.py is also imported as "build")
 
 
 @pytest.fixture(scope="module")
