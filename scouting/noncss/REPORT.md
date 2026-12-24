@@ -52,7 +52,7 @@ The mirror codes fail for a simple reason: their lightest logical operators, all
 
 ## Stage 2: the circuit
 
-Each check at site s applies one gate per direction, in the order +x, +y, +z, -z, -y, -x. 48 of the 720 uniform orders measure the checks correctly: those in which the last three directions are the first three, negated and reversed. Permuting and reflecting the axes, with a change of basis on each qubit, takes any of them to any other and keeps the noise. So only one thing can matter: whether the axis of the preparation's Pauli comes first, second or third. In the order above, X is first and Z third, both proven. The second place is not searched yet.
+Each check at site s applies one gate per direction, in the order +x, +y, +z, -z, -y, -x. 48 of the 720 uniform orders measure the checks correctly: those in which the last three directions are the first three, negated and reversed. Permuting and reflecting the axes, with a change of basis on each qubit, takes any of them to any other and keeps the noise. So only one thing can matter: whether the axis of the preparation's Pauli comes first, second or third. In the order above, X is first and Z third, and both reach 6. **Second place does not: the circuit distance drops to 3.** `faults.cpp` finds undetected logical errors of 3 mechanisms there, at 6 and at 7 rounds, and none of 2. So in this order an all-Y experiment would have circuit distance 3, and all-X with all-Z is the only pair of uniform bases that keeps 6.
 
 Noise is the board's uniform recipe: every reset, gate, idle layer, measurement, preparation and readout, all at rate p.
 
@@ -63,7 +63,7 @@ Noise is the board's uniform recipe: every reset, gate, idle layer, measurement,
 
 For the fallback, the lower bound is a shortest path on the pure checks, where every mechanism flips at most two detectors.
 
-This is proven for 6 rounds (5 for the fallback), the circuits built here. For one round the search finds no error of 5 or fewer mechanisms either. The searches at 2 to 5 rounds and at 7 are not finished. The one at 7 will settle every larger number: 5 linked mechanisms span at most 6 layers of detectors, and `rounds.py` checks that the models of 7, 8 and 9 rounds agree on every such window.
+For Chamon's code this holds for any number of rounds. The search finds no error of 5 or fewer mechanisms at 1 to 7 rounds, in either basis. The one at 7 settles every larger number: 5 linked mechanisms span at most 6 layers of detectors, and `rounds.py` checks that the models of 7, 8 and 9 rounds agree on every such window. The fallback is proven for 5 rounds, the circuit built here.
 
 ## Stage 3: the experiments and the build
 
@@ -95,8 +95,8 @@ Start-up, imports and compiling both models add about 5 s (12 s for BP+OSD-0). T
 
 | p | Cost against `[[72,12,6]]` | Runner s per shot, estimated | Shots per basis that take 600 s | Failures, serial BP+LSD-0 |
 | ---: | ---: | ---: | ---: | ---: |
-| 0.002 | 0.75 | 0.40 to 0.68 | 435 to 745 | 9 of 280 |
-| 0.003 | 1.23 | 0.65 to 1.11 | 270 to 455 | 12 of 280 |
+| 0.002 | 0.75 | 0.40 to 0.68 | 435 to 745 | 11 of 380 |
+| 0.003 | 1.23 | 0.65 to 1.11 | 270 to 455 | 16 of 380 |
 | 0.004 | 1.72 | 0.91 to 1.55 | 190 to 325 | 24 of 180 |
 
 The failures pool these timings with the runs of `split.py` below, over both bases.
@@ -111,9 +111,9 @@ A decoder made for CSS codes takes the checks of one type and drops the rest. Fo
 
 | Task | p | Shots, both bases | Failures, every detector | Failures, one type only |
 | --- | ---: | ---: | ---: | ---: |
-| `[[108,12,6]]` | 0.002 | 100 | 3 | 20 |
-| `[[108,12,6]]` | 0.003 | 100 | 5 | 57 |
-| `[[72,12,6]]` | 0.004 | 100 | 0 | 9 |
+| `[[108,12,6]]` | 0.002 | 200 | 5 | 42 |
+| `[[108,12,6]]` | 0.003 | 200 | 9 | 112 |
+| `[[72,12,6]]` | 0.004 | 200 | 3 | 17 |
 
 So a decoder that splits does far worse on Chamon's code, while on `[[72,12,6]]` it loses much less. At p = 0.0005, in X, the split decoder failed on none of 25 shots, so it does work at low noise.
 
