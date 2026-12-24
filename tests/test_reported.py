@@ -192,6 +192,32 @@ def test_every_surface_baseline_reads_a_decomposed_erasure_model_and_belief_prop
     assert len(failures) == 4 and max(failures.values()) < 0.7 * matching, (failures, matching)
 
 
+def test_the_live_si1000_task_has_the_published_rates():
+    e = reported.entry_of("si1000.30-4-6")
+    assert e["noise"]["rates"] == {"gate1": 0.1, "gate2": 1, "reset": 2, "measure": 5, "idle": 0.1, "idle_readout": 2}
+    assert [n["basis"] for n, s in reported.models(e) if n is s] == ["X", "Z"]
+    # It is not the smoke check's model of the same code, so passing that check says nothing about it.
+    ranked = {r["dem_sha256"] for r in json.loads(reported.SUITE_MANIFEST.read_text())["tasks"].values()}
+    assert not ranked & {reported.manifest()[t["id"]]["dem_sha256"] for t in reported.tasks(e)}
+
+
+def test_the_live_biased_task_runs_on_the_memory_that_its_favoured_errors_break():
+    e = reported.entry_of("biased.48-4-7")
+    ((nominal, sampled),) = reported.models(e)
+    assert nominal is sampled and nominal["basis"] == "X" and e["noise"]["bias"] == 10
+    # Z errors flip an X observable. On one qubit, 10 of 11 errors are Z.
+    x, y, z = build._channels(e["noise"], 0.011, 1)[0][1]
+    assert z == pytest.approx(10 * (x + y))
+
+
+def test_the_live_low_rate_task_is_the_ranked_noise_at_half_the_ranked_rate():
+    e, ranked = reported.entry_of("low-rate.25-1-5"), json.loads(reported.SUITE_MANIFEST.read_text())["tasks"]
+    assert "noise" not in e and e["p"] == next(t["p"] for t in SUITE["tasks"] if t["code"] == "49-1-7") / 2
+    # The circuit the single-fault gate uses.
+    for t in reported.tasks(e):
+        assert reported.manifest()[t["id"]]["dem_sha256"] == ranked[f"surface-memory.25-1-5-{t['basis'].lower()}-p0.001"]["dem_sha256"]
+
+
 # ---------------------------------------------------------------- never ranked
 
 def test_no_reader_of_the_ranked_tasks_takes_a_reported_one(tmp_path, monkeypatch):

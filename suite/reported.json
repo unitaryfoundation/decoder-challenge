@@ -50,6 +50,36 @@
     "Z": {"source": {"generator": "chamon:memory_z", "distance": 6, "rounds": 6}}
    },
    "redundancy": 12
+  },
+  {
+   "name": "si1000.30-4-6",
+   "about": "SI1000 noise, a model of superconducting hardware: readout fails five times as often as a two-qubit gate, and one-qubit gates and idling a tenth as often.",
+   "track": "qldpc-memory",
+   "code": "30-4-6",
+   "p": 0.0025,
+   "shots_per_basis": 450,
+   "bases": {"X": {}, "Z": {}},
+   "noise": {"model": "si1000", "rates": {"gate1": 0.1, "gate2": 1, "reset": 2, "measure": 5, "idle": 0.1, "idle_readout": 2}}
+  },
+  {
+   "name": "biased.48-4-7",
+   "about": "Noise that favours Z errors ten to one on gates and idle qubits, on the X memory, which Z errors break.",
+   "track": "qldpc-memory",
+   "code": "48-4-7",
+   "p": 0.003,
+   "shots_per_basis": 900,
+   "bases": {"X": {}},
+   "noise": {"model": "biased", "bias": 10, "rates": {"gate1": 1, "gate2": 1, "reset": 1, "measure": 1, "idle": 1, "idle_readout": 0}},
+   "dem_options": {"approximate_disjoint_errors": true}
+  },
+  {
+   "name": "low-rate.25-1-5",
+   "about": "The ranked noise at half the ranked surface-code rate, on the distance-5 surface code.",
+   "track": "surface-memory",
+   "code": "25-1-5",
+   "p": 0.001,
+   "shots_per_basis": 35000,
+   "bases": {"X": {}, "Z": {}}
   }
  ]
 }
