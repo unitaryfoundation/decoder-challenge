@@ -57,6 +57,8 @@ import stim
 HERE = pathlib.Path(__file__).resolve().parent
 TASKS = HERE / "tasks"
 sys.path.insert(0, str(HERE.parent / "evaluator"))
+sys.path.append(str(HERE))  # for whoever loads this file by its path, as the tests do
+import color_code  # noqa: E402
 import held_out  # noqa: E402
 import reported  # noqa: E402
 P_REF = 0.001  # the rate the board commits its circuits at
@@ -66,7 +68,7 @@ MEASURES = {"M", "MX", "MY", "MR", "MRX", "MRY", "MPP"}
 
 # How emlint is run on each track. A profile also leaves out some of emlint's default checks, so
 # extra_checks names the ones to run beside it. One default check is left out on both tracks:
-# mechanism_time_span needs detector coordinates, which these circuits do not carry.
+# mechanism_time_span needs detector coordinates, which the circuits of the qLDPC board do not carry.
 LINT = {
     # No profile is made for hypergraph decoders. strict-dem is the one that asks nothing of them:
     # graphlike warns on every mechanism with more than two detectors, which these models have by design.
@@ -280,13 +282,16 @@ def _stim_generated(name, distance, rounds):
 
 # The generated sources: the memory basis of each one's logical observable, and a function that returns
 # the circuit at the reference rate from the source's other parameters. A generator makes one basis only,
-# and there may be none for the other: stim's colour code comes in Z alone. Add a function here for a
-# family stim does not generate. The same parameters must always give the same circuit: the pinned stim
-# (requirements-build.txt) and the manifest's hash of the generated text hold it to that.
+# and there may be none for the other: stim's colour code comes in Z alone, while
+# color_code.py makes the superdense circuit in both. Add a function here for another family. The same
+# parameters must always give the same circuit: the pinned stim (requirements-build.txt) and the manifest's
+# hash of the generated text hold it to that.
 GENERATORS = {f"stim:{name}": (basis, functools.partial(_stim_generated, name)) for name, basis in (
     ("surface_code:rotated_memory_x", "X"), ("surface_code:rotated_memory_z", "Z"),
     ("surface_code:unrotated_memory_x", "X"), ("surface_code:unrotated_memory_z", "Z"),
     ("color_code:memory_xyz", "Z"))}
+GENERATORS.update({f"color_code:superdense_memory_{basis.lower()}": (
+    basis, functools.partial(color_code.superdense, basis, P_REF)) for basis in "XZ"})
 
 
 def source_circuit(task, board, commit):

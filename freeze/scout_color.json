@@ -1,0 +1,47 @@
+{
+ "_comment": "The 2D color code candidate of v0.2 (issue #181), run by `freeze/scout.py --config freeze/scout_color.json`. Same form as scout.json, and as unofficial: nothing in v0.1 reads it, and the scout workflow does not either. The circuit is the superdense one of suite/color_code.py, with d rounds and the suite's uniform noise; source_sha256 is the generated circuit at the reference rate, p = 0.001.",
+ "seed_range": "v02_scout",
+ "reference": "bplsd0",
+ "decoders": {
+  "bplsd0": "bplsd",
+  "bposd0": "bposd",
+  "relaybp": "relaybp"
+ },
+ "pilot": {"decoder": "relaybp", "chunk": 100, "chunks": 2, "reference_shots": 50},
+ "scout": {
+  "chunk": 100,
+  "chunks": 10,
+  "chunks_per_job": 1,
+  "rates": {"37-1-7": [0.003], "61-1-9": []}
+ },
+ "codes": {
+  "37-1-7": {
+   "family": "2D color code, superdense circuit",
+   "name": "color-memory",
+   "rates": [0.002, 0.003, 0.004],
+   "redundancy": {"X": 0, "Z": 0},
+   "source": {
+    "X": {"generator": "color_code:superdense_memory_x", "distance": 7, "rounds": 7},
+    "Z": {"generator": "color_code:superdense_memory_z", "distance": 7, "rounds": 7}
+   },
+   "source_sha256": {
+    "X": "2dbd9cbadbe7f536078d6bcf6d17bc81f46fcd53743a2f1efc5625a2cd9d3a6e",
+    "Z": "deb58f8a2fa130afcf3d22a1459df3bdfd2089e26385ff0eddade1dd46e88c81"
+   }
+  },
+  "61-1-9": {
+   "family": "2D color code, superdense circuit",
+   "name": "color-memory",
+   "rates": [0.002, 0.003, 0.004],
+   "redundancy": {"X": 0, "Z": 0},
+   "source": {
+    "X": {"generator": "color_code:superdense_memory_x", "distance": 9, "rounds": 9},
+    "Z": {"generator": "color_code:superdense_memory_z", "distance": 9, "rounds": 9}
+   },
+   "source_sha256": {
+    "X": "45955527c64171ae780139de2f739fccbceb4fbedd6d866c3ba5ad46d15dd0b9",
+    "Z": "a69c57f73e9430878944670781996a78964e721fb660c2c3400fef997c5cd4b1"
+   }
+  }
+ }
+}
