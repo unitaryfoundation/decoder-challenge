@@ -104,12 +104,17 @@ Biased, SI1000 and erasure noise, held-out codes, and larger codes are not in v0
 
 ## Reported-only tasks, from v0.2
 
-Not in force before v0.2, and never ranked. Both use the circuits of the `[[49,1,7]]` rotated surface code, in both bases, and models with decomposed errors ([`suite/reported.json`](suite/reported.json)).
+Not in force before v0.2, and never ranked ([`suite/reported.json`](suite/reported.json)). All run in both bases. The first two use the circuits of the `[[49,1,7]]` rotated surface code and models with decomposed errors, for entries on the surface track. The third is a logical gate between two codes, not a memory. Its model cannot be decomposed, so entries on the qLDPC track decode it.
 
 | Task | Shots come from | The decoder gets | Shots per basis |
 | --- | --- | --- | ---: |
 | `erasure.49-1-7` | heralded erasure and Pauli noise, p = 0.02 | the model of that circuit | 1,000 |
 | `uneven-rates.49-1-7` | the ranked noise at a mean p of 0.003, uneven between qubits | the ranked task's model, p = 0.002 | 3,000 |
+| `transversal-cnot.50-2-5` | the ranked noise, p = 0.003 | the model of that circuit | 1,000 |
 
 - **`erasure.49-1-7`.** Each two-qubit gate is followed by an erasure of each of its qubits with probability 0.9p and by two-qubit depolarizing noise with probability 0.1p. Resets and measurements flip with probability p, unheralded, and idle qubits have no noise. Each erasure sets a flag, which the decoder sees as a detector: 2,352 flags after the circuit's own 336 detectors. A decoder that ignores them loses most of the advantage.
 - **`uneven-rates.49-1-7`.** Every channel keeps its place, and its rate is 0.003 times a fixed log-normal factor (mean 1, sigma 1) of its own qubit or pair of qubits. About two thirds of the factors lie between 0.2 and 1.6. The decoder gets, byte for byte, the model of `surface-memory.49-1-7`, so an `instance_specific` entry that declares that task decodes this one too.
+- **`transversal-cnot.50-2-5`.** A logical CNOT between two distance-5 rotated surface codes, the control and the target: one physical CX from each data qubit of the first to the same one of the second. There are 5 rounds of syndrome extraction before it and 5 after, each as in the ranked surface circuits, and the noise is the ranked one. This is the setting of Sahay et al. ([arXiv:2408.01393](https://arxiv.org/abs/2408.01393)), with d rounds on each side of the gate. [`suite/transversal_cnot.py`](suite/transversal_cnot.py) generates the circuits.
+  - **What it measures.** The Z circuit starts in |00⟩ and reads both logical Zs. The X circuit starts in |++⟩ and reads both logical Xs. A shot fails if either is wrong. The gate copies X errors from control to target and Z errors from target to control, so the target is the harder one in the Z circuit and the control in the X circuit.
+  - **Detectors.** The gate turns some checks of one code into a product with the other's, and their first detector after it compares outcomes of both, as in Cain et al. ([arXiv:2403.03272](https://arxiv.org/abs/2403.03272)). A measurement error just before the gate then flips three detectors over the two codes. No edges of the model add up to that, so matching decoders cannot use such errors: BeliefMatching and EBP + PyMatching refuse the model, and PyMatching ignores every error with more than two detectors.
+  - **Distance.** The circuit distance is 5 in both bases, by an exact search in [`tests/test_transversal_cnot.py`](tests/test_transversal_cnot.py).
