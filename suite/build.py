@@ -58,6 +58,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 TASKS = HERE / "tasks"
 sys.path.insert(0, str(HERE.parent / "evaluator"))
 sys.path.append(str(HERE))  # for whoever loads this file by its path, as the tests do
+import chamon  # noqa: E402
 import color_code  # noqa: E402
 import held_out  # noqa: E402
 import reported  # noqa: E402
@@ -295,6 +296,8 @@ GENERATORS.update({f"color_code:superdense_memory_{basis.lower()}": (
     basis, functools.partial(color_code.superdense, basis, P_REF)) for basis in "XZ"})
 GENERATORS.update({f"transversal_cnot:surface_{basis.lower()}": (
     basis, functools.partial(transversal_cnot.surface, basis, P_REF)) for basis in "XZ"})
+GENERATORS.update({f"chamon:memory_{basis.lower()}": (
+    basis, functools.partial(chamon.memory, basis, P_REF)) for basis in "XZ"})
 
 
 def source_circuit(task, board, commit):
