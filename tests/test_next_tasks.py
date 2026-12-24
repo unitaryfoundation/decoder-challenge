@@ -53,14 +53,19 @@ def test_the_suite_in_force_is_still_the_frozen_one():
 
 
 def test_each_category_has_a_budget_cap_and_baseline_for_its_tasks():
+    """The layout of suite.json from version 0.2 (issue #159): 10x at the top level, 1x under time_categories."""
     import baselines
-    cats = {k: v for k, v in NEXT["categories"].items() if not k.startswith("_")}
-    assert {k: v["cap_multiplier"] for k, v in cats.items()} == {"1x": 1, "10x": 10}
-    assert set(cats["1x"]["shots_per_basis"]) == NAMES
-    assert set(cats["10x"]["shots_per_basis"]) == NAMES - {"qldpc-memory.104-30-8"}  # ranked at 1x only (#135)
-    for c in cats.values():
-        assert set(c["shots_per_basis"]) == set(c["cap_seconds"]) == set(c["baselines"])
-        assert all(isinstance(getattr(baselines, b), baselines.sinter.Decoder) for b in c["baselines"].values())
+    only = "qldpc-memory.104-30-8"  # ranked at 1x only (#135)
+    for t in NEXT["tasks"]:
+        assert t.get("time_categories") == (["1x"] if t["id"].startswith(only + "-") else None), t["id"]
+    assert set(NEXT["time_categories"]) == {"1x"}
+    ten, one = NEXT, NEXT["time_categories"]["1x"]
+    assert set(ten["shots_per_basis"]) == set(ten["cap_seconds"]) == NAMES - {only}
+    assert set(one["shots_per_basis"]) == set(one["cap_seconds"]) == NAMES
+    # Under 650 per basis, the calibration (300 at least) and the decode do not fit in one 1x job.
+    assert min(one["shots_per_basis"].values()) >= 650
+    assert set(NEXT["baselines"]) == (NAMES - {only}) | {f"{n}.1x" for n in NAMES}
+    assert all(isinstance(getattr(baselines, b), baselines.sinter.Decoder) for b in NEXT["baselines"].values())
 
 
 def test_next_builds_these_tasks_against_their_own_manifest(monkeypatch, capsys):

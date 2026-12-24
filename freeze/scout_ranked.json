@@ -8,8 +8,11 @@
   "relay_n1_g035_bb": "relay_n1_g035_bb",
   "relay_n1_g065_bb": "relay_n1_g065_bb",
   "relay_n1_g035_sf": "relay_n1_g035_sf",
-  "relay_n3_g010_bb_l100": {"stop_nconv": 3, "gamma0": 0.1, "interval": "bb", "num_sets": 100},
-  "relay_n5_g010_bb_l100": {"stop_nconv": 5, "gamma0": 0.1, "interval": "bb", "num_sets": 100},
+  "relay_n1_g035_bb_l100": {"stop_nconv": 1, "gamma0": 0.35, "interval": "bb", "num_sets": 100},
+  "relay_n3_g010_bb_l30": {"stop_nconv": 3, "gamma0": 0.1, "interval": "bb", "num_sets": 30},
+  "relay_n3_g035_bb_l30": {"stop_nconv": 3, "gamma0": 0.35, "interval": "bb", "num_sets": 30},
+  "relay_n5_g010_bb_l30": {"stop_nconv": 5, "gamma0": 0.1, "interval": "bb", "num_sets": 30},
+  "relay_n10_g010_bb_l50": {"stop_nconv": 10, "gamma0": 0.1, "interval": "bb", "num_sets": 50},
   "relay_n10_g010_bb": "relay_n10_g010_bb",
   "relay_n30_g010_bb": "relaybp",
   "relay_n30_g035_bb": {"stop_nconv": 30, "gamma0": 0.35, "interval": "bb"},
@@ -22,7 +25,10 @@
   "chunks_per_job": 1,
   "rates": {"102-8-6": [0.0035], "130-14-6": [0.003], "90-4-9": [0.004], "104-30-8": [0.003]},
   "decoders": {
-   "104-30-8": ["relay_n1_g010_bb", "relay_n1_g035_bb", "relay_n1_g065_bb", "relay_n1_g035_sf", "relay_n3_g010_bb_l100", "relay_n5_g010_bb_l100", "relay_n10_g010_bb", "relay_n30_g010_bb"]
+   "102-8-6": ["relay_n1_g010_bb", "relay_n1_g035_bb", "relay_n1_g065_bb", "relay_n1_g035_sf", "relay_n1_g035_bb_l100", "relay_n3_g010_bb_l30", "relay_n3_g035_bb_l30", "relay_n5_g010_bb_l30", "relay_n10_g010_bb", "relay_n30_g010_bb", "relay_n30_g035_bb", "relay_n30_g010_sf", "relay_n50_g010_bb"],
+   "130-14-6": ["relay_n1_g010_bb", "relay_n1_g035_bb", "relay_n1_g065_bb", "relay_n1_g035_sf", "relay_n1_g035_bb_l100", "relay_n3_g010_bb_l30", "relay_n3_g035_bb_l30", "relay_n5_g010_bb_l30", "relay_n10_g010_bb_l50", "relay_n10_g010_bb", "relay_n30_g010_bb", "relay_n30_g035_bb", "relay_n30_g010_sf", "relay_n50_g010_bb"],
+   "90-4-9": ["relay_n1_g010_bb", "relay_n1_g035_bb", "relay_n1_g065_bb", "relay_n1_g035_sf", "relay_n1_g035_bb_l100", "relay_n3_g010_bb_l30", "relay_n3_g035_bb_l30", "relay_n5_g010_bb_l30", "relay_n10_g010_bb", "relay_n30_g010_bb", "relay_n30_g035_bb", "relay_n30_g010_sf", "relay_n50_g010_bb"],
+   "104-30-8": ["relay_n1_g010_bb", "relay_n1_g035_bb", "relay_n1_g065_bb", "relay_n1_g035_sf", "relay_n1_g035_bb_l100", "relay_n3_g010_bb_l30", "relay_n3_g035_bb_l30", "relay_n5_g010_bb_l30", "relay_n10_g010_bb_l50", "relay_n30_g010_bb"]
   }
  },
  "confirm": {
@@ -40,7 +46,7 @@
    "102-8-6": ["relay_n1_g035_bb", "relay_n30_g010_bb"],
    "130-14-6": ["relay_n1_g035_bb", "relay_n30_g010_bb"],
    "90-4-9": ["relay_n1_g035_bb", "relay_n30_g010_bb"],
-   "104-30-8": ["relay_n1_g035_bb", "relay_n30_g010_bb"]
+   "104-30-8": ["relay_n1_g035_bb"]
   }
  },
  "codes": {
