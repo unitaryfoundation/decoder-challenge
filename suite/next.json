@@ -6,8 +6,8 @@
   {"id": "qldpc-memory.102-8-6-z-p0.0035", "track": "qldpc-memory", "code": "102-8-6", "basis": "Z", "p": 0.0035, "role": "scored", "redundancy": 0},
   {"id": "qldpc-memory.130-14-6-x-p0.003", "track": "qldpc-memory", "code": "130-14-6", "basis": "X", "p": 0.003, "role": "scored", "redundancy": 2},
   {"id": "qldpc-memory.130-14-6-z-p0.003", "track": "qldpc-memory", "code": "130-14-6", "basis": "Z", "p": 0.003, "role": "scored", "redundancy": 2},
-  {"id": "qldpc-memory.90-4-9-x-p0.004", "track": "qldpc-memory", "code": "90-4-9", "basis": "X", "p": 0.004, "role": "scored", "redundancy": 2},
-  {"id": "qldpc-memory.90-4-9-z-p0.004", "track": "qldpc-memory", "code": "90-4-9", "basis": "Z", "p": 0.004, "role": "scored", "redundancy": 2},
+  {"id": "qldpc-memory.90-4-9-x-p0.004", "track": "qldpc-memory", "code": "90-4-9", "basis": "X", "p": 0.004, "role": "scored", "redundancy": 2, "time_categories": ["1x"]},
+  {"id": "qldpc-memory.90-4-9-z-p0.004", "track": "qldpc-memory", "code": "90-4-9", "basis": "Z", "p": 0.004, "role": "scored", "redundancy": 2, "time_categories": ["1x"]},
   {"id": "qldpc-memory.104-30-8-x-p0.003", "track": "qldpc-memory", "code": "104-30-8", "basis": "X", "p": 0.003, "role": "scored", "redundancy": 2, "time_categories": ["1x"]},
   {"id": "qldpc-memory.104-30-8-z-p0.003", "track": "qldpc-memory", "code": "104-30-8", "basis": "Z", "p": 0.003, "role": "scored", "redundancy": 2, "time_categories": ["1x"]},
   {"id": "qldpc-memory.37-1-7-x-p0.003", "track": "qldpc-memory", "code": "37-1-7", "basis": "X", "p": 0.003, "role": "scored", "redundancy": 0,
@@ -15,15 +15,15 @@
   {"id": "qldpc-memory.37-1-7-z-p0.003", "track": "qldpc-memory", "code": "37-1-7", "basis": "Z", "p": 0.003, "role": "scored", "redundancy": 0,
    "source": {"generator": "color_code:superdense_memory_z", "distance": 7, "rounds": 7}}
  ],
- "_budgets": "Estimates, not measurements in the worker container. Shots per basis are what serial BP+LSD-0 decodes, both bases together, in 900 s for the 10x category and 6,000 s for 1x, from its time in the scouting jobs (scouting/v02/RANKED.md). freeze/scout_ranked.json holds the runs that replace them, and freeze/scout_color.json those of the color code (scouting/v02/COLOR.md).",
- "shots_per_basis": {"qldpc-memory.102-8-6": 530, "qldpc-memory.130-14-6": 690, "qldpc-memory.90-4-9": 320, "qldpc-memory.37-1-7": 680},
- "cap_seconds": {"qldpc-memory.102-8-6": 9000, "qldpc-memory.130-14-6": 9000, "qldpc-memory.90-4-9": 9000, "qldpc-memory.37-1-7": 9000},
+ "_budgets": "Shots per basis are what serial BP+LSD-0 decodes, both bases together, in 900 s for the 10x category and 6,000 s for 1x. For the four codes, its time is the median of five jobs in the worker container (https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51689243096). For the color code it is still an estimate from local pilots, and freeze/scout_color.json holds the runs that replace it (scouting/v02/COLOR.md).",
+ "shots_per_basis": {"qldpc-memory.102-8-6": 560, "qldpc-memory.130-14-6": 680, "qldpc-memory.37-1-7": 680},
+ "cap_seconds": {"qldpc-memory.102-8-6": 9000, "qldpc-memory.130-14-6": 9000, "qldpc-memory.37-1-7": 9000},
  "time_categories": {
   "1x": {
-   "shots_per_basis": {"qldpc-memory.102-8-6": 3500, "qldpc-memory.130-14-6": 4600, "qldpc-memory.90-4-9": 2100, "qldpc-memory.104-30-8": 750, "qldpc-memory.37-1-7": 4500},
+   "shots_per_basis": {"qldpc-memory.102-8-6": 3750, "qldpc-memory.130-14-6": 4570, "qldpc-memory.90-4-9": 1900, "qldpc-memory.104-30-8": 740, "qldpc-memory.37-1-7": 4500},
    "cap_seconds": {"qldpc-memory.102-8-6": 9000, "qldpc-memory.130-14-6": 9000, "qldpc-memory.90-4-9": 9000, "qldpc-memory.104-30-8": 9000, "qldpc-memory.37-1-7": 9000}
   }
  },
- "_baselines": "The proposed first record of each ranked name, as a decoder of baselines/baselines.py: the best one scouted within the category's time. They become the `<name>|initial` entries of board/leaders.json.",
- "baselines": {"qldpc-memory.102-8-6": "relaybp", "qldpc-memory.130-14-6": "relaybp", "qldpc-memory.90-4-9": "bplsd", "qldpc-memory.102-8-6.1x": "relay_nconv1", "qldpc-memory.130-14-6.1x": "relay_nconv1", "qldpc-memory.90-4-9.1x": "bplsd", "qldpc-memory.104-30-8.1x": "relay_nconv1", "qldpc-memory.37-1-7": "relaybp", "qldpc-memory.37-1-7.1x": "relay_nconv1"}
+ "_baselines": "The proposed first record of each ranked name, as a decoder of baselines/baselines.py: the best setting of the tuning run within the category's time (https://github.com/unitaryfoundation/decoder-challenge/actions/runs/51689233132), and for the color code the best one scouted. They become the `<name>|initial` entries of board/leaders.json.",
+ "baselines": {"qldpc-memory.102-8-6": "relay_n30_g010_sf", "qldpc-memory.130-14-6": "relaybp", "qldpc-memory.102-8-6.1x": "relay_n1_g035_sf", "qldpc-memory.130-14-6.1x": "relay_n1_g010_bb", "qldpc-memory.90-4-9.1x": "relay_n1_g035_sf", "qldpc-memory.104-30-8.1x": "relay_n1_g035_sf", "qldpc-memory.37-1-7": "relaybp", "qldpc-memory.37-1-7.1x": "relay_nconv1"}
 }
