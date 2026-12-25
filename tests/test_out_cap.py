@@ -55,7 +55,9 @@ def test_the_holder_exits_on_its_own_after_the_run_and_the_copy_out():
     # Orphaned by a killed evaluator, it must not keep its tmpfs for long; alive, it must outlast the run.
     for cap in (90, 3600.5):
         secs = int(sandbox.holder_args(volume="v", name="h", timeout_s=cap)[-1])
-        assert cap + sandbox.OUT_COPY_TIMEOUT_S + sandbox.LOG_TIMEOUT_S < secs
+        # The worker's start, two polls, kill, wait and inspect, each as slow as a docker call may be.
+        slow = 6 * sandbox.DOCKER_TIMEOUT_S + sandbox.LOG_TIMEOUT_S + sandbox.OUT_COUNT_TIMEOUT_S
+        assert cap + sandbox.OUT_COPY_TIMEOUT_S + slow < secs
         assert secs <= cap + sandbox.OUT_COPY_TIMEOUT_S + sandbox.HOLDER_MARGIN_S + 1
 
 
@@ -70,7 +72,7 @@ class FakeDocker:
     def __init__(self, fail=()):
         self.calls, self.fail = [], fail
 
-    def docker(self, *a):
+    def docker(self, *a, timeout=None):
         self.calls.append(a)
         code = 1 if a[0] in self.fail or (a[0] == "run" and a[1] in self.fail) else 0
         out = {"run": "cid\n", "inspect": "false\n", "wait": "0\n"}.get(a[0], "")
@@ -279,7 +281,8 @@ def test_a_timeout_after_a_member_boundary_is_not_swallowed(tmp_path, monkeypatc
     s = members_only(("meta.json", "file", b"{}"), ("z_pred.npy", "file", b"abc"))
     p = FakePopen(s, stall=True)
     monkeypatch.setattr(subprocess, "Popen", p)
-    assert sandbox._copy_out("h", tmp_path, timeout_s=0.5) == "/out could not be copied out within 0.5 s"
+    with pytest.raises(sandbox.DockerTimeout, match="/out could not be copied out within 0.5 s"):
+        sandbox._copy_out("h", tmp_path, timeout_s=0.5)
     assert p.killed
 
 
@@ -324,7 +327,8 @@ def test_a_child_that_keeps_the_pipe_open_cannot_hold_the_copy_past_its_timer(tm
     out = tmp_path / "out"
     out.mkdir()
     start = time.monotonic()
-    assert sandbox._copy_out("h", out, timeout_s=2) == "/out could not be copied out within 2 s"
+    with pytest.raises(sandbox.DockerTimeout, match="/out could not be copied out within 2 s"):
+        sandbox._copy_out("h", out, timeout_s=2)
     assert time.monotonic() - start < 3.5
 
 
@@ -372,7 +376,8 @@ def test_the_count_runs_in_the_holder(monkeypatch):
 def test_a_stalled_copy_is_killed(tmp_path, monkeypatch):
     p = FakePopen(b"", hang=True)
     monkeypatch.setattr(subprocess, "Popen", p)
-    assert sandbox._copy_out("h", tmp_path, timeout_s=0.2) == "/out could not be copied out within 0.2 s"
+    with pytest.raises(sandbox.DockerTimeout, match="/out could not be copied out within 0.2 s"):
+        sandbox._copy_out("h", tmp_path, timeout_s=0.2)
     assert p.killed
 
 
