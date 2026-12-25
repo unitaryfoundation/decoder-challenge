@@ -395,6 +395,8 @@ RELAY_GRID = {f"relay_n{n}_g{int(g * 100):03d}_{iv}": dict(RELAY, stop_nconv=n, 
 for _name, _kw in RELAY_GRID.items():
     globals()[_name] = relay(**_kw)
 del _name, _kw
+# `relaybp` with the surface interval: the 10x pick on [[102,8,6]] (scouting/v02/RANKED.md).
+relay_n30_g010_sf = relay(stop_nconv=30, gamma0=0.1, gamma_dist_interval=RELAY_SURFACE["gamma_dist_interval"])
 
 
 # ---------------------------------------------------------------- PanDEMonium

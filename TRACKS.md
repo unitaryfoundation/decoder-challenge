@@ -112,11 +112,11 @@ Not in force before v0.2 ([#215](https://github.com/unitaryfoundation/decoder-ch
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | `qldpc-memory.102-8-6` | `[[102,8,6]]` planar code with open boundaries | 0.0035 | 6 | 996 | 8 | 20,551 / 20,536 | 1x and 10x |
 | `qldpc-memory.130-14-6` | `[[130,14,6]]` lifted-product code | 0.003 | 6 | 720 | 14 | 20,270 / 20,190 | 1x and 10x |
-| `qldpc-memory.90-4-9` | `[[90,4,9]]` code with weight-5 checks | 0.004 | 9 | 1,620 | 4 | 30,420 / 30,150 | 1x and 10x |
+| `qldpc-memory.90-4-9` | `[[90,4,9]]` code with weight-5 checks | 0.004 | 9 | 1,620 | 4 | 30,420 / 30,150 | 1x only |
 | `qldpc-memory.104-30-8` | `[[104,30,8]]` pair-partition code with weight-8 checks | 0.003 | 8 | 2,496 | 30 | 49,738 / 49,738 | 1x only |
 | `qldpc-memory.37-1-7` | `[[37,1,7]]` triangular 2D color code, superdense syndrome circuit | 0.003 | 7 | 252 | 1 | 9,941 / 9,143 | 1x and 10x |
 
-A time category holds an entry to about 1 or to 10 times the time of serial BP+LSD-0 ([#159](https://github.com/unitaryfoundation/decoder-challenge/issues/159)). Shot budgets, nominal caps and starting baselines are drafts until they are measured in the worker container: [`scouting/v02/RANKED.md`](scouting/v02/RANKED.md) says where each comes from, and [`scouting/v02/COLOR.md`](scouting/v02/COLOR.md) does for the color code ([#181](https://github.com/unitaryfoundation/decoder-challenge/issues/181)).
+A time category holds an entry to about 1 or to 10 times the time of serial BP+LSD-0 ([#159](https://github.com/unitaryfoundation/decoder-challenge/issues/159)). `[[90,4,9]]` is ranked at 1x only because its best 10x baseline fails on about 0.5% of shots, too few for a new decoder to show an improvement. The shot budgets of the first four codes come from timings in the worker container, and their starting baselines from a tuning run ([`scouting/v02/RANKED.md`](scouting/v02/RANKED.md)). Those of the color code are still drafts ([`scouting/v02/COLOR.md`](scouting/v02/COLOR.md), [#181](https://github.com/unitaryfoundation/decoder-challenge/issues/181)).
 
 The color code is on this track because its model has errors that flip three or more detectors. It is not decomposed, so the BP baselines can read it and the matching ones of the surface track cannot. Its detectors carry coordinates (x, y, round, color and basis), for decoders that use the color structure.
 
