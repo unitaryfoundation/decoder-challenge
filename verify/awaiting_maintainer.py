@@ -44,6 +44,7 @@ MARKER = re.compile(r"<!-- awaiting: ([a-z0-9:,-]*) -->")
 _FILE = re.compile(rf"submissions/({ID})/submission\.json")
 _RESULTS = re.compile(rf"results/({ID})-[0-9]+")
 _RUN = re.compile(rf"official ({ID})")
+_SHARED = re.compile(rf"(?<=:)({ID})(?= |$)")  # an entry of "official baselines <pull request>:<commit>:<id> ..."
 _SHA = re.compile(r"[0-9a-f]{40}")
 ACTION = ("approve", "run", "result", "merge")
 
@@ -93,6 +94,9 @@ def entries(repo, root):
             m = _RUN.fullmatch(run["title"] or "")
             if m:
                 active.add(m.group(1))
+        for run in rows(f"repos/{repo}/actions/workflows/official-baselines.yml/runs?status={status}&per_page=100",
+                        ".workflow_runs[] | {title: .display_title}"):
+            active.update(_SHARED.findall(run["title"] or ""))
     for pr in pulls:
         # Only the official run pushes results/ branches here; a fork's branch of that name says nothing.
         m = _RESULTS.fullmatch(pr["branch"] or "")

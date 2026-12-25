@@ -16,7 +16,8 @@ HEAD = "a" * 40
 class FakeGh:
     """The API as awaiting_maintainer asks for it: reads by path, and every write recorded."""
 
-    def __init__(self, pulls=(), files=None, preflight=None, runs=(), issues=(), source=None):
+    def __init__(self, pulls=(), files=None, preflight=None, runs=(), issues=(), source=None, shared=()):
+        self.shared = shared
         self.pulls, self.files, self.preflight = pulls, files or {}, preflight or {}
         self.runs, self.issues, self.source, self.writes = runs, issues, source, []
 
@@ -27,6 +28,8 @@ class FakeGh:
         path = args[2]
         if "/actions/workflows/official.yml/runs" in path:
             out = [{"title": t} for s, t in self.runs if f"status={s}&" in path]
+        elif "/actions/workflows/official-baselines.yml/runs" in path:
+            out = [{"title": t} for s, t in self.shared if f"status={s}&" in path]
         elif m := re.search(r"/pulls/(\d+)/files", path):
             out = [{"name": f} for f in self.files.get(int(m.group(1)), [])]
         elif "/check-runs" in path:
@@ -80,6 +83,12 @@ def test_a_merged_entry_without_a_result_needs_a_run_and_one_with_a_result_does_
     text = A.report(REPO, [("late", "run", 5, HEAD)])
     assert f"-f pr_number=5 -f commit_sha={HEAD} -f submission_id=late" in text
     assert "Start the run by hand" in A.step(REPO, "late", "run", None, None)
+
+
+def test_a_shared_run_of_baselines_is_a_run_of_each(monkeypatch, tmp_path):
+    title = f"official baselines 3:{'b' * 40}:other 7:{HEAD}:new"
+    fake = FakeGh([_pr(7)], ENTRY, {HEAD: ["success"]}, shared=[("queued", title)])
+    assert _entries(monkeypatch, tmp_path, fake) == [("new", "running", 7, HEAD)]
 
 
 @pytest.mark.parametrize("status", ["queued", "in_progress", "pending", "waiting"])

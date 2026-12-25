@@ -59,7 +59,37 @@ run-name: official ${{ inputs.submission_id }}
 # picks the queue before any job reads the claims, so prepare checks the input
 # against submission.json and refuses an entry that claims a task. Without the
 # input, every run waits in the one line, whatever it claims.
+#
+# official-baselines.yml calls this workflow twice for each baseline of a shared run (from suite version 0.2):
+# with shared: decode, everything up to decide-a runs, on the shots that run drew, and once every baseline's
+# decodes have ended, with shared: publish, only final and publish do. A run started by hand has no such input.
 on:
+  workflow_call:
+    inputs:
+      pr_number: {required: true, type: string}
+      commit_sha: {required: true, type: string}
+      submission_id: {required: true, type: string}
+      rerun: {required: false, type: boolean, default: false}
+      unclaimed: {required: false, type: boolean, default: false}
+      shared:
+        description: decode or publish
+        required: true
+        type: string
+      main_sha:
+        description: the commit of main that every job of the shared run up to final uses
+        required: true
+        type: string
+      records:
+        description: the reigning records that another baseline's result holds, as official.py shared gives them
+        required: false
+        type: string
+      sealed:
+        description: the seeds of the shared shots, for publish only
+        required: false
+        type: string
+    secrets:
+      RESULTS_APP_PRIVATE_KEY:
+        required: false
   workflow_dispatch:
     inputs:
       pr_number:
@@ -89,13 +119,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ inputs.unclaimed && format('official-unclaimed-{0}', inputs.submission_id) || 'official' }}
+  group: ${{ inputs.shared && format('official-shared-{0}-{1}', inputs.shared, inputs.submission_id) || inputs.unclaimed && format('official-unclaimed-{0}', inputs.submission_id) || 'official' }}
   cancel-in-progress: false
   queue: max
 
 env:
   QLDPC_REPO: https://github.com/unitaryfoundation/qldpc-challenge
   IMAGE: decoder-challenge-worker:local
+  # Every baseline of a shared run leaves its artifacts in that one run. An id holds no dot, so no name is a prefix of another's.
+  MINE: ${{ inputs.shared && format('{0}.', inputs.submission_id) || '' }}
 
 # Job conditions. Without a status function (always(), cancelled(), ...) an `if:`, or no `if:` at all, means
 # success(), which is false when any job up the whole needs chain was skipped, not only a direct one. A rerun
@@ -103,6 +135,7 @@ env:
 # !cancelled(), the result of each job it needs, and only then the matrix (a skipped job's output is empty).
 jobs:
   prepare:
+    if: inputs.shared != 'publish'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -117,7 +150,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ inputs.main_sha || 'main' }}
           persist-credentials: false
       # Not github.sha: that is main when the run was started, and a run can wait in line for hours.
       - name: the commit of main that every later job up to final uses
@@ -185,6 +218,8 @@ jobs:
           SHA: ${{ inputs.commit_sha }}
           RERUN: ${{ inputs.rerun }}
           UNCLAIMED: ${{ inputs.unclaimed }}
+          SHARED: ${{ inputs.shared }}
+          RECORDS: ${{ inputs.records }}
         run: |
           rerun=()
           if [ "$RERUN" = "true" ]; then
@@ -194,6 +229,9 @@ jobs:
           # Anything but an explicit false is outside the claiming queue, and must hold no claim.
           if [ "$UNCLAIMED" != "false" ]; then
             rerun+=(--unclaimed)
+          fi
+          if [ -n "$SHARED" ]; then
+            rerun+=(--shared "$RECORDS")
           fi
           matrix=$(python3 evaluator/official.py prepare --candidate candidate --id "$SID" --commit "$SHA" \
             --out candidate/plan.json "${rerun[@]}")
@@ -236,7 +274,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: candidate
+          name: ${{ env.MINE }}candidate
           path: candidate/
           retention-days: 30
 
@@ -249,7 +287,7 @@ jobs:
     steps: &evaluator
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.prepare.outputs.main_sha }}
+          ref: ${{ inputs.main_sha || needs.prepare.outputs.main_sha }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -265,16 +303,22 @@ jobs:
           python3 runner/worker_image.py prepare --tag "$IMAGE"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: candidate
+          name: ${{ env.MINE }}candidate
           path: candidate
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         # Only the first jobs have no earlier results. For every later job a lost download must stop the
         # job: without a DNF rerun's result, adjudicate would read the first try as the final one.
         continue-on-error: ${{ github.job == 'checks' || github.job == 'stage-a' }}
         with:
-          pattern: results-*
+          pattern: ${{ env.MINE }}results-*
           path: results
           merge-multiple: true
+      - name: the shots of a shared run
+        if: inputs.shared == 'decode' && github.job == 'stage-a'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shots
+          path: shots
       - name: evaluate
         id: evaluate
         env:
@@ -284,6 +328,8 @@ jobs:
           ROLE: ${{ matrix.role }}
           CODE: ${{ matrix.code }}
           SID: ${{ inputs.submission_id }}
+          SHARED: ${{ inputs.shared }}
+          SEALED: ${{ inputs.sealed }}
         run: |
           plan=candidate/plan.json
           dec=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['decoder'])" "$plan")
@@ -302,8 +348,10 @@ jobs:
               python -c "import json,pathlib; p=pathlib.Path('out/checks.json'); print('passed=' + str(json.loads(p.read_text()).get('passed') is True).lower())" >> "$GITHUB_OUTPUT" ;;
             stage-a|stage-b)
               stage=${JOB#stage-}; stage=$(echo "$stage" | tr a-z A-Z)
+              shots=()
+              if [ -n "$SHARED" ]; then shots=(--shared-inputs "shots/$(unit "$stage")"); fi
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
-                --regime "$reg" --task "$TASK" --stage "$stage" --shard "$SHARD" --claimant-only --out out ;;
+                --regime "$reg" --task "$TASK" --stage "$stage" --shard "$SHARD" "${shots[@]}" --claimant-only --out out ;;
             leader-a|leader-b)
               stage=${JOB#leader-}; stage=$(echo "$stage" | tr a-z A-Z)
               python evaluator/evaluate.py task --submission "$sub" --submission-id "$SID" --decoder "$dec" \
@@ -339,12 +387,18 @@ jobs:
               echo "matrix=$(python evaluator/official.py stage-b --plan "$plan" --stage-a out/stage-a.json)" >> "$GITHUB_OUTPUT"
               python evaluator/official.py dnf --results results --stage A > /dev/null ;;
             final)
+              if [ -n "$SHARED" ]; then
+                # Every baseline has decoded by now. The file goes into the archive too, for a rescore.
+                printf '%s' "$SEALED" > results/seeds.json
+                cp results/seeds.json out/
+              fi
               python evaluator/evaluate.py adjudicate --claim "$plan" --results results --stage final \
                 --checks results/checks.json --out out ;;
+            *) echo "no evaluation for job $JOB"; exit 1 ;;
           esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: results-${{ github.job }}-${{ strategy.job-index }}
+          name: ${{ env.MINE }}results-${{ github.job }}-${{ strategy.job-index }}
           path: out/
           retention-days: 30
 
@@ -418,11 +472,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: candidate
+          name: ${{ env.MINE }}candidate
           path: candidate
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: results-*
+          pattern: ${{ env.MINE }}results-*
           path: results
           merge-multiple: true
       - id: m
@@ -460,11 +514,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: candidate
+          name: ${{ env.MINE }}candidate
           path: candidate
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: results-*
+          pattern: ${{ env.MINE }}results-*
           path: results
           merge-multiple: true
       - id: m
@@ -546,11 +600,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: candidate
+          name: ${{ env.MINE }}candidate
           path: candidate
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: results-*
+          pattern: ${{ env.MINE }}results-*
           path: results
           merge-multiple: true
       - id: m
@@ -588,11 +642,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: candidate
+          name: ${{ env.MINE }}candidate
           path: candidate
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: results-*
+          pattern: ${{ env.MINE }}results-*
           path: results
           merge-multiple: true
       - id: m
@@ -616,16 +670,18 @@ jobs:
   # succeeded: one that failed, was cancelled or was skipped holds final until it is rerun. plan-is-b succeeds
   # only after dnf-b did and rerun-b did or had nothing to do. adjudicate also refuses a missing seed B.
   # The reported-only jobs are waited for and their outcome is not read: no failure there holds a verdict.
+  # In a shared run this is a call of its own, started once every baseline's jobs have ended: adjudicate
+  # refuses missing shards, and official.py shared-ready lists only the baselines whose decide-a ran.
   final:
     needs: [prepare, checks, held-out, reported, decide-a, stage-b, leader-b, rerun-b, plan-is-b, is-b]
     if: >-
-      always() && needs.decide-a.result == 'success'
+      always() && (inputs.shared == 'publish' || inputs.shared != 'decode' && needs.decide-a.result == 'success'
       && (needs.held-out.result == 'success' || needs.checks.outputs.passed != 'true'
       || fromJSON(needs.prepare.outputs.held_out).include[0] == null) && (
       fromJSON(needs.decide-a.outputs.matrix).include[0] == null
       || (needs.stage-b.result == 'success' && needs.leader-b.result == 'success'
       && needs.plan-is-b.result == 'success'
-      && (needs.is-b.result == 'success' || fromJSON(needs.plan-is-b.outputs.matrix).include[0] == null)))
+      && (needs.is-b.result == 'success' || fromJSON(needs.plan-is-b.outputs.matrix).include[0] == null))))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps: *evaluator
@@ -654,16 +710,16 @@ jobs:
         run: python3 verify/check_validator_integrity.py --root .
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: candidate
+          name: ${{ env.MINE }}candidate
           path: candidate
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: results-final-*
+          pattern: ${{ env.MINE }}results-final-*
           path: final
           merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: results-*
+          pattern: ${{ env.MINE }}results-*
           path: results
           merge-multiple: true
       # The Actions artifacts expire after 30 days, and serve only the run in flight. Every array the run
@@ -676,7 +732,7 @@ jobs:
           SID: ${{ inputs.submission_id }}
           PR: ${{ inputs.pr_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          MAIN_SHA: ${{ needs.prepare.outputs.main_sha }}
+          MAIN_SHA: ${{ inputs.main_sha || needs.prepare.outputs.main_sha }}
         run: |
           name="arrays-$SID-$GITHUB_RUN_ID.tar.gz"
           tag="official/$SID/$GITHUB_RUN_ID"
