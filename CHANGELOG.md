@@ -26,6 +26,7 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.2.0 
 
 - Public compiled packages can be added to the worker image on request, if they meet the conditions in RULES.md. Submitted native code and custom images stay out ([#150](https://github.com/unitaryfoundation/decoder-challenge/issues/150)).
 - The worker image adds `onnxruntime` 1.28.0, for small neural decoders on the CPU, with the two packages it needs, `flatbuffers` 26.12.11 and `protobuf` 7.37.1. No package already in the image changes version ([#214](https://github.com/unitaryfoundation/decoder-challenge/issues/214)).
+- An entry that is itself the reigning record of a task it does not claim, as a baseline can be, is decoded once there, and that decode is also the reigning record's row. No verdict reads it ([#259](https://github.com/unitaryfoundation/decoder-challenge/issues/259)).
 
 ### Single-shot times
 

@@ -27,7 +27,7 @@ makes the task DNF: partial results are never scored.
   claimant in one container under that cap, and writes the task's result.
   An official run decodes the reigning record on the same shots in a job of
   its own (--leader-only, on the archived inputs), under its own runner's
-  cap; without --claimant-only, as in development, both run here. A DNF
+  cap, unless the entry is that record itself (own_record); without --claimant-only, as in development, both run here. A DNF
   claimant or reigning record is decoded once more on the same inputs on a
   fresh runner (--inputs-from, with --claimant-only or --leader-rerun). From
   suite version 0.2, the claimant's first shard on seed A then also times the
@@ -225,6 +225,13 @@ def check_manifest():
     return manifest
 
 
+def refuse_unsandboxed(image, draft):
+    """Only a draft may run the submission with no isolation (sandbox.UNSANDBOXED)."""
+    if image == sandbox.UNSANDBOXED and not draft:
+        raise SystemExit(f"--image {image} runs the submission with no container, and an official result needs one: "
+                         "pass --draft-seed for a draft")
+
+
 class Runner:
     """Runs one decoder in the hardened container on prepared inputs."""
 
@@ -232,6 +239,8 @@ class Runner:
         self.image, self.workdir, self.n = image, pathlib.Path(workdir), 0
         w = suite()["worker"]
         self.limits = dict(memory_mb=w["memory_mb"], cpus=w["cpus"], pids=w["pids"])
+        if categories.in_force(suite()["version"]):  # Docker's defaults for a tmpfs, by name from version 0.2
+            self.limits["tmp_options"] = ",noexec,nosuid,nodev"
 
     def run(self, submission, decoder, models, dets, cap_s):
         """models: {basis: dem text}; dets: {basis: packed array}.
@@ -478,7 +487,9 @@ def cmd_checks(args):
     check_manifest()
     tasks = declared_tasks(args)
     tracks = sorted({t.split(".", 1)[0] for t in tasks})
-    rec = {"label": "draft" if not s["frozen"] else "official", "decoder": args.decoder, "tracks": tracks,
+    # The checks' shots are public, so there is no --draft-seed to ask for: without the container they are a draft.
+    draft = not s["frozen"] or args.image == sandbox.UNSANDBOXED
+    rec = {"label": "draft" if draft else "official", "decoder": args.decoder, "tracks": tracks,
            "tasks": tasks, "training_regime": args.regime, "checks": {}}
     with sandbox.work_dir(args.image, dir=os.environ.get("RUNNER_TEMP")) as wd:
         run = Runner(args.image, wd)
@@ -589,6 +600,7 @@ def cmd_task(args):
                              "ranked task, or pass --shots and --cap-seconds for a draft run")
         raise SystemExit("the suite is not frozen: pass --shots and --cap-seconds (results are draft)")
     draft = args.draft_seed is not None or not s["frozen"]
+    refuse_unsandboxed(args.image, draft)
     if args.shot_times and args.draft_seed is None:
         raise SystemExit("--shot-times is for development: pass --draft-seed too")
     if not 0 <= args.shard < s["shards"]:
@@ -771,6 +783,8 @@ def beside_reference(args, rec, out, sources, shots, reference, reference_id, re
     must not hold up a verdict that reads none of this. A reference that crashes is an evaluator error,
     unless `reference_may_crash`: it is then DNF too. An entry that does not finish is DNF here, with no
     rerun, since the result is reported and never ranked."""
+    draft = args.draft_seed is not None or not suite()["frozen"]
+    refuse_unsandboxed(args.image, draft)
     tids, arrays = list(sources), out / "arrays"
     arrays.mkdir(parents=True, exist_ok=True)
     seeds, dets, obs, nobs = {}, {}, {}, {}
@@ -779,7 +793,6 @@ def beside_reference(args, rec, out, sources, shots, reference, reference_id, re
         dets[tid], obs[tid], nobs[tid] = sample(sources[tid], shots, seeds[tid])
         np.save(arrays / f"{tid}.dets.npy", dets[tid])
         np.save(arrays / f"{tid}.obs.npy", obs[tid])
-    draft = args.draft_seed is not None or not suite()["frozen"]
     rec = {"label": "draft" if draft else "official", **rec, "shots_per_basis": shots,
            "arrays": {t: {"dets_sha256": sha_array(dets[t]), "obs_sha256": sha_array(obs[t])} for t in tids},
            "decoders": {}}
@@ -1002,6 +1015,18 @@ def load_results(results, stage, expect=None, shards=None):
                 merged.pop(key, None)
         out[task, shard] = merged
     return _by_task(out, stage, shards or {})
+
+
+def own_record(r):
+    """`r`, a task's result whose reigning record is the entry itself (official.py own_records), with the
+    entry's decode as the reigning record's row too. After the DNF reruns, so the two rows always agree. The
+    row says whose decode it is; the shards, times and CPU stay with the claimant's."""
+    cl = r["decoders"]["claimant"]
+    if r["leader"] != cl["id"] or "leader" in r["decoders"]:
+        raise SystemExit(f"{r['task']}: the plan says the entry is the reigning record, and the results do not: they "
+                         f"name {r['leader']!r}" + (", with a decode of its own" if "leader" in r["decoders"] else ""))
+    row = {k: cl[k] for k in ("id", "dnf", "error", "timed_out", "bases", "pooled") if k in cl}
+    return dict(r, decoders=dict(r["decoders"], leader=dict(row, same_decode_as="claimant")))
 
 
 def _by_task(units, stage, shards):
@@ -1316,6 +1341,7 @@ def cmd_adjudicate(args):
     claim = json.loads(pathlib.Path(args.claim).read_text())
     shards = claim.get("shards") or {}
     a = load_results(args.results, "A", shards=shards)
+    a.update({t: own_record(a[t]) for t in claim.get("own_records", []) if t in a})
     s = suite()
     # A rescored result keeps the family it was published with: a later suite version ranks more tasks, and a
     # larger family would test an old claim at a stricter level.
