@@ -10,7 +10,7 @@ on:
   workflow_run:
     # pr-checks also runs on a first-time contributor's pull request, whose
     # other workflows wait for the approval this issue asks for.
-    workflows: [pr-checks, preflight, official]
+    workflows: [pr-checks, preflight, official, official-baselines]
     types: [completed]
   push:
     branches: [main]

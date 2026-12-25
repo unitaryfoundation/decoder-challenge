@@ -278,6 +278,23 @@ def load_board(root=ROOT, rescore=None):
             "status": "frozen" if suite.get("frozen") else "draft"}
 
 
+def shared_record(board, env, task):
+    """(entry id, its row) of the reigning record on an entry's own shots, where that row is in the result of another
+    baseline of the same run (official.py shared). (id, None) while that result is not on the board, or if it
+    was replaced by one on other shots; None for any other result."""
+    where = (((env.get("claim") or {}).get("shared_run") or {}).get("records") or {}).get(task)
+    if not where:
+        return None
+
+    def shots(e):
+        a = (((e.get("tasks") or {}).get(task) or {}).get("stage_a")) or {}
+        return [s.get("arrays") for s in a.get("shards") or [a]]
+    other = (board["entries"].get(where["result"]) or {}).get("envelope") or {}
+    row = ((other.get("tasks") or {}).get(task) or {}).get("leader") or {}
+    same = all(shots(env)) and shots(env) == shots(other) and row.get("id") == where["id"]
+    return where["result"], row if same else None
+
+
 def has_categories(board):
     """Whether the board ranks tasks in more than one time category."""
     return len(categories.families(board["tasks"])) > 1

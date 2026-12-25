@@ -142,6 +142,24 @@ The pinned baselines are in `baselines/baselines.py`, with their settings record
 
 From suite version 0.2, the official run of a baseline that holds the initial record of a task decodes it once there, for both rows. `prepare` does this only if the submission's `decoder.py` is exactly what `freeze/make_baselines.py` writes from `baselines/baselines.py` at that commit. If that file changed since, it prints a warning and the record is decoded as well. So write the baselines again after the last change to that file.
 
+**One run for several baselines, from suite version 0.2.** The `official-baselines` workflow decodes them on one set of shots, so each reigning record is decoded once and not once per baseline. Open a pull request per baseline as usual, wait until each has passed `preflight` and the required checks, then name them all:
+
+```sh
+entries=""
+for n in <pull request numbers>; do
+  sha=$(gh pr view $n --json headRefOid --jq .headRefOid)
+  id=$(gh pr view $n --json files --jq '.files[].path' | sed -n 's|^submissions/\([^/]*\)/submission.json$|\1|p')
+  entries="$entries $n:$sha:$id"
+done
+gh workflow run official-baselines.yml --ref main -f entries="${entries# }"
+```
+
+- **What it takes.** Only entries with `"baseline": true` and no `claims`. Add `-f rerun=true` if all of them have a result on `main` already. Do not mix those with new ones.
+- **The line.** It waits in the same line as the claiming runs and holds it until it ends. The baselines decode one after another, at most 20 shards at once, so it takes about as long as their separate runs would, less the repeated decodes.
+- **What it opens.** One results pull request per baseline, once every baseline's decodes have ended. Each result has its own archive. Where another baseline of the run decoded the reigning record, `claim.shared_run` in the envelope names it, and the entry page takes the figure from that result if the shots' hashes agree. So the page has no figure until that result is merged too.
+- **If one fails.** The others are still published. `gh run rerun <run id> --failed` finishes the one that failed, on the same shots, and publishes only what is missing. The run's Actions artifacts expire after 30 days, so do it before then. Never rerun all jobs: that draws new shots for every baseline.
+- **Debug logging.** The run stops before the draw if it is on, since it would print the seeds.
+
 The freeze measurements in `freeze/` (timing, the pilot, the main run and the baseline-strength sweep) are run by the `measure` workflow on `measure/` branches. Their receipts stay in the workflow's artifacts and are never committed. `freeze/main_run.json` records the best baseline's figures on each task, which the board uses until that baseline has an official result.
 
 The v0.2 scouting runs ([#186](https://github.com/unitaryfoundation/decoder-challenge/issues/186)) are separate: `freeze/scout.py` runs candidate codes that are not in the suite, with the codes, rates and shots in `freeze/scout.json`. The `scout` workflow runs them on `scout/` branches, `scout/pilot-<n>` first and then `scout/scout-<n>`, at the rates picked from the pilot. `--config` reads another file instead: `freeze/scout_color.json` tunes and times the baselines of the 2D color code task ([#181](https://github.com/unitaryfoundation/decoder-challenge/issues/181)), whose circuits `suite/color_code.py` generates. The workflow runs it by hand, in the same stages as the next one. `freeze/scout_ranked.json` tunes Relay-BP on the four new ranked codes ([#215](https://github.com/unitaryfoundation/decoder-challenge/issues/215)). Start its stages by hand, in this order: `scout` compares every setting, `confirm` repeats the picks on fresh shots, and `timing` runs them in the worker container. The last two plan no job until the picks are filled in.

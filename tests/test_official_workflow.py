@@ -28,7 +28,7 @@ def job(name):
 # or no `if:`, means success(), and success() is false when any job up the whole needs chain was skipped, failed or
 # cancelled, not only a direct one. Run 51219276147 skipped a planned stage-b that way, after a skipped rerun-a.
 
-JOBS = re.findall(r"^  ([a-z][a-z0-9-]*):\n    (?:runs-on|needs):", WF.split("\njobs:\n", 1)[1], re.M)
+JOBS = re.findall(r"^  ([a-z][a-z0-9-]*):\n    (?:runs-on|needs|if):", WF.split("\njobs:\n", 1)[1], re.M)
 # The jobs that run only when an earlier job's matrix plans them, with that job.
 PLANNER = {"leader-a": "prepare", "held-out": "prepare", "reported": "prepare", "rerun-a": "dnf-a", "is-a": "plan-is-a", "stage-b": "decide-a", "rerun-b": "dnf-b", "is-b": "plan-is-b"}
 B_JOBS = {"stage-b", "leader-b", "dnf-b", "rerun-b", "plan-is-b", "is-b"}
@@ -51,8 +51,9 @@ def condition(name):
     return " ".join((m[1] or m[2]).split()) if m else ""
 
 
-def job_runs(name, results, outputs, cancelled=False):
-    """Whether GitHub starts the job, given the results and outputs of the jobs before it."""
+def job_runs(name, results, outputs, cancelled=False, shared=""):
+    """Whether GitHub starts the job, given the results and outputs of the jobs before it. `shared` is the input a
+    run of official-baselines.yml passes; a run started by hand has none."""
     expr = condition(name)
     implicit = not re.search(r"\b(always|cancelled|failure|success)\(\)", expr)
     if implicit and (cancelled or any(results[a] != "success" for a in ancestors(name))):
@@ -68,19 +69,19 @@ def job_runs(name, results, outputs, cancelled=False):
     code = re.sub(r"fromJSON\(needs\.([a-z-]+)\.outputs\.(\w+)\)\.include\[0\]", r"first(output('\1', '\2'))", expr)
     code = re.sub(r"needs\.([a-z-]+)\.outputs\.(\w+)", r"output('\1', '\2')", code)
     code = re.sub(r"needs\.([a-z-]+)\.result", r"results['\1']", code)
-    code = code.replace("&&", " and ").replace("||", " or ").replace("null", "None")
+    code = code.replace("inputs.shared", "shared").replace("&&", " and ").replace("||", " or ").replace("null", "None")
     code = re.sub(r"!(?!=)", " not ", code)
     return bool(eval(code, {"__builtins__": {}}, {
-        "results": results, "first": first, "output": lambda n, k: outputs.get((n, k), ""),
+        "results": results, "first": first, "shared": shared, "output": lambda n, k: outputs.get((n, k), ""),
         "always": lambda: True, "cancelled": lambda: cancelled}))
 
 
-def simulate(planned=(), checks_pass=True, forced=None):
+def simulate(planned=(), checks_pass=True, forced=None, shared=""):
     """{job: result} of a run. `planned`: the jobs of PLANNER that have something to do. `forced`: {job: result}
     for jobs that end otherwise than their condition says (failure, cancelled, or skipped by a bad condition)."""
     results, outputs = {}, {}
     for name in JOBS:
-        runs = job_runs(name, results, outputs)
+        runs = job_runs(name, results, outputs, shared=shared)
         results[name] = (forced or {}).get(name, "success") if runs else "skipped"
         if results[name] != "success":
             continue
@@ -148,6 +149,17 @@ def test_a_reported_only_job_that_did_not_succeed_holds_nothing(outcome):
     assert "reported" in needs("final") and "needs.reported" not in WF  # waited for, never read
 
 
+def test_a_shared_run_decodes_first_and_publishes_in_a_second_call():
+    early = {"held-out", "reported", "leader-a", "rerun-a"}  # what a baseline, which claims nothing, can have planned
+    for planned in PLANS:
+        if planned <= early:
+            assert ran(simulate(planned, shared="decode")) == expected_jobs(planned) - {"final", "publish"}
+    assert ran(simulate(checks_pass=False, shared="decode")) == {"prepare", "checks", "decide-a"}
+    assert ran(simulate(shared="publish")) == {"final", "publish"}
+    assert ran(simulate(shared="publish", forced={"final": "failure"})) == {"final"}
+    assert simulate(shared="publish", forced={"final": "failure"})["publish"] == "skipped"
+
+
 def test_an_entry_that_fails_the_checks_is_published_with_no_fresh_shots():
     assert ran(simulate(checks_pass=False)) == {"prepare", "checks", "decide-a", "final", "publish"}
 
@@ -179,7 +191,7 @@ def test_instance_specific_decodes_are_planned_after_the_reruns_from_the_plan():
     for st, ST in (("a", "A"), ("b", "B")):
         plan = job(f"plan-is-{st}")
         assert f"needs: [prepare, dnf-{st}, rerun-{st}]" in plan
-        assert "name: candidate" in plan
+        assert "name: ${{ env.MINE }}candidate" in plan
         assert f"leader-is --results results --stage {ST} --plan candidate/plan.json" in plan
         assert f"fromJSON(needs.plan-is-{st}.outputs.matrix)" in job(f"is-{st}")
         assert "leader-is" not in job(f"dnf-{st}")
@@ -518,6 +530,13 @@ def test_only_publish_can_read_the_app_key():
     everything = {p.name: p.read_text() for p in WORKFLOWS.glob("*.yml")}
     assert publish in everything["official.yml"]
     everything["official.yml"] = everything["official.yml"].replace(publish, "")
+    # A called workflow gets no secret its caller does not pass. The call that decodes passes none.
+    everything["official.yml"] = everything["official.yml"].replace(
+        "    secrets:\n      RESULTS_APP_PRIVATE_KEY:\n        required: false\n", "")
+    before, call = everything["official-baselines.yml"].split("\n  publish:\n")
+    passed = "    secrets:\n      RESULTS_APP_PRIVATE_KEY: ${{ secrets.RESULTS_APP_PRIVATE_KEY }}\n"
+    assert call.endswith(passed) and "shared: publish\n" in call and "shared: decode\n" in before
+    everything["official-baselines.yml"] = before + call.removesuffix(passed)
     for name, text in everything.items():
         assert "RESULTS_APP" not in text and "official-results" not in text, name
         assert "secrets: inherit" not in text and "toJSON(secrets)" not in text, name
@@ -530,7 +549,10 @@ def test_only_publish_can_read_the_app_key():
 def test_nothing_a_results_branch_or_pull_request_starts_can_start_an_official_run():
     # The App's push and pull request fire events, unlike the workflow token's.
     on = {p.name: p.read_text().split("\non:\n", 1)[1].split("\npermissions:", 1)[0] for p in WORKFLOWS.glob("*.yml")}
-    assert re.findall(r"^  (\w+):", on["official.yml"], re.M) == ["workflow_dispatch"]
+    assert re.findall(r"^  (\w+):", on["official.yml"], re.M) == ["workflow_call", "workflow_dispatch"]
+    assert re.findall(r"^  (\w+):", on["official-baselines.yml"], re.M) == ["workflow_dispatch"]
+    assert {n for n, p in ((p.name, p.read_text()) for p in WORKFLOWS.glob("*.yml"))
+            if "workflows/official.yml\n" in p} == {"official-baselines.yml"}
     started = {n for n, text in on.items() if re.search(r"^  pull_request(_target)?:", text, re.M)}
     assert started == {*REQUIRED.values(), "preflight.yml"}
     assert 'paths: ["submissions/**"]' in on["preflight.yml"]  # a results pull request changes none
@@ -661,6 +683,7 @@ def test_any_run_waits_for_an_open_result_of_its_own_id(tmp_path, claims):
 def _group(unclaimed, sid):
     """The concurrency group GitHub computes: `a && b || c` as in its expressions, on a boolean input."""
     expr = re.search(r"^  group: \$\{\{ (.*) \}\}$", WF, re.M).group(1)
+    expr = expr.removeprefix("inputs.shared && format('official-shared-{0}-{1}', inputs.shared, inputs.submission_id) || ")
     m = re.fullmatch(r"inputs\.unclaimed && format\('([^']+)', inputs\.submission_id\) \|\| '([^']+)'", expr)
     return m[1].replace("{0}", sid) if unclaimed else m[2]
 
@@ -795,7 +818,7 @@ def run_block(text, marker):
 def test_dnf_a_and_dnf_b_wait_for_the_leader_and_read_the_plan():
     for st, ST in (("a", "A"), ("b", "B")):
         body = job(f"dnf-{st}")
-        assert f"needs: [prepare, stage-{st}, leader-{st}]" in body and "name: candidate" in body
+        assert f"needs: [prepare, stage-{st}, leader-{st}]" in body and "name: ${{ env.MINE }}candidate" in body
         assert f"dnf --results results --stage {ST} --plan candidate/plan.json" in body
 
 
@@ -867,7 +890,7 @@ def test_every_scoring_job_uses_the_commit_of_main_that_prepare_picked():
     # A merge during a run must not score the claimant and the reigning record with different evaluators.
     prepare = job("prepare")
     assert "main_sha: ${{ steps.main.outputs.sha }}" in prepare
-    checkout, record = prepare.index("ref: main\n"), prepare.index("id: main\n")
+    checkout, record = prepare.index("ref: ${{ inputs.main_sha || 'main' }}\n"), prepare.index("id: main\n")
     assert checkout < record and "run:" not in prepare[checkout:record]  # nothing moves HEAD in between
     names = re.findall(r"^  ([a-z][a-z0-9-]*):\n", WF[WF.index("\njobs:\n"):], re.M)
     assert {"checks", "stage-a", "leader-a", "stage-b", "leader-b", "final"} <= set(names)
@@ -877,7 +900,8 @@ def test_every_scoring_job_uses_the_commit_of_main_that_prepare_picked():
         refs = re.findall(r"^ +ref: (.*)$", body, re.M)
         assert body.count("uses: actions/checkout@") == len(refs), name
         assert refs or "steps: *evaluator" in body, name
-        assert set(refs) <= {"${{ needs.prepare.outputs.main_sha }}"}, name
+        assert set(refs) <= {"${{ needs.prepare.outputs.main_sha }}",
+                             "${{ inputs.main_sha || needs.prepare.outputs.main_sha }}"}, name
     # publish adds the result to the board as it is on main by then.
     assert re.findall(r"^ +ref: (.*)$", job("publish"), re.M) == ["main"]
 
@@ -938,7 +962,7 @@ def test_a_run_started_on_another_official_workflow_is_refused(tmp_path):
 
 def test_publish_checks_that_every_job_used_the_recorded_commit():
     publish = job("publish")
-    assert "MAIN_SHA: ${{ needs.prepare.outputs.main_sha }}" in publish
+    assert "MAIN_SHA: ${{ inputs.main_sha || needs.prepare.outputs.main_sha }}" in publish
     assert re.search(r'official\.py archive --results results .*--commit "\$MAIN_SHA"', publish)
 
 

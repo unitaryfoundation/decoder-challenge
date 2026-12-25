@@ -13,7 +13,7 @@ import math
 
 from site_charts import running_best_svg, time_svg
 from site_data import (CODE_TEXT, REGIMES, TRACK_TITLES, TRACKS, categories, claimed_no_record, draft_baseline,
-                       evidence_level, has_categories, in_regime, is_draft, is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
+                       evidence_level, has_categories, shared_record, in_regime, is_draft, is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
                        replaces_instance_specific, siblings, table_rows, task_budget, task_result, time_multiple, valid_rows)
 from site_exports import bibtex, dataset_json
 from site_limits import DISCORDANCE, POWER, leader_rate, limits
@@ -808,7 +808,7 @@ def entry_page(board, sid):
             P.append(f"<p>DNF: {esc(cl.get('error') or 'no result')}</p>"
                      "<dl class=facts>" + "".join(runner_facts(r)) + "</dl>")
             continue
-        P.append(result_facts(env, task, r))
+        P.append(result_facts(env, task, r, shared_record(board, env, task)))
     P.append(held_out_section(env.get("held_out")))
     P.append(reported_section(env.get("reported")))
     dec = e.get("declared") or {}
@@ -913,13 +913,17 @@ def basis_facts(v):
             f"both bases (at most {pb['margin']:.0%} worse than the leader in each)</dd>")
 
 
-def result_facts(env, task, r):
+def result_facts(env, task, r, shared=None):
     """The fact list of one task result: measured, derived, seed A, seed B and the verdict."""
     cl = r["claimant"]
     po = cl["pooled"]
     ld = (r.get("leader") or {}).get("pooled") or {}
     own = ("; this entry held the record when the run started, and one decode gives both rows"
            if (r.get("leader") or {}).get("same_decode_as") == "claimant" else "")
+    if shared:
+        ld = (shared[1] or {}).get("pooled") or {}
+        own = (f"; decoded once for the baselines of this run, in the result of <code>{esc(shared[0])}</code>"
+               + ("" if shared[1] else ", which is not on the board"))
     d = r.get("derived") or {}
     a = (env.get("stage_a") or {}).get(task) or {}
     v = (env.get("verdicts") or {}).get(task) or {}

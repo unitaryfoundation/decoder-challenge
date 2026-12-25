@@ -1,0 +1,209 @@
+name: official-baselines
+# verify/awaiting_maintainer.py reads the submission ids from this name.
+run-name: official baselines ${{ inputs.entries }}
+
+# One official run of several baselines on one set of shots per task and shard, from suite version 0.2.
+# A maintainer starts it (CONTRIBUTING.md, "The baselines"). official.yml does the decoding, judging and publishing
+# of each baseline, as for any entry, and this workflow adds what they share:
+#
+#   plan      pins main's commit and every baseline's, extracts the submissions and refuses any that is not a
+#             baseline or claims a task, before a shot is drawn. Each reigning record is decoded once in the
+#             run: by the baseline that holds it, or else for the first baseline on the task
+#   shots     draws fresh seeds and samples every shard of every task. The arrays go into an artifact, as
+#             in any official run. The seeds go into this job's output alone, never into an artifact or a log
+#   decode    official.yml up to decide-a, one baseline after another, so at most 20 of the run's shards decode at once,
+#             each in a job and a container of its own. A baseline that fails stops no other
+#   ready     once all of them have ended: the baselines whose decodes are complete
+#   publish   official.yml's final and publish for those: a result, an archive and a pull request each
+#
+# To finish a baseline that failed, rerun the failed jobs: ready then lists only what is not published yet.
+# The other results, seeds included, can be public by then. The baseline's code was fixed before the draw, and the
+# container that runs it has no network.
+on:
+  workflow_dispatch:
+    inputs:
+      entries:
+        description: "each baseline as <pull request>:<full commit SHA>:<submission id>, separated by spaces"
+        required: true
+        type: string
+      rerun:
+        description: a deliberate rerun of baselines whose results are all on main already
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# The same line as the claiming runs: a baseline's run uses as many runners as a claim.
+concurrency:
+  group: official
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      main_sha: ${{ steps.main.outputs.sha }}
+      shared: ${{ steps.shared.outputs.shared }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: the commit of main that every later job uses, and the workflows on it
+        id: main
+        run: |
+          sha=$(git rev-parse HEAD)
+          printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "start the run on main, not on $GITHUB_REF"; exit 1; }
+          if [ "$GITHUB_SHA" != "$sha" ]; then
+            git fetch --quiet --depth=1 origin "$GITHUB_SHA"
+            git diff --exit-code "$GITHUB_SHA" HEAD -- .github/workflows/official.yml .github/workflows/official-baselines.yml \
+              || { echo "the workflows changed on main since this run was started: start a new run"; exit 1; }
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # official.yml's prepare checks each of them again, with everything else it checks of an entry.
+      - name: extract the baselines and plan the run
+        id: shared
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENTRIES: ${{ inputs.entries }}
+        run: |
+          set -f
+          mkdir candidates
+          for entry in $ENTRIES; do
+            printf '%s\n' "$entry" | grep -Exq '[0-9]+:[0-9a-f]{40}:[a-z0-9][a-z0-9-]{0,127}' \
+              || { echo "not <pull request>:<full commit SHA>:<submission id>: $entry"; exit 1; }
+            IFS=: read -r pr sha sid <<< "$entry"
+            head=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json headRefOid -q .headRefOid)
+            [ "$head" = "$sha" ] || { echo "the head of pull request $pr is $head, not $sha"; exit 1; }
+            git fetch --quiet --no-tags origin "pull/$pr/head"
+            git archive "$sha" "submissions/$sid/" | tar -x -C candidates
+          done
+          shared=$(python3 evaluator/official.py shared --candidates candidates --entries "$ENTRIES")
+          echo "$shared"
+          echo "shared=$shared" >> "$GITHUB_OUTPUT"
+
+  shots:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      sealed: ${{ steps.draw.outputs.sealed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.main_sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: pinned environment and suite
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python --require-hashes \
+            -r container/requirements.txt -r suite/requirements-build.txt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          git clone --quiet --filter=blob:none --no-checkout https://github.com/unitaryfoundation/qldpc-challenge "$RUNNER_TEMP/qldpc"
+          .venv/bin/python suite/build.py --board "$RUNNER_TEMP/qldpc"
+      - name: draw the shots
+        id: draw
+        env:
+          SHARED: ${{ needs.plan.outputs.shared }}
+        run: |
+          # With debug logging on, the runner prints every job output, and the seeds are one.
+          [ "${RUNNER_DEBUG:-}" != 1 ] || { echo "debug logging would print the seeds: start the run without it"; exit 1; }
+          tasks=$(python -c "import json, os; print(' '.join(json.loads(os.environ['SHARED'])['tasks']))")
+          python evaluator/evaluate.py draw --tasks $tasks --out shots --seeds "$RUNNER_TEMP/seeds.json"
+          echo "sealed=$(cat "$RUNNER_TEMP/seeds.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots
+          path: shots/
+          retention-days: 30
+
+  # The write permissions of decode and publish are what official.yml's own publish job asks for, and GitHub refuses the
+  # call without them. Every job there but publish holds contents: read, and decode never reaches publish.
+  decode:
+    needs: [plan, shots]
+    # Without its seeds a result could not be published, so nothing is decoded if that output was lost.
+    if: needs.shots.outputs.sealed != ''
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.shared).include }}
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/official.yml
+    with:
+      pr_number: ${{ matrix.pr_number }}
+      commit_sha: ${{ matrix.commit_sha }}
+      submission_id: ${{ matrix.submission_id }}
+      records: ${{ matrix.records }}
+      rerun: ${{ inputs.rerun }}
+      main_sha: ${{ needs.plan.outputs.main_sha }}
+      shared: decode
+
+  ready:
+    needs: [plan, shots, decode]
+    if: ${{ !cancelled() && needs.shots.result == 'success' && needs.decode.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.main_sha }}
+          persist-credentials: false
+      - id: m
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHARED: ${{ needs.plan.outputs.shared }}
+        run: |
+          printf '%s' "$SHARED" > "$RUNNER_TEMP/shared.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[].name' > "$RUNNER_TEMP/artifacts"
+          # publish pushes its branch here before it opens the pull request, so a fork's branch of that name is left out.
+          gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json headRefName,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository | not) | .headRefName' > "$RUNNER_TEMP/branches"
+          matrix=$(python3 evaluator/official.py shared-ready --plan "$RUNNER_TEMP/shared.json" \
+            --artifacts "$RUNNER_TEMP/artifacts" --branches "$RUNNER_TEMP/branches" --run-id "$GITHUB_RUN_ID")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [plan, shots, ready]
+    if: >-
+      !cancelled() && needs.ready.result == 'success'
+      && fromJSON(needs.ready.outputs.matrix).include[0] != null
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.ready.outputs.matrix) }}
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/official.yml
+    with:
+      pr_number: ${{ matrix.pr_number }}
+      commit_sha: ${{ matrix.commit_sha }}
+      submission_id: ${{ matrix.submission_id }}
+      rerun: ${{ inputs.rerun }}
+      main_sha: ${{ needs.plan.outputs.main_sha }}
+      sealed: ${{ needs.shots.outputs.sealed }}
+      shared: publish
+    # The key of the results App, from the environment that official.yml's publish job names. Only this job passes it.
+    secrets:
+      RESULTS_APP_PRIVATE_KEY: ${{ secrets.RESULTS_APP_PRIVATE_KEY }}
