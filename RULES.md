@@ -148,11 +148,22 @@ On a task, an entry is **valid** when:
    The 50 faults are drawn once with a public seed, so every entry gets the same ones. One miss in a group passes, and two fail.
 2. **Output.** It returns correctly shaped output, including on an empty syndrome, and passes a 20-shot smoke check: on `[[72,12,6]]`, on `[[49,1,7]]` for an entry on the surface track only, or on its first declared task for an `instance_specific` entry that declares neither.
 3. **Out-of-suite smoke checks.** If it declares `general`, it fails less often than the all-zeros decoder on 2,000 shots of a distance-3 unrotated surface code. If it also enters `qldpc-memory`, it passes the single-fault check, on 50 faults per group, on the undecomposed `[[30,4,6]]` twisted-torus bivariate bicycle code at p = 0.003. Neither code is in a ranked task, but both are public, as are the shots. Passing shows that the decoder reads a model it is given, not that it works well on unseen codes.
-4. **Determinism.** Identical inputs give identical outputs, and permuting the shots permutes the predictions.
+4. **Determinism.** Identical inputs give identical outputs, and permuting the shots permutes the predictions. From v0.2, an official run also checks this on its own shots ("Decoding shots again", below).
 5. **Time.** It finishes within the cap. In the 1x category of v0.2 it also keeps to the 1x limit ("Time categories", above).
 6. **Better than nothing.** Its LFR is strictly below the all-zeros decoder's on the same shots.
 
 Valid entries are listed on the board.
+
+### Decoding shots again
+
+The smoke check has 20 public shots, which a decoder can recognise. So from v0.2, an official run decodes some of the entry's official shots a second time, and each must get the same prediction as in the scored run. The prediction for a shot may depend only on the model and on that shot, not on the other shots of the call, their number or their order.
+
+- **What runs.** On every task the entry finishes, in the job of the task's first shard on seed A, before the single-shot times: a fresh container decodes a tenth of that shard's shots in both bases, in one call per basis. The evaluator draws the sample and its order at random once the scored run is over.
+- **Its limit.** The entry's own time cap, or half the time the job has left if that is shorter, so that a rerun fits. Where that limit is less than three times what a tenth of the shots should take, the sample is smaller. None of this counts in the entry's time.
+- **What a failure does.** One different prediction fails the determinism check, with no rerun. A second decode that crashes or does not finish is run once more, on the same shots in another fresh container, and the check fails if that also crashes, does not finish or gives a different prediction. As with any validity check, the entry is then not valid on any task, and seed B does not run. If the container does not start, the job stops as an evaluator error and nothing is judged.
+- **What is recorded.** The number of shots, how many differed, the reason for a failure or a rerun and, once the result is final, the seed of the sample. Predictions are not archived, so re-scoring a result keeps this outcome and cannot recompute it.
+
+The leaders' decodes, seed B, the held-out codes and the reported-only tasks are not decoded again.
 
 ## Significant records
 

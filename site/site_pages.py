@@ -660,7 +660,7 @@ def task_page(board, name):
 
 # The checks whose key in the envelope is not what they are called on the page.
 CHECK_NAMES = {"known_answer": "single faults", "unseen_model": "out-of-suite surface code",
-               "out_of_suite_qldpc": "out-of-suite qLDPC code"}
+               "out_of_suite_qldpc": "out-of-suite qLDPC code", "redecode": "official shots decoded again"}
 
 
 def _fault_rates(gate):
