@@ -42,7 +42,7 @@ class FakeDocker:
     def __init__(self, stdout=b"", stderr=b""):
         self.stdout, self.stderr, self.calls, self.logs = stdout, stderr, [], []
 
-    def docker(self, *a):
+    def docker(self, *a, timeout=None):
         self.calls.append(a)
         out = {"run": "cid\n", "inspect": "false\n", "wait": "0\n", "rm": "", "kill": "", "volume": ""}[a[0]]
         if a[:2] == ("inspect", "-f") and "ExitCode" in a[2]:

@@ -259,6 +259,15 @@ def test_missing_checks_json_fails_the_checks_job():
     assert "exists()" not in line
 
 
+def test_every_matrix_leaves_runners_for_other_repositories():
+    # The organization's repositories share 60 hosted runners, and GitHub caps one matrix at a time, not a run (#258).
+    matrices = [name for name in JOBS if "\n    strategy:\n" in job(name)]
+    assert set(matrices) == set(PLANNER) | {"stage-a", "leader-a", "leader-b"}
+    for name in matrices:
+        assert re.findall(r"^      max-parallel: (\d+)$", job(name), re.M) == ["20"], name
+    assert "at most 20 at once" in (ROOT / "RULES.md").read_text()
+
+
 def test_no_job_holds_two_decoders_near_the_cap():
     # The claimant's job runs it alone; the reigning record decodes the same shots in leader-a/leader-b.
     assert "--claimant-only --out out ;;" in WF.split("stage-a|stage-b)")[1].split(";;")[0] + ";;"
