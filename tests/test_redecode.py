@@ -44,14 +44,14 @@ def by_chance(d, call):
 
 @pytest.fixture
 def task(tmp_path, monkeypatch):
-    """`evaluate.py task` with no container: returns the record, and `task.calls` lists every decode."""
+    """`evaluate.py task` with no container: returns the record, and `task.calls` lists every decode. `last` is what
+    a second decode ends in without predictions, on its first `tries` tries."""
     calls = []
 
-    def fake_run(decoder, last):
+    def fake_run(decoder, last, tries):
         def run(self, submission, name, models, dets, cap):
             calls.append(types.SimpleNamespace(dets=dets, cap=cap))
-            again = len(calls) > 1
-            if again and last:
+            if last and 1 < len(calls) <= 1 + tries:
                 return {"preds": None, "wall_seconds": 1.0, "peak_memory_bytes": 1, **last}
             preds = {b: decoder(d.astype(int), len(calls)).astype(bool)[:, None] for b, d in dets.items()}
             return {"status": "exited", "preds": preds, "error": None, "wall_seconds": 100.0, "peak_memory_bytes": 1}
@@ -66,10 +66,10 @@ def task(tmp_path, monkeypatch):
     monkeypatch.setattr(evaluate, "time_single_shots", lambda *a: {})
     monkeypatch.setattr(evaluate, "calibrate_cap", lambda *a: (1000.0, {"wall_seconds": 50.0}))
 
-    def go(decoder=honest, *more, version="0.2.0", stage="A", last=None):
+    def go(decoder=honest, *more, version="0.2.0", stage="A", last=None, tries=2):
         calls.clear()
         monkeypatch.setattr(evaluate, "suite", lambda: {**SUITE, "version": version})
-        monkeypatch.setattr(evaluate.Runner, "run", fake_run(decoder, last))
+        monkeypatch.setattr(evaluate.Runner, "run", fake_run(decoder, last, tries))
         out = tmp_path / f"out{len(list(tmp_path.iterdir()))}"
         assert evaluate.main(["task", "--submission", str(tmp_path), "--decoder", "d:d", "--regime", "general", "--task",
                               TASK, "--stage", stage, "--shots", str(SHOTS), "--claimant-only", "--image", "img",
@@ -107,12 +107,31 @@ def test_the_sample_is_drawn_after_the_scored_run_and_its_seed_is_sealed(task, m
 def test_a_prediction_that_depends_on_more_than_the_shot_fails(task, decoder):
     second = task(decoder)["decoders"]["claimant"]["redecode"]
     assert not second["passed"] and second["differing"] > 0 and "another prediction" in second["reason"]
+    assert len(task.calls) == 2 and "rerun" not in second  # never tried again
 
 
-@pytest.mark.parametrize("last", [{"status": "exited", "error": "exit 1: boom"}, {"status": "timeout", "error": "cap"}])
-def test_a_second_decode_with_no_predictions_fails_and_the_scored_run_stands(task, last):
+NO_PREDICTIONS = [{"status": "exited", "error": "exit 1: boom"}, {"status": "timeout", "error": "cap"}]
+
+
+@pytest.mark.parametrize("last", NO_PREDICTIONS)
+def test_one_crash_or_timeout_is_tried_again_on_the_same_sample(task, last):
+    second = task(last=last, tries=1)["decoders"]["claimant"]["redecode"]
+    assert second == {"passed": True, "shots_per_basis": 70, "wall_seconds": 101.0, "rerun": last["error"], "differing": 0}
+    _, one, two = task.calls
+    assert one.cap == two.cap and all((one.dets[b] == two.dets[b]).all() for b in "xz")
+
+
+@pytest.mark.parametrize("decoder", [positional, transductive, by_size, by_chance])
+def test_a_rerun_that_answers_differently_fails(task, decoder):
+    second = task(decoder, last=NO_PREDICTIONS[1], tries=1)["decoders"]["claimant"]["redecode"]
+    assert not second["passed"] and second["differing"] > 0 and second["rerun"] == "cap" and len(task.calls) == 3
+
+
+@pytest.mark.parametrize("last", NO_PREDICTIONS)
+def test_two_tries_with_no_predictions_fail_and_the_scored_run_stands(task, last):
     cl = task(last=last)["decoders"]["claimant"]
-    assert not cl["redecode"]["passed"] and last["error"] in cl["redecode"]["reason"]
+    assert not cl["redecode"]["passed"] and last["error"] in cl["redecode"]["reason"] and len(task.calls) == 3
+    assert cl["redecode"]["wall_seconds"] == 2.0
     assert not cl["dnf"] and cl["pooled"]["shots"] == 2 * SHOTS
 
 
@@ -143,8 +162,8 @@ def test_a_draft_run_can_ask_for_it_under_any_version(task):
 # ---------------------------------------------------------------- the job's time
 
 def test_the_sample_shrinks_only_when_the_job_is_nearly_full():
-    assert evaluate.redecode_shots(530, 9000, shot_times.JOB_S - 10_350) == 53
-    assert evaluate.redecode_shots(530, 9000, 1800) == 26  # 1,800 s is four times what 5% of 9,000 s takes
+    assert evaluate.redecode_shots(530, 9000, (shot_times.JOB_S - 10_350) / 2) == 53
+    assert evaluate.redecode_shots(530, 9000, 1800) == 35  # 1,800 s is three times what 6.7% of 9,000 s takes
     assert evaluate.redecode_shots(5, 1.0, 1000) == 1
 
 
@@ -153,8 +172,8 @@ def test_the_slowest_job_still_has_time_for_it(name, shots):
     share = evaluate.calibration_shots(shots) / shots
     wall = 9_000 * evaluate.CAP_CEILING
     left = shot_times.JOB_S - wall - evaluate.calibration_timeout(9_000, categories.multiplier(name), share)
-    k = evaluate.redecode_shots(shots, wall, left)
-    assert left > 0 and k >= 10 and k / shots * wall * evaluate.REDECODE_MARGIN <= left
+    k = evaluate.redecode_shots(shots, wall, left / 2)
+    assert left > 0 and k >= 10 and k / shots * wall * evaluate.REDECODE_MARGIN <= left / 2
 
 
 # ---------------------------------------------------------------- the verdict

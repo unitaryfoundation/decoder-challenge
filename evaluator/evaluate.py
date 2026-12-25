@@ -129,9 +129,10 @@ CALIBRATION_MIN_SHOTS = 300
 CAP_CEILING = 1.5
 UNSEEN_SHOTS = 2000
 # From suite version 0.2, the claimant's first shard on seed A decodes a sample of its shots again: one in
-# REDECODE_ONE_IN per basis, or fewer where the job's time left is under REDECODE_MARGIN x what they should take.
+# REDECODE_ONE_IN per basis, or fewer where a try's time is under REDECODE_MARGIN x what they should take. A try
+# that gives no predictions is made once more, so the job's time left is shared between two.
 REDECODE_ONE_IN = 10
-REDECODE_MARGIN = 4
+REDECODE_MARGIN = 3
 # The least a held-out or reported-only decode is given: the reference can take seconds on a small code, and an entry's imports
 # and compilation do not shrink with it.
 HELD_OUT_MIN_CAP_S = 600
@@ -573,9 +574,9 @@ def decode_entry(run, entry, tids, dets, cap_s):
     return run.run(entry["submission"], entry["decoder"], models, {t.split("-")[-2]: dets[t] for t in tids}, cap_s)
 
 
-def redecode_shots(shots, wall_s, left_s):
-    """Shots per basis of the second decode, for a run of `shots` that took wall_s, in a job with left_s to go."""
-    return max(1, int(shots * min(1 / REDECODE_ONE_IN, left_s / (REDECODE_MARGIN * wall_s))))
+def redecode_shots(shots, wall_s, try_s):
+    """Shots per basis of the second decode, for a run of `shots` that took wall_s, where a try may take try_s."""
+    return max(1, int(shots * min(1 / REDECODE_ONE_IN, try_s / (REDECODE_MARGIN * wall_s))))
 
 
 def redecode(run, entry, tids, dets, first, cap_s, used_s, seed):
@@ -584,20 +585,28 @@ def redecode(run, entry, tids, dets, first, cap_s, used_s, seed):
     a shot's place among them or on chance differs here (RULES.md, "Valid entries").
 
     The sample is drawn once the scored run is over, from `seed`, so no decoder can prepare for it. It runs in the
-    same job, on the same CPU, within the entry's cap or what the job has left (it has used used_s). An entry that
-    gives no predictions here gave them before, so that fails too. A container that does not start says nothing
-    of the entry: the job stops, as for any host error."""
-    left = shot_times.JOB_S - used_s
+    same job, on the same CPU, within the entry's cap or half of what the job has left (it has used used_s).
+
+    A crash or a timeout may be the host's, so the same sample is then decoded once more, in another fresh
+    container: `rerun` says why. An entry that gives no predictions twice gave them before, so that fails. A
+    different prediction is never tried again. A container that does not start says nothing of the entry: the job
+    stops, as for any host error."""
+    try_s = (shot_times.JOB_S - used_s) / 2
     shots = len(dets[tids[0]])
-    k = redecode_shots(shots, first["wall_seconds"], left)
+    k = redecode_shots(shots, first["wall_seconds"], try_s)
     rng = np.random.default_rng(seed)
     pick = {t: rng.choice(shots, k, replace=False) for t in tids}
-    r = decode_entry(run, entry, tids, {t: dets[t][pick[t]] for t in tids}, min(cap_s, left))
-    if r.get("status") == "error":
-        raise SystemExit(f"the container of the second decode did not start: {r['error']}")
-    rec = {"passed": False, "shots_per_basis": k, "wall_seconds": r["wall_seconds"]}
-    if r["preds"] is None:
-        return {**rec, "reason": f"no predictions for {2 * k} shots it had decoded: {r['error']}"}
+    rec = {"passed": False, "shots_per_basis": k, "wall_seconds": 0.0}
+    for last in (False, True):
+        r = decode_entry(run, entry, tids, {t: dets[t][pick[t]] for t in tids}, min(cap_s, try_s))
+        if r.get("status") == "error":
+            raise SystemExit(f"the container of the second decode did not start: {r['error']}")
+        rec["wall_seconds"] += r["wall_seconds"]  # over both tries: the single-shot times get what the job has left
+        if r["preds"] is not None:
+            break
+        if last:
+            return {**rec, "reason": f"twice no predictions for {2 * k} shots it had decoded: {r['error']}"}
+        rec["rerun"] = r["error"]
     rec["differing"] = sum(int(np.any(r["preds"][b] != first["preds"][b][pick[t]], axis=1).sum())
                            for t in tids for b in [t.split("-")[-2]])
     if rec["differing"]:
