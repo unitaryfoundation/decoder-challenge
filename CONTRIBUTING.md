@@ -140,6 +140,8 @@ An approved package stays in the image while any entry on the board uses it. If 
 
 The pinned baselines are in `baselines/baselines.py`, with their settings recorded under `baselines` in `suite/suite.json`. `freeze/make_baselines.py` writes each one as an ordinary submission, `submissions/baseline-<name>/`, so it goes through the same pull request, preflight, official run and board as any other entry. Only maintainers may add a submission with `"baseline": true`.
 
+`--relay <setting> --tasks <task> ...` writes one Relay-BP setting that `suite/suite.json` does not pin, as `submissions/baseline-<setting>/`. The setting is a Relay-BP decoder of `baselines/baselines.py`, such as `relay_nconv5`, or a name of the tuning grid, such as `relay_n1_g035_sf`. The tasks must be ranked in the suite in force, so a 1x name works from version 0.2.
+
 From suite version 0.2, the official run of a baseline that holds the initial record of a task decodes it once there, for both rows. `prepare` does this only if the submission's `decoder.py` is exactly what `freeze/make_baselines.py` writes from `baselines/baselines.py` at that commit. If that file changed since, it prints a warning and the record is decoded as well. So write the baselines again after the last change to that file.
 
 The freeze measurements in `freeze/` (timing, the pilot, the main run and the baseline-strength sweep) are run by the `measure` workflow on `measure/` branches. Their receipts stay in the workflow's artifacts and are never committed. `freeze/main_run.json` records the best baseline's figures on each task, which the board uses until that baseline has an official result.

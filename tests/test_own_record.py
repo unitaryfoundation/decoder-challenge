@@ -27,12 +27,12 @@ def set_version(version):
     official.SUITE.write_text(json.dumps(s))
 
 
-def baseline(tmp, claims=()):
+def baseline(tmp, claims=(), attr="relaybp"):
     """The candidate freeze/make_baselines.py writes for the initial record of the qLDPC tasks."""
     c = candidate(tmp, list(claims), sid=BASELINE)
     d = c / "submissions" / BASELINE
     (d / "dec.py").unlink()
-    source = make_baselines.decoder_source("relaybp", 30)
+    source = make_baselines.decoder_source(attr, 30)
     (d / "decoder.py").write_text(source)
     edit(c, sid=BASELINE, baseline=True, decoder="decoder:decoder", artifact={
         "kind": "python-module", "path": "decoder.py", "sha256": official.hashlib.sha256(source.encode()).hexdigest()})
@@ -51,6 +51,15 @@ def test_a_baseline_that_holds_the_records_is_decoded_once(tmp_path, board, caps
     plan = prepare(c, tmp_path, sid=BASELINE)
     assert plan["own_records"] == [TASK, OTHER] == plan["tasks"] and plan["shards"] == {TASK: 16, OTHER: 16}
     assert matrix(tmp_path, capsys) == []
+
+
+@pytest.mark.parametrize("attr", ["relay_nconv1", "relay_n1_g035_sf"])
+def test_so_is_a_fast_relay_bp_baseline(tmp_path, board, attr):  # noqa: F811
+    set_version("0.2.0")
+    leaders = json.loads((board / "leaders.json").read_text())
+    leaders["leaders"][f"{TASK}|initial"]["decoder"] = f"baselines:{attr}"
+    (board / "leaders.json").write_text(json.dumps(leaders))
+    assert prepare(baseline(tmp_path, attr=attr), tmp_path, sid=BASELINE)["own_records"] == [TASK]
 
 
 @pytest.mark.parametrize("version", ["0.1.0", "0.1.3"])

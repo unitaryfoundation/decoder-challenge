@@ -104,7 +104,7 @@
     "suite/transversal_cnot.py": "a8459689215657bd929279ceea15bc567c900cfb6935813266334fc3aaca64f1",
     "freeze/common.py": "60986b3099f347b533ad3de0d7f7a5eba7cce3f719f7976b743eb6f29278bdad",
     "freeze/d1.py": "103e0c2fe5d9c03ee49de928ec4521164835344e4630f27b41df22968aa139d5",
-    "freeze/make_baselines.py": "0aedb8184435fb09d330b810c2681f4e7bb058d38236a060c132e17d675c6748",
+    "freeze/make_baselines.py": "46960c1a364083a8de78276f9fb1ee499a6fb718b6bf47598002a1f813000e5e",
     "freeze/plan.py": "b4751b9cec47ae2fbc7dad7607b72dc3d828fff866bf9b60975cff9cf67910e7",
     "freeze/scout.json": "b254a9313228bb9ac9c72098e1a5fbf23da9f4cee267254117e26d30d8874c43",
     "freeze/scout.py": "d87c29e801e9901c49c66ef3dc002957ef13d0daefb910b13a093652bb380f70",
