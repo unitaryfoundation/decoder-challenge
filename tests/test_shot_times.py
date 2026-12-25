@@ -146,6 +146,7 @@ def small(tmp_path, monkeypatch):
         (tasks / f"{tid}.dem").write_text(str(c.detector_error_model(decompose_errors=True)))
     monkeypatch.setattr(evaluate, "TASKS", tasks)
     monkeypatch.setattr(evaluate, "check_manifest", lambda: None)
+    monkeypatch.setattr(evaluate, "refuse_unsandboxed", lambda *a: None)
     monkeypatch.setattr(evaluate, "calibrate_cap", lambda *a: (60.0, {"predicted_serial_seconds": 6.0}))
     live = evaluate.suite()
     live_manifest = json.loads((ROOT / "suite" / "tasks" / "MANIFEST.json").read_text())

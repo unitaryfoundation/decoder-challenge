@@ -3,7 +3,8 @@
 Every limit honest decoders never need, and hostile ones would use:
 
 - --network=none: no network at all;
-- --read-only root, with a small tmpfs at /tmp; /submission and /inputs are
+- --read-only root, with a small tmpfs at /tmp, noexec, nosuid and nodev by
+  Docker's default and, from suite version 0.2, by name; /submission and /inputs are
   mounted read-only, /out is the only writable mount;
 - /out is a size- and inode-capped tmpfs, never a host directory: the kernel
   refuses with ENOSPC any write past OUT_TMPFS_BYTES in all, or any entry past
@@ -56,6 +57,10 @@ never be judged as complete. Everything copied out belongs to the evaluator's
 user. Nothing a worker does touches the runner's
 disk, and the volume and the holder are removed after every run.
 
+A Docker daemon that stalls is the host's fault, never the entry's. Every docker
+call has a limit, and one that reaches it raises DockerTimeout, which stops the
+job with no result, so there is nothing to judge.
+
 `remove_tree` and `work_dir` clean up after a run. What `_copy_out` writes
 belongs to the evaluator's user, but a tree may still hold what another user
 left (UID 65534, from a run with /out bind-mounted, say) that the evaluator's
@@ -85,6 +90,11 @@ import contract  # noqa: E402
 IMAGE = "decoder-challenge-worker:local"
 SHOT_WORKER = pathlib.Path(__file__).resolve().with_name("shot_worker.py")
 POLL_S = 0.25
+# A docker call takes well under a second, and a few on a loaded host. None below waits for the decoder: `docker
+# wait` is only called once the container has stopped or been killed.
+DOCKER_TIMEOUT_S = 120
+PULL_TIMEOUT_S = 1800  # the first `docker run` of a run (the holder's), which pulls an image not yet here
+STALE_S = 5  # past the deadline, a "still running" asked for longer than this before it is asked for again
 LOG_MAX_SIZE = "4m"  # the container's log file, before Docker truncates it
 LOG_TIMEOUT_S = 60
 STDERR_TAIL_CHARS = 2000
@@ -100,8 +110,9 @@ OUT_COPY_MAX_MEMBERS = 4 * OUT_TMPFS_INODES  # cannot be reached under the inode
 OUT_COUNT_TIMEOUT_S = 60
 COPY_DRAIN_CHUNK = 64 * 1024  # bytes read at a time from what docker cp writes after the archive
 # The holder outlives the worker by at most this much past the wall cap and the copy-out: room for the
-# worker's start, `docker wait`, `docker inspect` and the log read-back (LOG_TIMEOUT_S) on a loaded host.
-HOLDER_MARGIN_S = 600
+# worker's start, two polls, `docker kill`, `docker wait` and `docker inspect`, each at its limit, the log
+# read-back (LOG_TIMEOUT_S) and the count of /out (OUT_COUNT_TIMEOUT_S).
+HOLDER_MARGIN_S = 900
 # `sleep`, plus the `docker exec` that counts /hold's entries: runc's own threads count against the
 # limit while it starts the exec, and 4 is too few for it to start at all. Only trusted commands run here.
 HOLDER_PIDS = 16
@@ -131,16 +142,16 @@ def holder_args(*, volume, name, timeout_s, image=IMAGE):
 
 
 def docker_args(*, decoder, submission, inputs, out_volume, name, memory_mb=4096, cpus=1, pids=64,
-                fsize_bytes=64 * 1024 * 1024, image=IMAGE, shot_worker=None):
+                fsize_bytes=64 * 1024 * 1024, image=IMAGE, shot_worker=None, tmp_options=""):
     """`shot_worker`: None for the image's own worker.py, or the arguments of SHOT_WORKER, which then runs in its
-    place under the same limits, mounted read-only from this checkout."""
+    place under the same limits, mounted read-only from this checkout. `tmp_options`: more mount options for /tmp."""
     script, mount = "/runner/worker.py", []
     if shot_worker is not None:
         script = f"/runner/{SHOT_WORKER.name}"
         mount = ["-v", f"{SHOT_WORKER}:{script}:ro"]
     submission, inputs = (pathlib.Path(p).resolve() for p in (submission, inputs))
     return ["--name", name,
-            "--network=none", "--read-only", "--tmpfs", "/tmp:rw,size=64m,mode=1777",
+            "--network=none", "--read-only", "--tmpfs", f"/tmp:rw,size=64m,mode=1777{tmp_options}",
             "--user", "65534:65534", "--cap-drop=ALL", "--security-opt=no-new-privileges",
             f"--cpus={cpus}", f"--memory={memory_mb}m", f"--memory-swap={memory_mb}m", f"--pids-limit={pids}",
             "--ulimit", f"fsize={fsize_bytes}:{fsize_bytes}",
@@ -154,8 +165,23 @@ def docker_command(**kw):
     return ["docker", "run", "--rm", *docker_args(**kw)]
 
 
-def _docker(*args):
-    return subprocess.run(["docker", *args], capture_output=True, text=True)
+class DockerTimeout(RuntimeError):
+    """Docker did not answer in time: an infrastructure error, which says nothing of the entry."""
+
+
+def _docker(*args, timeout=DOCKER_TIMEOUT_S):
+    try:
+        return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise DockerTimeout(f"infrastructure error: `docker {args[0]}` did not answer within {timeout} s") from None
+
+
+def _docker_cleanup(*args):
+    """A docker call whose failure is logged, never fatal."""
+    try:
+        _docker(*args)
+    except DockerTimeout as e:
+        print(f"cleanup: {e}", file=sys.stderr)
 
 
 def _file_tail(f, nbytes):
@@ -242,6 +268,7 @@ def run(*, timeout_s, out, **kw):
     peak_memory_bytes (the worker's cgroup, which includes what it wrote to the /out tmpfs), and out_error:
     None, or why /out could not be copied out in full (over the contract's byte cap, say). A run
     with an out_error must be refused as if the contract had refused it.
+    Raises DockerTimeout, with no result at all, when Docker stops answering.
     With image="none" the worker runs as a plain subprocess, for tests only.
     """
     if kw.get("image") == UNSANDBOXED:
@@ -252,7 +279,7 @@ def run(*, timeout_s, out, **kw):
         if made.returncode != 0:
             return _not_started(made)
         held = _docker("run", *holder_args(volume=volume, name=holder, timeout_s=timeout_s,
-                                           image=kw.get("image", IMAGE)))
+                                           image=kw.get("image", IMAGE)), timeout=PULL_TIMEOUT_S)
         if held.returncode != 0:
             return _not_started(held)
         r = _run_worker(timeout_s, out_volume=volume, **kw)
@@ -260,27 +287,37 @@ def run(*, timeout_s, out, **kw):
             r["out_error"] = _copy_out(holder, out)
         return r
     finally:
-        _docker("rm", "-f", holder)
-        _docker("volume", "rm", "-f", volume)
+        _docker_cleanup("rm", "-f", holder)
+        _docker_cleanup("volume", "rm", "-f", volume)
 
 
 def _run_worker(timeout_s, **kw):
-    started = _docker("run", "-d", *docker_args(**kw))
-    if started.returncode != 0:
-        return _not_started(started)
-    cid = started.stdout.strip()
-    deadline = time.monotonic() + timeout_s
-    peak, status = None, "exited"
+    cid = kw["name"]  # until Docker gives its id
     try:
+        started = _docker("run", "-d", *docker_args(**kw))
+        if started.returncode != 0:
+            return _not_started(started)
+        cid = started.stdout.strip()
+        answered = time.monotonic()
+        deadline = answered + timeout_s
+        peak, status = None, "exited"
         while True:
             p = _peak(cid)
             peak = p if p is not None else peak
-            if _docker("inspect", "-f", "{{.State.Running}}", cid).stdout.strip() != "true":
-                break
-            if time.monotonic() > deadline:
-                _docker("kill", cid)
-                status = "timeout"
-                break
+            asked = time.monotonic()
+            state = _docker("inspect", "-f", "{{.State.Running}}", cid)
+            if state.returncode == 0:
+                answered = asked
+                if state.stdout.strip() != "true":
+                    break
+                # An answer that took long may be from before the deadline: the container can have finished since.
+                if time.monotonic() > deadline and asked > deadline - STALE_S:
+                    _docker("kill", cid)
+                    status = "timeout"
+                    break
+            elif time.monotonic() - answered > DOCKER_TIMEOUT_S:
+                raise DockerTimeout(f"infrastructure error: `docker inspect` failed for {DOCKER_TIMEOUT_S} s: "
+                                    f"{state.stderr[-300:]}")
             time.sleep(POLL_S)
         _docker("wait", cid)
         fmt = "{{.State.ExitCode}}|{{.State.StartedAt}}|{{.State.FinishedAt}}"
@@ -288,7 +325,7 @@ def _run_worker(timeout_s, **kw):
         wall = (_ts(finish) - _ts(start)).total_seconds()
         stderr = _log_tail(cid)
     finally:
-        _docker("rm", "-f", cid)
+        _docker_cleanup("rm", "-f", cid)
     return {"status": status, "exit": None if status == "timeout" else int(code), "stderr": stderr,
             "wall_seconds": wall, "peak_memory_bytes": peak, "out_error": None}
 
@@ -342,6 +379,7 @@ def _extract_out(stream, out, cap=contract.OUT_CAP_BYTES, max_members=OUT_COPY_M
 
 def _count_out(holder):
     """How many top-level entries the holder's /hold (the worker's /out) holds, or None if it cannot tell.
+    Raises DockerTimeout when Docker does not answer.
 
     Counted inside the holder, which still mounts the tmpfs, so entries `docker cp` leaves out of its
     tar (sockets) are counted too. Bounded by the inode cap, so the answer is one short line.
@@ -352,6 +390,8 @@ def _count_out(holder):
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=OUT_COUNT_TIMEOUT_S)
         n = int(p.stdout.strip()) if p.returncode == 0 else None
+    except subprocess.TimeoutExpired:
+        raise DockerTimeout(f"infrastructure error: `docker exec` did not answer within {OUT_COUNT_TIMEOUT_S} s") from None
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     return n if n is not None and n >= 0 else None  # a length is never negative: an answer that is cannot be trusted
@@ -382,7 +422,8 @@ def _copy_out(holder, out, timeout_s=OUT_COPY_TIMEOUT_S):
     """Stream the holder's /hold (the worker's /out) to the host as a tar and extract it into `out`.
 
     Returns None, or the reason the copy failed or stopped. Bounded in bytes by `_extract_out`, and
-    in time by timeout_s: past it, `docker cp` is killed and the copy fails. It fails closed: a
+    in time by timeout_s: past it, `docker cp` is killed and DockerTimeout is raised, because the worker has
+    stopped and /out is small, so only the host can make the copy slow. It fails closed: a
     `docker cp` that exits non-zero, or a tar whose top-level entries differ in number from what /out
     holds (fewer: Docker skips sockets; more: the count or the copy is wrong), is a reason too, even
     when what did arrive reads as a complete archive. Bytes after the end of the archive are read and
@@ -419,7 +460,7 @@ def _copy_out(holder, out, timeout_s=OUT_COPY_TIMEOUT_S):
         proc.stdout.close()
         proc.wait()
     if timed_out:
-        return f"/out could not be copied out within {timeout_s} s"
+        raise DockerTimeout(f"infrastructure error: /out could not be copied out within {timeout_s} s")
     if reason is not None:
         return reason
     if code != 0:
@@ -496,7 +537,7 @@ def _fix_in_container(path, image):
         subprocess.run(cmd, capture_output=True, text=True, timeout=FIX_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         # The timeout kills only the docker client; the container would keep running.
-        _docker("rm", "-f", name)
+        _docker_cleanup("rm", "-f", name)
         return False
     except (OSError, subprocess.SubprocessError):
         return False
