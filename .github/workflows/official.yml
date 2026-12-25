@@ -19,7 +19,7 @@ run-name: official ${{ inputs.submission_id }}
 #              results pull request is open
 #   checks     the validity checks that need no fresh shots
 #   stage-a    one task and shard per fresh runner: a claimed task is split into suite.json's shards,
-#              at most 40 jobs at once, and the shards are pooled before the test. Fresh seeds, the claimant under that runner's calibrated cap
+#              at most 20 jobs at once, and the shards are pooled before the test. Fresh seeds, the claimant under that runner's calibrated cap
 #   leader-a   the reigning record on the same shots, in its own job under its own runner's cap, so no
 #              job holds two decoders near the cap (a hosted job lasts at most 6 hours)
 #   rerun-a    a DNF claimant, or the DNF reigning record of a claimed task, once more on the same
@@ -353,7 +353,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 40
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps: *evaluator
 
@@ -366,7 +366,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 40
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.prepare.outputs.held_out) }}
     steps: *evaluator
 
@@ -380,7 +380,7 @@ jobs:
     timeout-minutes: 150
     strategy:
       fail-fast: false
-      max-parallel: 40
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.prepare.outputs.reported) }}
     steps: *evaluator
 
@@ -390,7 +390,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 40
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps: *evaluator
 
@@ -427,7 +427,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 40
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.dnf-a.outputs.matrix) }}
     steps: *evaluator
 
@@ -469,7 +469,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 40
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.plan-is-a.outputs.matrix) }}
     steps: *evaluator
 
@@ -500,7 +500,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 40
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.decide-a.outputs.matrix) }}
     steps: *evaluator
 
@@ -513,7 +513,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 40
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.decide-a.outputs.matrix) }}
     steps: *evaluator
 
@@ -554,7 +554,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 40
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.dnf-b.outputs.matrix) }}
     steps: *evaluator
 
@@ -596,7 +596,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 40
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.plan-is-b.outputs.matrix) }}
     steps: *evaluator
 

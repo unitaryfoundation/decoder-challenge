@@ -27,7 +27,7 @@
     ".github/workflows/drift.yml": "eac6e8a33f8525d12d1aa5cb9faa318191ef36b52756ef301b07250157ab614e",
     ".github/workflows/gonogo.yml": "3e3de0709888e245a45027cc9847dcb96cd6c933de8ef93f6398a100943fad0c",
     ".github/workflows/measure.yml": "2f11e36f12723dac5c83b9a0ff0cea237c76be75fe644912438f1867e9ff8962",
-    ".github/workflows/official.yml": "f035644d7c303063967efbd3194f4dfda050698e530e6197f1173cef6bfbb151",
+    ".github/workflows/official.yml": "abcc98efe7ef5dcf04fe3ebfa767ec02e1a5dba41f81bcc87383c70b4a777eb1",
     ".github/workflows/pinned-image.yml": "5ab3e7e3b3d6b9716a95685b34511021988b69f04358d367dc7f8e7bbe7a90cc",
     ".github/workflows/pr-checks.yml": "45027170cbf20d893e86f85a321cdf663e1ea77682e6bfe2da80a82c9fe3337a",
     ".github/workflows/pr-diagnosis.yml": "7ec8cb1539267bbf7c99deb6bc69734d8f5a761c7b7e2ab3e5280e149d9eb776",
