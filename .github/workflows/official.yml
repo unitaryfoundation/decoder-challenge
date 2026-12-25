@@ -21,7 +21,8 @@ run-name: official ${{ inputs.submission_id }}
 #   stage-a    one task and shard per fresh runner: a claimed task is split into suite.json's shards,
 #              at most 20 jobs at once, and the shards are pooled before the test. Fresh seeds, the claimant under that runner's calibrated cap
 #   leader-a   the reigning record on the same shots, in its own job under its own runner's cap, so no
-#              job holds two decoders near the cap (a hosted job lasts at most 6 hours)
+#              job holds two decoders near the cap (a hosted job lasts at most 6 hours). From suite version 0.2,
+#              not for an unclaimed task whose reigning record is the entry itself: stage-a's decode is both
 #   rerun-a    a DNF claimant, or the DNF reigning record of a claimed task, once more on the same
 #              inputs on a fresh runner (planned by dnf-a once stage-a and leader-a are done). A
 #              reigning record still DNF ends the run with a verdict that owes that claim a fresh
@@ -109,6 +110,7 @@ jobs:
       pull-requests: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      leader: ${{ steps.plan.outputs.leader }}
       held_out: ${{ steps.plan.outputs.held_out }}
       reported: ${{ steps.plan.outputs.reported }}
       main_sha: ${{ steps.main.outputs.sha }}
@@ -196,6 +198,8 @@ jobs:
           matrix=$(python3 evaluator/official.py prepare --candidate candidate --id "$SID" --commit "$SHA" \
             --out candidate/plan.json "${rerun[@]}")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          leader=$(python3 evaluator/official.py leader --plan candidate/plan.json)
+          echo "leader=$leader" >> "$GITHUB_OUTPUT"
           held_out=$(python3 evaluator/official.py held-out --plan candidate/plan.json)
           echo "held_out=$held_out" >> "$GITHUB_OUTPUT"
           reported=$(python3 evaluator/official.py reported --plan candidate/plan.json)
@@ -384,20 +388,25 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.reported) }}
     steps: *evaluator
 
+  # Skipped when the entry is itself the reigning record of every task it runs (from suite version 0.2).
   leader-a:
     needs: [prepare, stage-a]
+    if: fromJSON(needs.prepare.outputs.leader).include[0] != null
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
       fail-fast: false
       max-parallel: 20
-      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.prepare.outputs.leader) }}
     steps: *evaluator
 
   # After stage-a and leader-a: a DNF claimant, and the DNF reigning record of a claimed task, each
   # get one rerun on the same inputs on a fresh runner (rerun-a).
   dnf-a:
     needs: [prepare, stage-a, leader-a]
+    if: >-
+      !cancelled() && needs.stage-a.result == 'success'
+      && (needs.leader-a.result == 'success' || fromJSON(needs.prepare.outputs.leader).include[0] == null)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -422,7 +431,9 @@ jobs:
 
   rerun-a:
     needs: [prepare, dnf-a]
-    if: fromJSON(needs.dnf-a.outputs.matrix).include[0] != null
+    if: >-
+      !cancelled() && needs.dnf-a.result == 'success'
+      && fromJSON(needs.dnf-a.outputs.matrix).include[0] != null
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -482,7 +493,8 @@ jobs:
     if: >-
       always() && needs.checks.result == 'success' && (
       (needs.checks.outputs.passed != 'true' && needs.stage-a.result == 'skipped')
-      || (needs.stage-a.result == 'success' && needs.leader-a.result == 'success'
+      || (needs.stage-a.result == 'success'
+      && (needs.leader-a.result == 'success' || fromJSON(needs.prepare.outputs.leader).include[0] == null)
       && needs.plan-is-a.result == 'success'
       && (needs.is-a.result == 'success' || fromJSON(needs.plan-is-a.outputs.matrix).include[0] == null)))
     runs-on: ubuntu-24.04

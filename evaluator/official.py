@@ -2,6 +2,7 @@
 
     python evaluator/official.py prepare --candidate DIR --id ID --commit SHA --out PLAN.json [--rerun] [--unclaimed]
     python evaluator/official.py stage-b --plan PLAN.json --stage-a stage-a.json   # prints a job matrix
+    python evaluator/official.py leader  --plan PLAN.json   # prints a job matrix
     python evaluator/official.py held-out --plan PLAN.json   # prints a job matrix
     python evaluator/official.py reported --plan PLAN.json   # prints a job matrix
     python evaluator/official.py dnf     --results DIR --stage A|B [--plan PLAN.json]   # prints a job matrix
@@ -28,6 +29,10 @@
   The job matrices hold one job per task and shard (plan ``shards``).
   --unclaimed says the run is outside the queue of claiming runs: prepare
   refuses it for an entry that claims a task, and for a baseline.
+  From suite version 0.2, plan ``own_records`` lists the unclaimed tasks whose
+  reigning record is the entry itself: one decode serves both (own_records).
+- leader lists the seed-A decodes of the reigning records: every task and
+  shard but those of ``own_records``.
 - dnf lists the decodes that were DNF at a stage, as a job matrix for the
   rerun on the same inputs on a fresh runner: each task whose claimant was
   DNF (role claimant), and each claimed task whose reigning record was DNF
@@ -191,6 +196,41 @@ def replaces_a_draft(d, sid, suite):
                 and tree_sha256(on_main) == tree_sha256(d) == rec.get("submission_tree_sha256"))
 
 
+def same_decoder(d, sub, lead):
+    """Whether the candidate ``d`` is the decoder that ``lead``, an entry of board/leaders.json, names: the
+    directory on main, unchanged, or the copy freeze/make_baselines.py writes of a pinned baseline."""
+    if lead["submission"] == f"submissions/{lead['id']}":
+        on_main = SUBMISSIONS / lead["id"]
+        return on_main.is_dir() and tree_sha256(on_main) == tree_sha256(d) and lead["decoder"] == sub["decoder"]
+    if not sub.get("baseline") or {f.name for f in d.iterdir()} != {"decoder.py", "submission.json"}:
+        return False
+    sys.path.insert(0, str(ROOT / "freeze"))
+    from make_baselines import decoder_source
+    source = decoder_source(lead["decoder"].split(":", 1)[1], load_suite()["max_iter"])
+    return sub["decoder"] == "decoder:decoder" and (d / "decoder.py").read_text() == source
+
+
+def own_records(d, sub, tasks, claims):
+    """The tasks whose reigning record, in the entry's regime, is the entry itself, from suite version 0.2.
+
+    Its one decode is then also the reigning record's row (evaluate.py own_record). A claimed task is left
+    out: its verdict and its DNF reruns rest on a decode of the reigning record. So is one whose code is not
+    the record's: that one is decoded as for any other entry."""
+    if not categories.in_force(suite_version()):
+        return []
+    leaders, out = load(BOARD / "leaders.json", {"leaders": {}})["leaders"], []
+    for t in tasks:
+        lead = leaders.get(f"{t}|{sub['training_regime']}") or leaders[f"{t}|initial"]
+        if t in claims or lead["id"] != sub["submission_id"]:
+            continue
+        if same_decoder(d, sub, lead):
+            out.append(t)
+        else:
+            print(f"::warning::{lead['id']} holds the record on {t} with other code than this candidate's, so the "
+                  "record is decoded too", file=sys.stderr)
+    return out
+
+
 def cmd_prepare(args):
     if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
         raise SystemExit("--commit must be a full 40-hex commit SHA")
@@ -280,6 +320,9 @@ def cmd_prepare(args):
         names = reported.for_run(plan["tracks"], plan["training_regime"], categories.tasks_of(tasks))
         if names:
             plan["reported"] = names
+    own = own_records(d, sub, tasks, claims)
+    if own:
+        plan["own_records"] = own
     if protocol:
         plan["protocol_rerun"] = protocol
     if free:
@@ -291,6 +334,13 @@ def cmd_prepare(args):
 def shard_jobs(plan, tasks):
     """The job matrix of ``tasks``: one job per task and shard."""
     return [{"task": t, "shard": k} for t in tasks for k in range(plan["shards"][t])]
+
+
+def cmd_leader(args):
+    """The seed-A job matrix of the reigning records: every task and shard but those the entry itself leads."""
+    plan = json.loads(pathlib.Path(args.plan).read_text())
+    own = plan.get("own_records", [])
+    print(json.dumps({"include": shard_jobs(plan, [t for t in plan["tasks"] if t not in own])}))
 
 
 def cmd_stage_b(args):
@@ -616,6 +666,8 @@ def main(argv=None):
     p = sub.add_parser("stage-b")
     p.add_argument("--plan", required=True, help="the run's plan.json (prepare): its shards")
     p.add_argument("--stage-a", required=True, help="adjudicate's stage-a.json")
+    p = sub.add_parser("leader")
+    p.add_argument("--plan", required=True, help="the run's plan.json (prepare): its shards and own_records")
     p = sub.add_parser("held-out")
     p.add_argument("--plan", required=True, help="the run's plan.json (prepare): the codes it drew")
     p = sub.add_parser("reported")
@@ -642,7 +694,7 @@ def main(argv=None):
     if args.cmd == "publish" and bool(args.archive_url) != bool(args.archive_sha256):
         ap.error("--archive-url and --archive-sha256 go together")
     {"prepare": cmd_prepare, "dnf": cmd_dnf, "leader-is": cmd_leader_is, "publish": cmd_publish,
-     "archive": cmd_archive, "stage-b": cmd_stage_b, "held-out": cmd_held_out,
+     "archive": cmd_archive, "stage-b": cmd_stage_b, "leader": cmd_leader, "held-out": cmd_held_out,
      "reported": cmd_reported}[args.cmd](args)
 
 

@@ -30,7 +30,7 @@ def job(name):
 
 JOBS = re.findall(r"^  ([a-z][a-z0-9-]*):\n    (?:runs-on|needs):", WF.split("\njobs:\n", 1)[1], re.M)
 # The jobs that run only when an earlier job's matrix plans them, with that job.
-PLANNER = {"held-out": "prepare", "reported": "prepare", "rerun-a": "dnf-a", "is-a": "plan-is-a", "stage-b": "decide-a", "rerun-b": "dnf-b", "is-b": "plan-is-b"}
+PLANNER = {"leader-a": "prepare", "held-out": "prepare", "reported": "prepare", "rerun-a": "dnf-a", "is-a": "plan-is-a", "stage-b": "decide-a", "rerun-b": "dnf-b", "is-b": "plan-is-b"}
 B_JOBS = {"stage-b", "leader-b", "dnf-b", "rerun-b", "plan-is-b", "is-b"}
 
 
@@ -88,7 +88,7 @@ def simulate(planned=(), checks_pass=True, forced=None):
             outputs[name, "passed"] = str(checks_pass).lower()
         for target, planner in PLANNER.items():
             if planner == name:
-                outputs[name, {"held-out": "held_out", "reported": "reported"}.get(target, "matrix")] = json.dumps({"include": [{"task": "t", "shard": 0}] if target in planned else []})
+                outputs[name, {"leader-a": "leader", "held-out": "held_out", "reported": "reported"}.get(target, "matrix")] = json.dumps({"include": [{"task": "t", "shard": 0}] if target in planned else []})
     return results
 
 
@@ -96,8 +96,8 @@ PLANS = [{j for k, j in enumerate(PLANNER) if n >> k & 1} for n in range(2 ** le
 
 
 def expected_jobs(planned):
-    out = {"prepare", "checks", "stage-a", "leader-a", "dnf-a", "plan-is-a", "decide-a", "final", "publish"}
-    out |= planned & {"held-out", "reported", "rerun-a", "is-a"}
+    out = {"prepare", "checks", "stage-a", "dnf-a", "plan-is-a", "decide-a", "final", "publish"}
+    out |= planned & {"leader-a", "held-out", "reported", "rerun-a", "is-a"}
     if "stage-b" in planned:
         out |= {"stage-b", "leader-b", "dnf-b", "plan-is-b"} | planned & {"rerun-b", "is-b"}
     return out
@@ -262,7 +262,7 @@ def test_missing_checks_json_fails_the_checks_job():
 def test_every_matrix_leaves_runners_for_other_repositories():
     # The organization's repositories share 60 hosted runners, and GitHub caps one matrix at a time, not a run (#258).
     matrices = [name for name in JOBS if "\n    strategy:\n" in job(name)]
-    assert set(matrices) == set(PLANNER) | {"stage-a", "leader-a", "leader-b"}
+    assert set(matrices) == set(PLANNER) | {"stage-a", "leader-b"}
     for name in matrices:
         assert re.findall(r"^      max-parallel: (\d+)$", job(name), re.M) == ["20"], name
     assert "at most 20 at once" in (ROOT / "RULES.md").read_text()
@@ -750,6 +750,7 @@ def test_the_plan_step_writes_the_matrix_and_passes_no_rerun_by_default(tmp_path
     assert p.returncode == 0, p.stderr
     outputs = dict(line.split("=", 1) for line in out.splitlines())
     assert json.loads(outputs["matrix"])["include"]
+    assert outputs["leader"] == outputs["matrix"]  # the reigning records decode every shard the entry does
     # Nothing is drawn or reported before suite version 0.2.
     assert json.loads(outputs["held_out"]) == json.loads(outputs["reported"]) == {"include": []}
     assert json.loads((tmp_path / "candidate" / "plan.json").read_text())["rerun"] is False

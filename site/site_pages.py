@@ -918,6 +918,8 @@ def result_facts(env, task, r):
     cl = r["claimant"]
     po = cl["pooled"]
     ld = (r.get("leader") or {}).get("pooled") or {}
+    own = ("; this entry held the record when the run started, and one decode gives both rows"
+           if (r.get("leader") or {}).get("same_decode_as") == "claimant" else "")
     d = r.get("derived") or {}
     a = (env.get("stage_a") or {}).get(task) or {}
     v = (env.get("verdicts") or {}).get(task) or {}
@@ -930,7 +932,7 @@ def result_facts(env, task, r):
     F = ["<dl class=facts>",
          f"<dt>Block LFR</dt><dd>{lfr_pct(po['lfr'])} ({po['failures']:,} / {po['shots']:,}; 95% {interval(po)})</dd>",
          f"<dt>Per basis</dt><dd>{per_basis(r).replace('<br>', ' &middot; ')}</dd>",
-         f"<dt>Reigning record, same shots</dt><dd>{_counts(ld)}</dd>",
+         f"<dt>Reigning record, same shots</dt><dd>{_counts(ld)}{own}</dd>",
          f"<dt>Wall-clock</dt><dd>{wall}, measured by the evaluator"
          + (f"; {times(mult)} serial BP+LSD-0 in the same job" if mult is not None else "") + "</dd>",
          time_facts(r, v),
