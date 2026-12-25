@@ -1,6 +1,76 @@
 # The four new ranked codes of v0.2: budgets, caps, baselines and tuning (issue #215)
 
-**Status: draft, 24 December 2026.** The tasks are defined in `suite/next.json` and their circuits and models are pinned and pass `emlint`. The shot budgets, caps and baselines below are **estimates**. Relay-BP has not been tuned on these codes yet: the runs are prepared in `freeze/scout_ranked.json` and have not been started.
+**Status: draft, 25 December 2026.** The tasks are defined in `suite/next.json` and their circuits and models are pinned and pass `emlint`. The shot budgets, caps and baselines below under "Proposal" are the **estimates** made before any tuning, and `suite/next.json` still holds them. The tuning and a first container timing are done, and their results come first.
+
+**Decided on 25 December 2026.** The confirm run is skipped: the picks below are used as they are, because the official baseline runs measure them on fresh shots anyway. `[[90,4,9]]` is ranked at 1x only.
+
+## Results of the tuning and the timing
+
+Both runs finished on 25 December 2026 with no failed job. The tuning decoded the same 1,000 shots per basis with every setting. The summaries are `results/ranked-scout-summary.json` and `results/ranked-timing-summary.json`.
+
+**These counts favor the settings they pick**, because each pick is the best of 10 to 14 on the same shots. They choose the starting baselines, and are not failure rates to publish.
+
+### Proposed picks
+
+Failures are out of 2,000 shots, with 95% Wilson intervals. Time is the mean relative to serial BP+LSD-0 in the same jobs, and the range is over the 20 jobs.
+
+| Task | Category | Pick | Failures | Failure rate | Time | Serial BP+LSD-0 |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| `[[102,8,6]]` | 1x | `relay_n1_g035_sf` | 55 | 2.1% to 3.6% | 0.12 (0.06 to 0.23) | 96 |
+| `[[130,14,6]]` | 1x | `relay_n1_g010_bb` | 46 | 1.7% to 3.1% | 0.28 (0.14 to 0.60) | 55 |
+| `[[90,4,9]]` | 1x | `relay_n1_g035_sf` | 18 | 0.6% to 1.4% | 0.31 (0.13 to 0.47) | 53 |
+| `[[104,30,8]]` | 1x | `relay_n1_g035_sf` | 88 | 3.6% to 5.4% | 0.34 (0.17 to 0.52) | 234 |
+| `[[102,8,6]]` | 10x | `relay_n30_g010_sf` | 30 | 1.1% to 2.1% | 3.70 (2.27 to 4.69) | 96 |
+| `[[130,14,6]]` | 10x | `relay_n30_g010_bb` (`relaybp`) | 23 | 0.8% to 1.7% | 3.94 (2.94 to 5.01) | 55 |
+| `[[90,4,9]]` | 10x | `relay_n30_g010_sf` | 10 | 0.3% to 0.9% | 4.30 (3.74 to 5.03) | 53 |
+
+Every pick is well inside its time limit.
+
+### What the tuning separates, and what it does not
+
+The pairs are shots on which only the first or only the second setting failed, with a two-sided exact test. The p-values are not corrected for the number of settings compared.
+
+- **`[[102,8,6]]` at 1x:** the pick and `relay_n1_g035_bb` (`relay_nconv1`) are tied, 55 to 54 failures (25 against 24, p = 1.0), and so is `relay_n1_g010_bb` with 57. The pick is about four times faster than `relay_nconv1`. All three beat serial BP+LSD-0 clearly.
+- **`[[102,8,6]]` at 10x:** the pick leads `relaybp` by 30 to 41 (14 against 25, p = 0.11), so this is not settled. `relay_n10_g010_bb`, `relay_n30_g035_bb` and `relay_n50_g010_bb` failed on 43 each (p = 0.05 to 0.06).
+- **`[[130,14,6]]` at 1x:** no setting is shown to beat serial BP+LSD-0. The pick has 46 failures to its 55 (23 against 32, p = 0.28). `relay_nconv1`, the baseline proposed below, has 67 and is worse than the pick (17 against 38, p = 0.006).
+- **`[[130,14,6]]` at 10x:** `relaybp` with 23, `relay_n50_g010_bb` with 26, `relay_n10_g010_bb` with 27 and `relay_n30_g010_sf` with 28 cannot be separated (p = 0.34 to 0.41).
+- **`[[90,4,9]]` at 1x:** the clearest result. The pick beats serial BP+LSD-0 by 18 to 53 (8 against 43, p < 0.001) and `relay_nconv1` by 18 to 44 (6 against 32, p < 0.001).
+- **`[[90,4,9]]` at 10x:** the pick leads the 1x pick by 10 to 18 (3 against 11, p = 0.06), so the extra time is not yet shown to help. `relaybp` failed on 81 shots, more than serial BP+LSD-0.
+- **`[[104,30,8]]`:** `relay_n1_g035_sf` with 88 and `relay_nconv1` with 89 are tied (38 against 39, p = 1.0), and `relay_n1_g065_bb` and `relay_n1_g010_bb` are not separated from them either. `relaybp` had 94 failures at 3.98x, so nothing here argues for a 10x category on this code.
+
+### What the confirm stage would have run
+
+Skipped by decision, to save runner time. The list stays in `freeze/scout_ranked.json`.
+
+The picks, `relay_n1_g035_sf` on every code, `relay_nconv1` where it is tied, `relaybp` on `[[102,8,6]]`, and the two faster rivals on `[[130,14,6]]` at 10x. `relay_n50_g010_bb` is left out: it costs 1.4 times `relaybp` and led nowhere. That is 80 jobs and about 35 core-hours, at the times measured here. With 4,000 shots per setting it can still leave ties open. In a tie, I propose the faster setting.
+
+### Shot budgets from the container timing
+
+Time per shot is the median of five jobs in the worker container, and the budgets follow the rule below (6,000 s at 1x, 900 s at 10x, both bases).
+
+| Task | Seconds per shot (range) | Shots per basis at 1x | at 10x | Proposed before, 1x and 10x |
+| --- | ---: | ---: | ---: | ---: |
+| `[[102,8,6]]` | 0.80 (0.56 to 0.82) | 3,750 | 560 | 3,500 and 530 |
+| `[[130,14,6]]` | 0.66 (0.60 to 0.79) | 4,570 | 680 | 4,600 and 690 |
+| `[[90,4,9]]` | 1.57 (1.34 to 1.72) | 1,900 | 285 | 2,100 and 320 |
+| `[[104,30,8]]` | 4.04 (2.88 to 4.52) | 740 | not ranked | 750 |
+
+In the container `relay_nconv1` took 0.85 to 1.15 times serial BP+LSD-0's time on `[[90,4,9]]`, so it would not reliably fit the 1x limit there. The new picks have not been timed in the container.
+
+### Better baselines make small reductions harder to detect
+
+Fewer failures leave less to compare. At the picks' failure rates and the budgets above, the smallest detectable reduction is:
+
+| Task | 1x | 10x |
+| --- | ---: | ---: |
+| `[[102,8,6]]` | 7% | 24% |
+| `[[130,14,6]]` | 7% | 24% |
+| `[[90,4,9]]` | 17% | **57%** |
+| `[[104,30,8]]` | 12% | not ranked |
+
+This uses `mde` of `site/site_limits.py` with r = 1, 16 shards and a level of 0.01 split over 8 tasks at 1x and 7 at 10x. Unlike the table below it includes the 5% bar and the replication step.
+
+**`[[90,4,9]]` is therefore ranked at 1x only.** At 0.5% it would have about 46 failures in a whole official run. A new decoder would have to remove more than half of them. The rate itself is uncertain (0.3% to 0.9%). The alternative, a higher error rate, would have needed a new tuning.
 
 ## Proposal
 
@@ -57,12 +127,12 @@ The container timing also ran once locally, on `[[130,14,6]]` with 100 shots per
 
 ## Runs still needed
 
-None has been started. They must wait until the official v0.1 runs have finished, and for the maintainer's approval. Start them from `main` once this is merged:
+The first two finished on 25 December 2026. The third will not be run. [RUNS.md](RUNS.md) joins them with the other v0.2 runs, sets their order and holds their status. The stages are:
 
 ```sh
-gh workflow run scout.yml --ref main -f stage=scout   -f config=scout_ranked
-gh workflow run scout.yml --ref main -f stage=timing  -f config=scout_ranked
-gh workflow run scout.yml --ref main -f stage=confirm -f config=scout_ranked   # after the picks are filled in
+gh workflow run scout.yml --ref claude/v02-long-run -f stage=scout   -f config=scout_ranked
+gh workflow run scout.yml --ref claude/v02-long-run -f stage=timing  -f config=scout_ranked
+gh workflow run scout.yml --ref claude/v02-long-run -f stage=confirm -f config=scout_ranked   # skipped
 ```
 
 | Stage | What it does | Jobs | Estimated core-hours |
@@ -79,6 +149,6 @@ About 130 core-hours in all, and up to 195. Of the first stage, `[[90,4,9]]` tak
 
 ## Not verified
 
-- No time here was measured in the worker container on a GitHub runner.
-- Whether a tuned Relay-BP beats serial BP+LSD-0 on `[[90,4,9]]`, in either category.
+- The time of the new picks in the worker container. Only serial BP+LSD-0, `relay_nconv1` and `relaybp` were timed there.
+- The picks' failure rates on fresh shots.
 - Other known methods, such as PanDEMonium or higher-order BP+OSD, were not run on these codes. #218 tracks that check.

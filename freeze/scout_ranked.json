@@ -1,5 +1,5 @@
 {
- "_comment": "Tuning, confirming and timing Relay-BP on the four new ranked codes of v0.2 (issue #215), run by `freeze/scout.py --config freeze/scout_ranked.json`. Same form as scout.json, and as unofficial: nothing in v0.1 reads it. scout: every setting a code's list names, on the same fresh shots. confirm: the picks, on other fresh shots; its lists are filled in from the scout stage, and until then it plans no job. timing: serial BP+LSD-0 and the picks in the worker container, for the shot budgets and caps. 104-30-8 is ranked in the 1x category only, so it gets the settings that may fit there, and relay_n30_g010_bb, which the first scouting ran at 0.0025 only. Settings are named as sweep.tune_name does: relay_n<stop_nconv>_g<gamma0 x 100>_<interval>, then _l<relay legs> where that is not 300. relay_n1_g035_bb is baselines.relay_nconv1 and relay_n30_g010_bb is the pinned relaybp.",
+ "_comment": "Tuning, confirming and timing Relay-BP on the four new ranked codes of v0.2 (issue #215), run by `freeze/scout.py --config freeze/scout_ranked.json`. Same form as scout.json, and as unofficial: nothing in v0.1 reads it. scout: every setting a code's list names, on the same fresh shots. confirm: the picks of the scout stage and their closest rivals, on other fresh shots (scouting/v02/RANKED.md says why these). timing: serial BP+LSD-0 and the picks in the worker container, for the shot budgets and caps. 104-30-8 is ranked in the 1x category only, so it gets the settings that may fit there, and relay_n30_g010_bb, which the first scouting ran at 0.0025 only. Settings are named as sweep.tune_name does: relay_n<stop_nconv>_g<gamma0 x 100>_<interval>, then _l<relay legs> where that is not 300. relay_n1_g035_bb is baselines.relay_nconv1 and relay_n30_g010_bb is the pinned relaybp.",
  "seed_range": "v02_tune",
  "reference": "bplsd0",
  "decoders": {
@@ -35,8 +35,13 @@
   "chunk": 100,
   "chunks": 20,
   "chunks_per_job": 2,
-  "rates": {},
-  "decoders": {}
+  "rates": {"102-8-6": [0.0035], "130-14-6": [0.003], "90-4-9": [0.004], "104-30-8": [0.003]},
+  "decoders": {
+   "102-8-6": ["relay_n1_g035_sf", "relay_n1_g035_bb", "relay_n30_g010_sf", "relay_n30_g010_bb"],
+   "130-14-6": ["relay_n1_g010_bb", "relay_n1_g035_sf", "relay_n30_g010_bb", "relay_n10_g010_bb", "relay_n30_g010_sf"],
+   "90-4-9": ["relay_n1_g035_sf", "relay_n30_g010_sf"],
+   "104-30-8": ["relay_n1_g035_sf", "relay_n1_g035_bb"]
+  }
  },
  "timing": {
   "repeats": 5,

@@ -64,12 +64,12 @@ A screen of 14 settings on 101 shots set the tuning grid. It had too few failure
 
 ## Runs still needed
 
-None has been started. They must wait until the official v0.1 runs have finished, and for the maintainer's approval. Start them from `main` once this is merged:
+None has been started, and each needs a maintainer's approval. [RUNS.md](RUNS.md) joins them with the other v0.2 runs, sets their order and holds their status. The stages are:
 
 ```sh
-gh workflow run scout.yml --ref main -f stage=scout   -f config=scout_color
-gh workflow run scout.yml --ref main -f stage=timing  -f config=scout_color
-gh workflow run scout.yml --ref main -f stage=confirm -f config=scout_color   # after the picks are filled in
+gh workflow run scout.yml --ref claude/v02-long-run -f stage=scout   -f config=scout_color
+gh workflow run scout.yml --ref claude/v02-long-run -f stage=timing  -f config=scout_color
+gh workflow run scout.yml --ref claude/v02-long-run -f stage=confirm -f config=scout_color   # after the picks are filled in
 ```
 
 | Stage | What it does | Jobs | Estimated core-hours |
