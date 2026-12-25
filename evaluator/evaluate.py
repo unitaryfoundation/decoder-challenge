@@ -27,7 +27,7 @@ makes the task DNF: partial results are never scored.
   claimant in one container under that cap, and writes the task's result.
   An official run decodes the reigning record on the same shots in a job of
   its own (--leader-only, on the archived inputs), under its own runner's
-  cap; without --claimant-only, as in development, both run here. A DNF
+  cap, unless the entry is that record itself (own_record); without --claimant-only, as in development, both run here. A DNF
   claimant or reigning record is decoded once more on the same inputs on a
   fresh runner (--inputs-from, with --claimant-only or --leader-rerun). From
   suite version 0.2, the claimant's first shard on seed A then also times the
@@ -1004,6 +1004,18 @@ def load_results(results, stage, expect=None, shards=None):
     return _by_task(out, stage, shards or {})
 
 
+def own_record(r):
+    """`r`, a task's result whose reigning record is the entry itself (official.py own_records), with the
+    entry's decode as the reigning record's row too. After the DNF reruns, so the two rows always agree. The
+    row says whose decode it is; the shards, times and CPU stay with the claimant's."""
+    cl = r["decoders"]["claimant"]
+    if r["leader"] != cl["id"] or "leader" in r["decoders"]:
+        raise SystemExit(f"{r['task']}: the plan says the entry is the reigning record, and the results do not: they "
+                         f"name {r['leader']!r}" + (", with a decode of its own" if "leader" in r["decoders"] else ""))
+    row = {k: cl[k] for k in ("id", "dnf", "error", "timed_out", "bases", "pooled") if k in cl}
+    return dict(r, decoders=dict(r["decoders"], leader=dict(row, same_decode_as="claimant")))
+
+
 def _by_task(units, stage, shards):
     """{task: result} from {(task, shard): result}. A task with results must have every shard the plan
     gives it, each once, on shots of its own."""
@@ -1316,6 +1328,7 @@ def cmd_adjudicate(args):
     claim = json.loads(pathlib.Path(args.claim).read_text())
     shards = claim.get("shards") or {}
     a = load_results(args.results, "A", shards=shards)
+    a.update({t: own_record(a[t]) for t in claim.get("own_records", []) if t in a})
     s = suite()
     # A rescored result keeps the family it was published with: a later suite version ranks more tasks, and a
     # larger family would test an old claim at a stricter level.
