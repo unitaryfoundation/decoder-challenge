@@ -1,12 +1,14 @@
 # The four new ranked codes of v0.2: budgets, caps, baselines and tuning (issue #215)
 
-**Status: draft, 25 December 2026.** The tasks are defined in `suite/next.json` and their circuits and models are pinned and pass `emlint`. The shot budgets, caps and baselines below under "Proposal" are the **estimates** made before any tuning, and `suite/next.json` still holds them. The tuning and a first container timing are done, and their results come first. The picks still have to be confirmed on fresh shots.
+**Status: draft, 25 December 2026.** The tasks are defined in `suite/next.json` and their circuits and models are pinned and pass `emlint`. The shot budgets, caps and baselines below under "Proposal" are the **estimates** made before any tuning, and `suite/next.json` still holds them. The tuning and a first container timing are done, and their results come first.
+
+**Decided on 25 December 2026.** The confirm run is skipped: the picks below are used as they are, because the official baseline runs measure them on fresh shots anyway. `[[90,4,9]]` is ranked at 1x only.
 
 ## Results of the tuning and the timing
 
 Both runs finished on 25 December 2026 with no failed job. The tuning decoded the same 1,000 shots per basis with every setting. The summaries are `results/ranked-scout-summary.json` and `results/ranked-timing-summary.json`.
 
-**These counts favor the settings they pick**, because each pick is the best of 10 to 14 on the same shots. They choose what to confirm on fresh shots, and are not failure rates to publish.
+**These counts favor the settings they pick**, because each pick is the best of 10 to 14 on the same shots. They choose the starting baselines, and are not failure rates to publish.
 
 ### Proposed picks
 
@@ -36,7 +38,9 @@ The pairs are shots on which only the first or only the second setting failed, w
 - **`[[90,4,9]]` at 10x:** the pick leads the 1x pick by 10 to 18 (3 against 11, p = 0.06), so the extra time is not yet shown to help. `relaybp` failed on 81 shots, more than serial BP+LSD-0.
 - **`[[104,30,8]]`:** `relay_n1_g035_sf` with 88 and `relay_nconv1` with 89 are tied (38 against 39, p = 1.0), and `relay_n1_g065_bb` and `relay_n1_g010_bb` are not separated from them either. `relaybp` had 94 failures at 3.98x, so nothing here argues for a 10x category on this code.
 
-### What the confirm stage runs
+### What the confirm stage would have run
+
+Skipped by decision, to save runner time. The list stays in `freeze/scout_ranked.json`.
 
 The picks, `relay_n1_g035_sf` on every code, `relay_nconv1` where it is tied, `relaybp` on `[[102,8,6]]`, and the two faster rivals on `[[130,14,6]]` at 10x. `relay_n50_g010_bb` is left out: it costs 1.4 times `relaybp` and led nowhere. That is 80 jobs and about 35 core-hours, at the times measured here. With 4,000 shots per setting it can still leave ties open. In a tie, I propose the faster setting.
 
@@ -66,7 +70,7 @@ Fewer failures leave less to compare. At the picks' failure rates and the budget
 
 This uses `mde` of `site/site_limits.py` with r = 1, 16 shards and a level of 0.01 split over 8 tasks at 1x and 7 at 10x. Unlike the table below it includes the 5% bar and the replication step.
 
-**`[[90,4,9]]` at 10x needs a decision before v0.2.** At 0.5% it would have about 46 failures in a whole official run. A new decoder would have to remove more than half of them. The rate itself is uncertain (0.3% to 0.9%), so the confirm run should come first. The choices are then a higher error rate, which needs a new tuning, or ranking the code at 1x only.
+**`[[90,4,9]]` is therefore ranked at 1x only.** At 0.5% it would have about 46 failures in a whole official run. A new decoder would have to remove more than half of them. The rate itself is uncertain (0.3% to 0.9%). The alternative, a higher error rate, would have needed a new tuning.
 
 ## Proposal
 
@@ -123,12 +127,12 @@ The container timing also ran once locally, on `[[130,14,6]]` with 100 shots per
 
 ## Runs still needed
 
-The first two finished on 25 December 2026. The third has its picks and needs a maintainer's approval. [RUNS.md](RUNS.md) joins them with the other v0.2 runs, sets their order and holds their status. The stages are:
+The first two finished on 25 December 2026. The third will not be run. [RUNS.md](RUNS.md) joins them with the other v0.2 runs, sets their order and holds their status. The stages are:
 
 ```sh
 gh workflow run scout.yml --ref claude/v02-long-run -f stage=scout   -f config=scout_ranked
 gh workflow run scout.yml --ref claude/v02-long-run -f stage=timing  -f config=scout_ranked
-gh workflow run scout.yml --ref claude/v02-long-run -f stage=confirm -f config=scout_ranked   # not started
+gh workflow run scout.yml --ref claude/v02-long-run -f stage=confirm -f config=scout_ranked   # skipped
 ```
 
 | Stage | What it does | Jobs | Estimated core-hours |
