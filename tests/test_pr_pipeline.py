@@ -335,14 +335,19 @@ def test_workflow_trust_boundary(path):
     else:
         assert "pull_request_target" not in text
     assert re.search(r"^permissions:\n  contents: read\n", text, re.M), "default permissions must be read-only"
-    for uses in re.findall(r"uses:\s*(\S+)", text):
+    # A workflow of this repository, called by its path, runs at the caller's own commit: one caller, one callee.
+    local = ["./.github/workflows/official.yml"] * 2 if path.name == "official-baselines.yml" else []
+    assert re.findall(r"uses:\s*(\./\S*)", text) == local
+    for uses in re.findall(r"uses:\s*(?!\./)(\S+)", text):
         assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", uses), f"action not pinned by commit: {uses}"
     assert text.count("persist-credentials: false") == text.count("actions/checkout@")
     assert "enable-cache: true" not in text
     assert text.count("enable-cache: false") == text.count("astral-sh/setup-uv@")
     # The one secret: the results App's key, in the environment that only official.yml's publish job names
     # (tests/test_official_workflow.py holds it there).
-    secrets = ["secrets.RESULTS_APP_PRIVATE_KEY"] if path.name == "official.yml" else []
+    # official-baselines.yml passes it to the call that publishes, so both files also have a `secrets:` key.
+    secrets = (["secrets:", "secrets.RESULTS_APP_PRIVATE_KEY"]
+               if path.name in ("official.yml", "official-baselines.yml") else [])
     assert re.findall(r"\bsecrets\b[^\s}]*", re.sub(r"#.*", "", text)) == secrets
     # Untrusted event text reaches scripts only through the environment.
     for field in ("github.event.pull_request.body", "github.event.pull_request.title", "github.head_ref"):
