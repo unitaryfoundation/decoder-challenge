@@ -30,9 +30,10 @@ makes the task DNF: partial results are never scored.
   cap; without --claimant-only, as in development, both run here. A DNF
   claimant or reigning record is decoded once more on the same inputs on a
   fresh runner (--inputs-from, with --claimant-only or --leader-rerun). From
-  suite version 0.2, the claimant's first shard on seed A then also times the
-  entry one shot at a time (evaluator/shot_times.py), after its result is
-  written: reported only. The detection events and observables are archived as .npy files
+  suite version 0.2, the claimant's first shard on seed A also decodes a
+  random sample of its shots again in a fresh container (redecode), and then
+  times the entry one shot at a time (evaluator/shot_times.py), after its
+  result is written: reported only. The detection events and observables are archived as .npy files
   with their SHA-256. The seed is written only to the sealed part of the
   result, never to arguments, the environment or the log.
 - held-out: one code of the public held-out pool (evaluator/held_out.py), for a
@@ -49,7 +50,8 @@ makes the task DNF: partial results are never scored.
   has one category and 4 tasks) and the 5% bar, and lists the tasks that go on to
   seed B. At `final` it adds the seed-B replication test and the pooled 5%
   bar (and, from suite version 0.2, the condition that neither basis is more
-  than 5% worse than the leader's), and writes the result envelope with its SHA-256. The envelope lists
+  than 5% worse than the leader's; an entry whose second decode differed fails
+  the checks), and writes the result envelope with its SHA-256. The envelope lists
   every protocol rerun (protocol_reruns), and the claimed tasks whose
   reigning record stayed DNF, which are owed a fresh seed pair
   (fresh_seed_pair_tasks; see official.py prepare). It refuses to go on when
@@ -126,6 +128,10 @@ CALIBRATION_MIN_SHOTS = 300
 # flagged.
 CAP_CEILING = 1.5
 UNSEEN_SHOTS = 2000
+# From suite version 0.2, the claimant's first shard on seed A decodes a sample of its shots again: one in
+# REDECODE_ONE_IN per basis, or fewer where the job's time left is under REDECODE_MARGIN x what they should take.
+REDECODE_ONE_IN = 10
+REDECODE_MARGIN = 4
 # The least a held-out or reported-only decode is given: the reference can take seconds on a small code, and an entry's imports
 # and compilation do not shrink with it.
 HELD_OUT_MIN_CAP_S = 600
@@ -556,6 +562,38 @@ def decode_entry(run, entry, tids, dets, cap_s):
     return run.run(entry["submission"], entry["decoder"], models, {t.split("-")[-2]: dets[t] for t in tids}, cap_s)
 
 
+def redecode_shots(shots, wall_s, left_s):
+    """Shots per basis of the second decode, for a run of `shots` that took wall_s, in a job with left_s to go."""
+    return max(1, int(shots * min(1 / REDECODE_ONE_IN, left_s / (REDECODE_MARGIN * wall_s))))
+
+
+def redecode(run, entry, tids, dets, first, cap_s, used_s, seed):
+    """Decode a random sample of the shots again, in random order and in a fresh container, and compare each
+    prediction with the one in the scored run (`first`). An answer that depends on the other shots of the call, on
+    a shot's place among them or on chance differs here (RULES.md, "Valid entries").
+
+    The sample is drawn once the scored run is over, from `seed`, so no decoder can prepare for it. It runs in the
+    same job, on the same CPU, within the entry's cap or what the job has left (it has used used_s). An entry that
+    gives no predictions here gave them before, so that fails too. A container that does not start says nothing
+    of the entry: the job stops, as for any host error."""
+    left = shot_times.JOB_S - used_s
+    shots = len(dets[tids[0]])
+    k = redecode_shots(shots, first["wall_seconds"], left)
+    rng = np.random.default_rng(seed)
+    pick = {t: rng.choice(shots, k, replace=False) for t in tids}
+    r = decode_entry(run, entry, tids, {t: dets[t][pick[t]] for t in tids}, min(cap_s, left))
+    if r.get("status") == "error":
+        raise SystemExit(f"the container of the second decode did not start: {r['error']}")
+    rec = {"passed": False, "shots_per_basis": k, "wall_seconds": r["wall_seconds"]}
+    if r["preds"] is None:
+        return {**rec, "reason": f"no predictions for {2 * k} shots it had decoded: {r['error']}"}
+    rec["differing"] = sum(int(np.any(r["preds"][b] != first["preds"][b][pick[t]], axis=1).sum())
+                           for t in tids for b in [t.split("-")[-2]])
+    if rec["differing"]:
+        return {**rec, "reason": f"{rec['differing']} of {2 * k} shots got another prediction"}
+    return {**rec, "passed": True}
+
+
 def time_single_shots(args, entry, tids, dets, budget_s=None):
     """The entry's shot_times figures. Whatever goes wrong here is only a reason to have none: the task's result
     is already written, and nothing reads the figures to judge it."""
@@ -591,6 +629,8 @@ def cmd_task(args):
     draft = args.draft_seed is not None or not s["frozen"]
     if args.shot_times and args.draft_seed is None:
         raise SystemExit("--shot-times is for development: pass --draft-seed too")
+    if args.redecode and args.draft_seed is None:
+        raise SystemExit("--redecode is for development: pass --draft-seed too")
     if not 0 <= args.shard < s["shards"]:
         raise SystemExit(f"--shard {args.shard}: suite/suite.json splits a claimed task into shards 0 to "
                          f"{s['shards'] - 1}")
@@ -658,6 +698,11 @@ def cmd_task(args):
     masks = {}
     cpu = environment_cpu()
     calibration = None
+    # What an official run adds from suite version 0.2, in one shard's job per task, on seed A. A DNF rerun that
+    # finished stands in for the first try here too.
+    first_job = args.stage == "A" and not args.shard
+    official_extras = args.draft_seed is None and categories.in_force(s["version"])
+    redecode_seed = None
     with sandbox.work_dir(args.image, dir=os.environ.get("RUNNER_TEMP")) as wd:
         run = Runner(args.image, wd)
         if args.cap_seconds is None:
@@ -693,20 +738,22 @@ def cmd_task(args):
                                "wilson95": stats.wilson(f, 2 * shots),
                                "cp_upper95": stats.clopper_pearson_upper(f, 2 * shots) if f == 0 else None}
             rec["decoders"][role] = d
+            if role == "claimant" and role in masks and first_job and (args.redecode or official_extras):
+                redecode_seed = fresh_seed() if args.draft_seed is None else args.draft_seed
+                used = r["wall_seconds"] + ((calibration or {}).get("wall_seconds") or 0)
+                d["redecode"] = redecode(run, entry, tids, dets, r, cap, used, redecode_seed)
     zeros = sum(int(np.unpackbits(obs[t], axis=1, bitorder="little")[:, :nobs[t]].any(axis=1).sum()) for t in tids)
     rec["all_zeros_failures"] = zeros
     if "claimant" in masks and "leader" in masks:
         c, ldr = masks["claimant"], masks["leader"]
         rec["paired"] = {"wins": int((ldr & ~c).sum()), "losses": int((c & ~ldr).sum())}
-    rec["sealed"] = {"seeds": seeds}
+    rec["sealed"] = {"seeds": seeds, **({} if redecode_seed is None else {"redecode_seed": redecode_seed})}
     rec["environment"] = environment(args.image)
     rec["evaluator"] = evaluator_version()
     write(out, "result.json", rec)
-    # One shard's job per task, on seed A; a DNF rerun that finished times the entry in place of the first try.
-    if "claimant" in masks and args.stage == "A" and not args.shard and (
-            args.shot_times or (args.draft_seed is None and held_out.in_force(s["version"]))):
+    if "claimant" in masks and first_job and (args.shot_times or official_extras):
         cl = rec["decoders"]["claimant"]
-        used = (cl["wall_seconds"] or 0) + ((calibration or {}).get("wall_seconds") or 0)
+        used = sum((x or {}).get("wall_seconds") or 0 for x in (cl, calibration, cl.get("redecode")))
         cl["shot_times"] = {**time_single_shots(args, claimant, tids, dets, shot_times.budget(used)),
                             **shot_times.batch(cl["self_reported"], shots)}
         write(out, "result.json", rec)
@@ -1035,9 +1082,8 @@ def _pool_decoder(decs):
     for key in ("cap_seconds", "cap_calibration", "cpu_model", "wall_seconds", "self_reported"):
         if key in worst:
             out[key] = worst[key]
-    timed = [d["shot_times"] for d in decs if "shot_times" in d]
-    if timed:
-        out["shot_times"] = timed[0]  # one shard's job times single shots
+    for key in ("redecode", "shot_times"):  # one shard's job does each
+        out.update({key: d[key] for d in decs if key in d})
     out["peak_memory_bytes"] = max((d.get("peak_memory_bytes") or 0 for d in decs), default=0) or None
     out["bases"] = {}
     if not bad:
@@ -1312,6 +1358,16 @@ def evidence_level(env, task):
     return "reproduced"
 
 
+def redecode_check(results):
+    """The determinism check on official shots, from each task's second decode, or None where there was none."""
+    tasks = {t: r["decoders"]["claimant"]["redecode"] for t, r in results.items()
+             if "redecode" in r["decoders"]["claimant"]}
+    if not tasks:
+        return None
+    why = "; ".join(f"{t}: {x['reason']}" for t, x in tasks.items() if not x["passed"])
+    return {"passed": not why, "tasks": tasks, **({"reason": why} if why else {})}
+
+
 def cmd_adjudicate(args):
     claim = json.loads(pathlib.Path(args.claim).read_text())
     shards = claim.get("shards") or {}
@@ -1325,7 +1381,9 @@ def cmd_adjudicate(args):
     draft = not s["frozen"] or any(r["label"] == "draft" for r in a.values())
     # The rules a result is judged under are those of its suite version: rescoring one published under an
     # earlier version passes that version, so a later rule never changes an old verdict.
-    margin = stats.basis_margin(getattr(args, "rules_version", None) or s["version"])
+    rules = getattr(args, "rules_version", None) or s["version"]
+    margin = stats.basis_margin(rules)
+    second = redecode_check(a) if categories.in_force(rules) else None
     out = {"label": "draft" if draft else "official", "task_version": s["version"],
            "task_versions": {name: task_version(name, s) for name in family},
            "claim": claim, "family": family, "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
@@ -1336,6 +1394,9 @@ def cmd_adjudicate(args):
         out["families"] = categories.families(family)
     general = claim.get("training_regime") == "general"
     rows_is = stage_a(claim, a, leader="instance_specific", family=family) if general else {}
+    if second and not second["passed"]:  # not a valid entry, so it needs no seed B
+        for row in (*rows.values(), *rows_is.values()):
+            row["to_seed_b"] = False
     # Stage B is loaded once, for the missing-decode check and the verdicts alike.
     b = load_results(args.results, "B", expect=a, shards=shards) if args.stage != "A" else {}
     if general:
@@ -1425,16 +1486,20 @@ def cmd_adjudicate(args):
     # or is no better than all-zeros on a task can never become a significant record there.
     cp = pathlib.Path(args.checks) if args.checks else None
     checks = json.loads(cp.read_text()) if cp and cp.exists() else {"passed": False, "reason": "no checks on record"}
+    decoded_more = checks.get("passed")  # whether held-out codes and reported-only tasks ran, before `second`
+    if second:
+        checks = {**checks, "passed": bool(checks.get("passed") and second["passed"]),
+                  "checks": {**checks.get("checks", {}), "redecode": second}}
     out["checks"] = checks
     out["valid_tasks"] = {t: bool(checks.get("passed") and not e["claimant"]["dnf"]
                                   and e.get("time", {"met": True})["met"]
                                   and e["claimant"]["pooled"]["failures"] < e["stage_a"]["all_zeros_failures"])
                           for t, e in tasks.items()}
     out["valid"] = any(out["valid_tasks"].values())
-    if claim.get("held_out") and checks.get("passed"):
+    if claim.get("held_out") and decoded_more:
         # Reported only: nothing below reads it. An entry that failed the checks was given no fresh shots.
         out["held_out"] = load_held_out(args.results, claim["held_out"])
-    if claim.get("reported") and checks.get("passed"):
+    if claim.get("reported") and decoded_more:
         out["reported"] = load_reported(args.results, claim["reported"])  # reported only, likewise
     for task, v in verdicts.items():
         if v["significant_record"] and not out["valid_tasks"].get(task):
@@ -1453,6 +1518,9 @@ def cmd_adjudicate(args):
     for task, e in tasks.items():
         if checks.get("passed") and not e.get("time", {"met": True})["met"]:
             verdicts[task]["reason"] = categories.over_limit(e["time"])  # claimed or not: why it is not valid here
+    if decoded_more and second and not second["passed"]:
+        for task in tasks:
+            verdicts[task]["reason"] = f"the determinism check failed on official shots ({second['reason']})"
     if claim.get("protocol_rerun"):
         # This run is the attempt's one fresh seed pair: a reigning record DNF again owes nothing more.
         for v in verdicts.values():
@@ -1700,6 +1768,9 @@ def main(argv=None):
     p.add_argument("--shot-times", action="store_true",
                    help="also time the entry one shot at a time, as official runs do from suite version 0.2; "
                         "development only, with --draft-seed")
+    p.add_argument("--redecode", action="store_true",
+                   help="also decode a random tenth of the shots again and compare, as official runs do from suite "
+                        "version 0.2; development only, with --draft-seed")
     p = sub.add_parser("held-out", parents=[common])
     p.add_argument("--submission", required=True)
     p.add_argument("--submission-id", default="claimant")

@@ -35,7 +35,7 @@ decoder = MyDecoder()
 
 It runs on one CPU, with no network and a read-only file system, inside the pinned image built from [`container/`](container/). NumPy and SciPy use one BLAS thread there. Only the packages listed there are available. If your method needs a public compiled package that is not among them, ask for it with the [package request form](https://github.com/unitaryfoundation/decoder-challenge/issues/new?template=5-package-request.yml): approved packages can join the image from v0.2, and [RULES.md](RULES.md) ("Compiled packages") says what one needs. Do not ship compiled code in your entry. The decoder may be split into several modules in its directory, each at most 1 MB and at most 2 MB in total. Weights may be shipped as `.npz` (write them with `numpy.savez` or `numpy.savez_compressed`) or `.safetensors` (with `safetensors.numpy.save_file`), at most 10 MB in total, and loaded from the decoder's own directory. Pickles and binaries are not allowed: every array must have a bool, integer, float or complex dtype, and an `.npz` may decompress to at most 200 MB.
 
-A decoder must give the same predictions for the same shots, whatever their order, so seed any randomness from the shots themselves.
+A decoder must give the same predictions for the same shots, whatever their order, so seed any randomness from the shots themselves. From v0.2, an official run decodes a random tenth of the shots again on their own, and each must get the same prediction ([RULES.md](RULES.md), "Decoding shots again"). So a prediction must not depend on the other shots of the call or on how many there are. Watch for floating-point sums over a batch, which can round differently at another batch size.
 
 ## 2. Test it locally
 
@@ -91,7 +91,7 @@ uv run python evaluator/evaluate.py task --submission submissions/my-decoder \
   --shots 2000 --cap-seconds 3600 --draft-seed 1 --out "$out/check"
 ```
 
-From v0.2, an official run also times your decoder one shot at a time ([RULES.md](RULES.md), "Single-shot times"). Add `--shot-times` to the last command to see those figures, in `result.json`. It can take 22 minutes more.
+From v0.2, an official run also times your decoder one shot at a time ([RULES.md](RULES.md), "Single-shot times"). Add `--shot-times` to the last command to see those figures, in `result.json`. It can take 22 minutes more. Add `--redecode` to decode a tenth of the shots again and compare, as an official run does from v0.2: `redecode` in `result.json` says whether every prediction was the same.
 
 From v0.2, an official run also scores a `general` entry on a few codes drawn from the public pool in [`suite/held_out.json`](suite/held_out.json) ([RULES.md](RULES.md), "Held-out codes"). To try your decoder on one of them:
 
