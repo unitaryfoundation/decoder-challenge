@@ -19,6 +19,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "site"))
 import build  # noqa: E402
+import initial_leaders  # noqa: E402
 import site_assets  # noqa: E402
 import site_data  # noqa: E402
 import site_explain  # noqa: E402
@@ -35,7 +36,7 @@ def tree(tmp, frozen=False):
     suite = json.loads((ROOT / "suite" / "suite.json").read_text())
     (tmp / "suite" / "suite.json").write_text(json.dumps(dict(suite, frozen=frozen)))
     (tmp / "board" / "results").mkdir(parents=True)
-    shutil.copy(ROOT / "board" / "leaders.json", tmp / "board" / "leaders.json")
+    (tmp / "board" / "leaders.json").write_text(initial_leaders.text())
     return tmp
 
 

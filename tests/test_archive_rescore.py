@@ -12,6 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "evaluator"))
 sys.path.insert(0, str(ROOT / "runner"))
 import evaluate  # noqa: E402
+import initial_leaders  # noqa: E402
 import official  # noqa: E402
 
 TASK = "qldpc-memory.72-12-6"
@@ -276,7 +277,7 @@ def test_a_missing_array_is_a_problem_not_a_crash(run, tmp_path, capsys):
 def test_publish_links_the_archive(tmp_path, monkeypatch):
     b = tmp_path / "board"
     b.mkdir()
-    (b / "leaders.json").write_text((ROOT / "board" / "leaders.json").read_text())
+    (b / "leaders.json").write_text(initial_leaders.text())
     monkeypatch.setattr(official, "BOARD", b)
     (tmp_path / "plan.json").write_text(json.dumps({"submission_id": "t", "decoder": "d:x", "authors": ["@a"],
                                                     "training_regime": "general", "baseline": False, "claims": [],

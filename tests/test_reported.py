@@ -20,6 +20,7 @@ for d in ("evaluator", "runner", "freeze", "cli", "site", "verify"):
     sys.path.insert(0, str(ROOT / d))
 import check_submissions_format  # noqa: E402
 import evaluate  # noqa: E402
+import initial_leaders  # noqa: E402
 import official  # noqa: E402
 from test_official import redeclare  # noqa: E402
 import reported  # noqa: E402
@@ -274,7 +275,7 @@ def prepare(tiny, tmp_path, monkeypatch):
     board = tmp_path / "board"
     (board / "results").mkdir(parents=True)
     (board / "attempts.json").write_text('{"attempts": []}')
-    shutil.copy(ROOT / "board" / "leaders.json", board / "leaders.json")
+    (board / "leaders.json").write_text(initial_leaders.text())
     monkeypatch.setattr(official, "BOARD", board)
     monkeypatch.setattr(official, "SUBMISSIONS", tmp_path / "submissions")
     monkeypatch.setattr(official, "SUITE", tmp_path / "suite.json")
