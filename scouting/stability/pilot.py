@@ -5,6 +5,9 @@
     python scouting/stability/pilot.py show                      # the tables, from results.jsonl
     python scouting/stability/pilot.py sources --board CLONE     # which noise the failures come from
 
+`--noise si1000` does the first three with the SI1000 noise of the suite's reported task si1000.30-4-6, at its rate,
+with sizes of its own and results in results-si1000.jsonl.
+
 PAIRS sets a stability experiment beside a memory experiment of the suite's noise, rate and round structure, chosen
 with PyMatching alone to have about as many detectors and failures. Every decoder of an experiment gets the same
 shots. The seeds are fixed and public: draft numbers, not the evaluator's shots. Times are CPU time in this process,
@@ -32,15 +35,28 @@ import baselines  # noqa: E402
 import build  # noqa: E402
 import stability  # noqa: E402
 
-RESULTS = pathlib.Path(__file__).parent / "results.jsonl"  # one line per finished chunk
-P, CHUNK = 0.003, 500
+HERE = pathlib.Path(__file__).parent
+CHUNK = 500
 REFERENCE = "bplsd"
 DECODERS = {"bplsd": "serial BP+LSD-0", "pymatching": "PyMatching", "beliefmatching": "BeliefMatching",
             "ebp_pymatching": "EBP + PyMatching", "relay_nconv1": "fast Relay-BP"}
-# name: (what it is, shots per basis)
-EXPERIMENTS = {"memory-49-1-7": ({"code": "49-1-7"}, 4_000), "stability-8-5": ({"size": 8, "rounds": 5}, 4_000),
-               "memory-25-1-5": ({"code": "25-1-5"}, 10_000), "stability-6-4": ({"size": 6, "rounds": 4}, 10_000)}
-PAIRS = [("stability-8-5", "memory-49-1-7"), ("stability-6-4", "memory-25-1-5")]
+# noise: (rate, {name: (what it is, shots per basis)}, pairs, first seed, results with one line per finished chunk)
+UNIFORM = {"memory-49-1-7": ({"code": "49-1-7"}, 4_000), "stability-8-5": ({"size": 8, "rounds": 5}, 4_000),
+           "memory-25-1-5": ({"code": "25-1-5"}, 10_000), "stability-6-4": ({"size": 6, "rounds": 4}, 10_000)}
+SI1000 = {"memory-49-1-7": ({"code": "49-1-7"}, 8_000), "stability-8-6": ({"size": 8, "rounds": 6}, 8_000),
+          "memory-25-1-5": ({"code": "25-1-5"}, 20_000), "stability-6-5": ({"size": 6, "rounds": 5}, 20_000)}
+SETS = {"uniform": (0.003, UNIFORM, [("stability-8-5", "memory-49-1-7"), ("stability-6-4", "memory-25-1-5")],
+                    281_000_000, HERE / "results.jsonl"),
+        "si1000": (0.0025, SI1000, [("stability-8-6", "memory-49-1-7"), ("stability-6-5", "memory-25-1-5")],
+                   282_000_000, HERE / "results-si1000.jsonl")}
+NOISE = "uniform"
+P, EXPERIMENTS, PAIRS, SEED, RESULTS = SETS[NOISE]
+
+
+def choose(noise):
+    global NOISE, P, EXPERIMENTS, PAIRS, SEED, RESULTS
+    NOISE = noise
+    P, EXPERIMENTS, PAIRS, SEED, RESULTS = SETS[noise]
 
 
 def circuit(name, basis, board):
@@ -52,8 +68,16 @@ def circuit(name, basis, board):
     return stim.Circuit(build.source_circuit({"id": name, "basis": basis, **what}, board, commit)[0])
 
 
+def at_rate(c):
+    """The circuit with the chosen noise at the rate P."""
+    if NOISE == "uniform":
+        return build.rescale(c, P)
+    tasks = json.loads((ROOT / "suite" / "reported.json").read_text())["tasks"]
+    return build.noisy(c, P, next(t["noise"] for t in tasks if t["name"] == "si1000.30-4-6"))
+
+
 def seed(name, basis, chunk):
-    return 281_000_000 + 100_000 * list(EXPERIMENTS).index(name) + 1_000 * "XZ".index(basis) + chunk
+    return SEED + 100_000 * list(EXPERIMENTS).index(name) + 1_000 * "XZ".index(basis) + chunk
 
 
 def finished():
@@ -67,7 +91,7 @@ def lint(board):
             code = what.get("code", f"{what.get('size', 0) ** 2}-1-{what.get('rounds')}")
             settings = build.lint_settings({"id": name, "track": "surface-memory", "code": code,
                                             "emlint": {"circuit_role": name.split("-")[0]}})
-            c = build.rescale(circuit(name, basis, board), P)
+            c = at_rate(circuit(name, basis, board))
             with tempfile.TemporaryDirectory() as tmp:
                 path = pathlib.Path(tmp) / "x.stim"
                 path.write_text(f"{c}\n")
@@ -82,7 +106,7 @@ def run(board):
     done = {(c["experiment"], c["basis"], c["chunk"]) for c in finished()}
     for name, (_, shots) in EXPERIMENTS.items():
         for basis in "XZ":
-            c = build.rescale(circuit(name, basis, board), P)
+            c = at_rate(circuit(name, basis, board))
             dem = c.detector_error_model(decompose_errors=True)
             compiled = None
             for chunk in range(shots // CHUNK):
@@ -195,7 +219,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("what", choices=["lint", "run", "show", "sources"])
     ap.add_argument("--board", help="a clone of unitaryfoundation/qldpc-challenge")
+    ap.add_argument("--noise", choices=list(SETS), default="uniform")
     args = ap.parse_args()
+    if args.what == "sources" and args.noise != "uniform":
+        ap.error("sources knows the uniform noise only")
+    choose(args.noise)
     if args.what == "show":
         return show()
     if not args.board:
