@@ -11,6 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 for d in (ROOT / "suite", pathlib.Path(__file__).parent):
     sys.path.insert(0, str(d))
 import build  # noqa: E402
+import pilot  # noqa: E402
 import stability  # noqa: E402
 import transversal_cnot  # noqa: E402
 
@@ -103,3 +104,17 @@ def test_a_round_has_the_layers_and_noise_of_the_suites_surface_code(basis):
 def test_a_size_it_cannot_make_is_refused(basis, size, rounds):
     with pytest.raises(ValueError, match="stability experiment needs"):
         stability.stability(basis, 0.001, size, rounds)
+
+
+@pytest.mark.parametrize("basis", ["X", "Z"])
+@pytest.mark.parametrize("name", ["stability-8-6", "stability-6-5"])
+def test_si1000_noise_keeps_the_experiment_and_its_distance(name, basis, monkeypatch):
+    for key in ("NOISE", "P", "EXPERIMENTS", "PAIRS", "SEED", "RESULTS"):
+        monkeypatch.setattr(pilot, key, getattr(pilot, key))
+    pilot.choose("si1000")
+    plain = pilot.circuit(name, basis, None)
+    c = pilot.at_rate(plain)
+    assert c.without_noise() == plain.flattened().without_noise()
+    assert len(c.shortest_graphlike_error(ignore_ungraphlike_errors=True)) == pilot.EXPERIMENTS[name][0]["rounds"]
+    flips = {inst.gate_args_copy()[0] for inst in c if inst.name in ("M", "MX")}
+    assert flips == {5 * pilot.P}

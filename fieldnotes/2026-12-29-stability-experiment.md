@@ -12,10 +12,11 @@ checks, when any check can be misread? Lattice surgery depends on this
 [#281](https://github.com/unitaryfoundation/decoder-challenge/issues/281) we asked whether such a
 task would separate decoders differently, so I built one on the surface code and compared five decoders.
 
-- It mostly does not. Next to serial BP+LSD-0, each decoder did about as well on stability as on memory.
-- EBP + PyMatching failed least often in all four experiments, and PyMatching most often.
-- One gap out of eight stands out: fast Relay-BP did about 11% better on the smaller stability
-  experiment than its memory result suggests. With eight comparisons, that can be chance.
+- With the challenge's uniform noise it mostly does not. Next to serial BP+LSD-0, each decoder did about as well
+  on stability as on memory.
+- With SI1000 noise, where readout is much worse, one decoder moves: plain PyMatching does about 18% better on stability
+  than its memory result suggests, and catches up with BP+LSD-0. The others do not move. This run was added on 30 December.
+- EBP + PyMatching failed least often in all eight experiments, so a stability task would have the same leader as the memory task.
 
 These are local draft measurements, not official results.
 
@@ -70,20 +71,52 @@ one: 1 means that the two experiments separate the decoder from BP+LSD-0 equally
 | Smaller | PyMatching | 1.18 | 1.25 | 0.95 (0.86 to 1.04) |
 
 These intervals rule out large differences only. A shift of 10% on the smaller pair, or 20% on the
-larger one, could still be there.
+larger one, could still be there. Fast Relay-BP's 11% on the smaller pair is the only one whose interval leaves out 1. With
+eight comparisons that can be chance, and it did not come back with SI1000 noise.
+
+## The same with SI1000 noise
+
+SI1000 imitates superconducting hardware: measurements fail five times as often as two-qubit gates, and resets twice as often. This run uses
+p = 0.0025, as `si1000.30-4-6` does, and twice as many shots. The stability experiments got one more round, to keep the
+failure rates of a pair close.
+
+| Decoder | Stability, larger (8 by 8, 6 rounds) | Memory, larger (`[[49,1,7]]`) | Stability, smaller (6 by 6, 5 rounds) | Memory, smaller (`[[25,1,5]]`) |
+| --- | --- | --- | --- | --- |
+| EBP + PyMatching | 1.99% (1.79 to 2.22) | 1.76% (1.56 to 1.97) | 2.12% (1.99 to 2.27) | 2.75% (2.59 to 2.91) |
+| BeliefMatching | 2.19% (1.97 to 2.43) | 1.86% (1.66 to 2.08) | 2.23% (2.09 to 2.38) | 2.99% (2.83 to 3.16) |
+| Fast Relay-BP | 2.67% (2.44 to 2.94) | 2.36% (2.14 to 2.61) | 2.42% (2.27 to 2.57) | 3.17% (3.01 to 3.35) |
+| BP+LSD-0, serial | 2.87% (2.62 to 3.14) | 2.49% (2.26 to 2.74) | 2.71% (2.56 to 2.88) | 3.42% (3.24 to 3.60) |
+| PyMatching | 3.01% (2.75 to 3.28) | 3.19% (2.93 to 3.48) | 2.69% (2.54 to 2.85) | 4.11% (3.92 to 4.31) |
+
+The larger pair has 16,000 shots per experiment and the smaller one 40,000. Relative to BP+LSD-0, as before:
+
+| Pair | Decoder | Stability | Memory | Stability over memory |
+| --- | --- | ---: | ---: | --- |
+| Larger | EBP + PyMatching | 0.69 | 0.71 | 0.98 (0.86 to 1.12) |
+| Larger | BeliefMatching | 0.76 | 0.75 | 1.02 (0.89 to 1.17) |
+| Larger | Fast Relay-BP | 0.93 | 0.95 | 0.98 (0.86 to 1.13) |
+| Larger | PyMatching | 1.05 | 1.28 | 0.82 (0.72 to 0.93) |
+| Smaller | EBP + PyMatching | 0.78 | 0.81 | 0.97 (0.91 to 1.04) |
+| Smaller | BeliefMatching | 0.82 | 0.88 | 0.94 (0.88 to 1.00) |
+| Smaller | Fast Relay-BP | 0.89 | 0.93 | 0.96 (0.89 to 1.03) |
+| Smaller | PyMatching | 0.99 | 1.20 | 0.82 (0.77 to 0.88) |
+
+PyMatching's shift is the same size in both pairs, and on the smaller one it is far too large for chance. A
+possible reason is that PyMatching ignores errors that trigger more than two detectors, and that these matter less when
+most failures come from misread checks. I did not test that.
 
 ## What this means for the challenge
 
-- **There is no strong case for a ranked stability task** on the surface code with this noise. It
+- **There is no strong case for a ranked stability task** on the surface code, with either noise. It
   would mostly repeat what `surface-memory.49-1-7` already measures, and EBP + PyMatching, which
-  holds the record there, leads here too.
+  holds the record there, leads here too. With SI1000 noise the experiment does separate decoders a little
+  differently, but only for plain PyMatching, which is not a contender.
 - **It could still be a reported-only task**, to show that a decoder can handle an experiment that is
   not a memory. That needs no change to the evaluator's scoring.
 
 ## Not tested
 
-Noise with much worse readout, such as SI1000, is the most likely place to see a difference. I also
-did not test more rounds, codes other than the surface code, slower Relay-BP settings, or timing in
+I did not test more rounds, codes other than the surface code, slower Relay-BP settings, or timing in
 the worker container.
 
 The circuits, the test of their distance, the seeds and every failed shot are in `scouting/stability`.
