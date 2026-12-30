@@ -1,11 +1,14 @@
 {
- "_comment": "Timing the candidate tasks of v0.3 in the worker container, run by `freeze/scout.py --config freeze/scout_v03.json time`. Same form as scout.json, and as unofficial. It has the timing stage only: the failure rates were measured on local test runs. Serial BP+LSD-0 is timed on every task, beside the proposed first records. Where two fast settings failed about equally often, the slower one is timed: if it keeps to the 1x limit, so does the other. relay_n1_g035_bb is baselines.relay_nconv1 and relay_n30_g010_bb is the pinned relaybp. transversal-cnot.50-2-5 has no proposed record yet: add it under timing.decoders, and under decoders if it is new. 144-12-12 and 150-30-10 take many seconds per shot, so they get 20 shots per basis and the reference alone (issue #284). The other fixed shots per basis are for decoders whose time varies little from shot to shot: about 100 s each is enough. 150-30-10 is at 0.002, the highest rate scouting/v02/proposed_config.json has for it. 90-4-9 is in scout_v03_90-4-9.json, so that it can run first. The tasks with noise models or circuits of their own are those of suite/reported.json.",
+ "_comment": "Timing the candidate tasks of v0.3 in the worker container, run by `freeze/scout.py --config freeze/scout_v03.json time`. Same form as scout.json, and as unofficial. It has the timing stage only: the failure rates were measured on local test runs. Serial BP+LSD-0 is timed on every task, beside the proposed first records. Where two fast settings failed about equally often, the slower one is timed: if it keeps to the 1x limit, so does the other. relay_n1_g035_bb is baselines.relay_nconv1 and relay_n30_g010_bb is the pinned relaybp. transversal-cnot.50-2-5 has relay_n20_g010_sf for the 10x category, the best of eleven settings by a small margin; no faster setting beat the reference, which would hold the 1x record itself (issue #281). 144-12-12 and 150-30-10 take many seconds per shot, so they get 20 shots per basis and the reference alone (issue #284). The other fixed shots per basis are for decoders whose time varies little from shot to shot: about 100 s each is enough. 150-30-10 is at 0.002, the highest rate scouting/v02/proposed_config.json has for it. noncss-memory.108-12-6 is at 0.0035, not the 0.003 of suite/reported.json: at 0.003 the 10x record fails too rarely, and relay_n30_g010_sf failed least of the settings tried at 0.0035 (issue #280). erasure.30-4-6 has gate-only erasure, as erasure.49-1-7 (issue #282). In local tests relay_n30_g010_bb failed least there within 10x. 150-30-8 is timed for the 1x category (issue #286): relay_n1_g035_sf failed least of the settings near the 1x limit, and its time varied a lot between batches. xzzx-memory.49-1-7 is the XZZX surface code with noise of bias 10 (issue #287); its shots per basis are those of surface-memory.49-1-7. 90-4-9 is in scout_v03_90-4-9.json, so that it can run first. The other tasks with noise models or circuits of their own are those of suite/reported.json.",
  "reference": "bplsd0",
  "decoders": {
   "bplsd0": "bplsd",
   "relay_n1_g035_bb": "relay_nconv1",
+  "relay_n1_g035_sf": "relay_n1_g035_sf",
   "relay_n5_g035_bb": "relay_nconv5",
   "relay_n30_g010_bb": "relaybp",
+  "relay_n20_g010_sf": "relay_n20_g010_sf",
+  "relay_n30_g010_sf": "relay_n30_g010_sf",
   "ebp_pymatching": "ebp_pymatching"
  },
  "timing": {
@@ -14,6 +17,7 @@
   "shots_per_basis": {
    "erasure.49-1-7": {"bplsd0": 500, "ebp_pymatching": 5000},
    "transversal-cnot.50-2-5": {"bplsd0": 1200},
+   "xzzx-memory.49-1-7": {"bplsd0": 1200, "ebp_pymatching": 5000},
    "surface-memory.49-1-7": {"bplsd0": 1200, "ebp_pymatching": 5000},
    "surface-memory.25-1-5": {"bplsd0": 8000, "ebp_pymatching": 8000},
    "qldpc-memory.144-12-12": {"bplsd0": 20},
@@ -21,33 +25,40 @@
   },
   "rates": {
    "erasure.49-1-7": [0.02],
+   "erasure.30-4-6": [0.01],
    "si1000.30-4-6": [0.0025],
-   "noncss-memory.108-12-6": [0.003],
+   "noncss-memory.108-12-6": [0.0035],
    "biased.48-4-7": [0.003],
    "transversal-cnot.50-2-5": [0.003],
    "qldpc-memory.72-12-6": [0.003],
    "qldpc-memory.102-8-6": [0.003],
    "qldpc-memory.144-12-12": [0.003],
    "qldpc-memory.150-30-10": [0.002],
+   "qldpc-memory.150-30-8": [0.0025],
+   "xzzx-memory.49-1-7": [0.007],
    "surface-memory.49-1-7": [0.0015, 0.0012],
    "surface-memory.25-1-5": [0.001]
   },
   "decoders": {
    "erasure.49-1-7": ["ebp_pymatching"],
+   "erasure.30-4-6": ["relay_n1_g035_bb", "relay_n30_g010_bb"],
    "si1000.30-4-6": ["relay_n1_g035_bb", "relay_n30_g010_bb"],
-   "noncss-memory.108-12-6": ["relay_n1_g035_bb", "relay_n30_g010_bb"],
+   "noncss-memory.108-12-6": ["relay_n1_g035_bb", "relay_n30_g010_sf"],
    "biased.48-4-7": ["relay_n1_g035_bb", "relay_n30_g010_bb"],
-   "transversal-cnot.50-2-5": [],
+   "transversal-cnot.50-2-5": ["relay_n20_g010_sf"],
    "qldpc-memory.72-12-6": ["relay_n5_g035_bb"],
    "qldpc-memory.102-8-6": ["relay_n1_g035_bb"],
    "qldpc-memory.144-12-12": [],
    "qldpc-memory.150-30-10": [],
+   "qldpc-memory.150-30-8": ["relay_n1_g035_sf"],
+   "xzzx-memory.49-1-7": ["ebp_pymatching"],
    "surface-memory.49-1-7": ["ebp_pymatching"],
    "surface-memory.25-1-5": ["ebp_pymatching"]
   }
  },
  "codes": {
   "erasure.49-1-7": {"code": "49-1-7", "name": "erasure", "track": "surface-memory", "redundancy": {"X": 0, "Z": 0}, "noise": {"model": "heralded_erasure", "erasure_fraction": 0.9, "rates": {"gate1": 0, "gate2": 1, "reset": 1, "measure": 1, "idle": 0, "idle_readout": 0}}, "dem_options": {"approximate_disjoint_errors": true}},
+  "erasure.30-4-6": {"code": "30-4-6", "name": "erasure", "track": "qldpc-memory", "redundancy": {"X": 2, "Z": 2}, "noise": {"model": "heralded_erasure", "erasure_fraction": 0.9, "rates": {"gate1": 0, "gate2": 1, "reset": 1, "measure": 1, "idle": 0, "idle_readout": 0}}, "dem_options": {"approximate_disjoint_errors": true}},
   "si1000.30-4-6": {"code": "30-4-6", "name": "si1000", "track": "qldpc-memory", "redundancy": {"X": 2, "Z": 2}, "noise": {"model": "si1000", "rates": {"gate1": 0.1, "gate2": 1, "reset": 2, "measure": 5, "idle": 0.1, "idle_readout": 2}}},
   "noncss-memory.108-12-6": {"code": "108-12-6", "name": "noncss-memory", "track": "qldpc-memory", "redundancy": {"X": 12, "Z": 12}, "source": {"X": {"generator": "chamon:memory_x", "distance": 6, "rounds": 6}, "Z": {"generator": "chamon:memory_z", "distance": 6, "rounds": 6}}},
   "biased.48-4-7": {"code": "48-4-7", "name": "biased", "track": "qldpc-memory", "bases": "X", "redundancy": {"X": 2}, "noise": {"model": "biased", "bias": 10, "rates": {"gate1": 1, "gate2": 1, "reset": 1, "measure": 1, "idle": 1, "idle_readout": 0}}, "dem_options": {"approximate_disjoint_errors": true}},
@@ -56,6 +67,8 @@
   "qldpc-memory.102-8-6": {"code": "102-8-6", "track": "qldpc-memory", "redundancy": {"X": 0, "Z": 0}},
   "qldpc-memory.144-12-12": {"code": "144-12-12", "track": "qldpc-memory", "redundancy": {"X": 6, "Z": 6}},
   "qldpc-memory.150-30-10": {"code": "150-30-10", "track": "qldpc-memory", "redundancy": {"X": 0, "Z": 0}},
+  "qldpc-memory.150-30-8": {"code": "150-30-8", "track": "qldpc-memory", "redundancy": {"X": 0, "Z": 0}},
+  "xzzx-memory.49-1-7": {"code": "49-1-7", "name": "xzzx-memory", "track": "surface-memory", "redundancy": {"X": 0, "Z": 0}, "noise": {"model": "biased", "bias": 10, "rates": {"gate1": 1, "gate2": 1, "reset": 1, "measure": 1, "idle": 1, "idle_readout": 0}}, "dem_options": {"approximate_disjoint_errors": true}, "source": {"X": {"generator": "xzzx:memory_x", "distance": 7, "rounds": 7}, "Z": {"generator": "xzzx:memory_z", "distance": 7, "rounds": 7}}},
   "surface-memory.49-1-7": {"code": "49-1-7", "track": "surface-memory", "redundancy": {"X": 0, "Z": 0}},
   "surface-memory.25-1-5": {"code": "25-1-5", "track": "surface-memory", "redundancy": {"X": 0, "Z": 0}}
  }

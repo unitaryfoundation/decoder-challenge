@@ -205,9 +205,12 @@ def test_the_v01_config_times_the_proposed_1x_records_on_the_tasks_of_the_suite(
 
 # ---------------------------------------------------------------- timing the candidates of v0.3
 
-V03 = {"erasure.49-1-7": {0.02}, "si1000.30-4-6": {0.0025}, "noncss-memory.108-12-6": {0.003}, "biased.48-4-7": {0.003},
+V03 = {"erasure.49-1-7": {0.02}, "erasure.30-4-6": {0.01}, "si1000.30-4-6": {0.0025}, "noncss-memory.108-12-6": {0.0035},
+       "biased.48-4-7": {0.003},
        "transversal-cnot.50-2-5": {0.003}, "qldpc-memory.72-12-6": {0.003}, "qldpc-memory.102-8-6": {0.003},
-       "qldpc-memory.144-12-12": {0.003}, "qldpc-memory.150-30-10": {0.002}, "surface-memory.49-1-7": {0.0015, 0.0012},
+       "qldpc-memory.144-12-12": {0.003}, "qldpc-memory.150-30-10": {0.002}, "qldpc-memory.150-30-8": {0.0025},
+       "xzzx-memory.49-1-7": {0.007},
+       "surface-memory.49-1-7": {0.0015, 0.0012},
        "surface-memory.25-1-5": {0.001}}
 
 
@@ -232,7 +235,8 @@ def test_the_v03_configs_time_every_candidate_five_times(ranked, name, tasks):
 
 
 def test_the_v03_tasks_that_are_reported_today_are_built_the_same_way(ranked):
-    """Their noise, generators and lint settings are suite/reported.json's, so what is timed is what was scouted."""
+    """Their noise, generators and lint settings are suite/reported.json's, so what is timed is what was scouted. The
+    non-CSS code alone is timed at a higher rate than the one reported today (issue #280)."""
     import importlib.util
     import reported
     spec = importlib.util.spec_from_file_location("suite_build", ROOT / "suite" / "build.py")  # not site/build.py
@@ -245,6 +249,9 @@ def test_the_v03_tasks_that_are_reported_today_are_built_the_same_way(ranked):
     for name in shared:
         want = {t["id"]: t for t in reported.tasks(entries[name])}
         got = {t["id"]: t for t in (scout.task(name, b, p) for b in scout.bases(name) for p in V03[name])}
+        if name == "noncss-memory.108-12-6":
+            assert entries[name]["p"] == 0.003
+            want = {tid.replace("p0.003", "p0.0035"): {**t, "p": 0.0035} for tid, t in want.items()}
         assert set(got) == set(want)
         for tid, t in got.items():
             build.check_task(t)

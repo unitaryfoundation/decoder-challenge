@@ -30,8 +30,16 @@ def board(tmp_path, records=(), leaders=None):
     (b / "leaders.json").write_text(json.dumps({"leaders": leaders or {}}))
 
 
+def envelope(claim):
+    """An envelope whose envelope_sha256 covers its claim, as official runs publish."""
+    body = {"claim": claim}
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return {**body, "envelope_sha256": digest}
+
+
 def record(sid="alice-bp", digest=None, commit=SHA):
-    return {"submission_id": sid, "submission_commit": commit, "submission_tree_sha256": digest}
+    return {"submission_id": sid, "submission_commit": commit, "submission_tree_sha256": digest,
+            "envelope": envelope({"submission_commit": commit, "submission_tree_sha256": digest})}
 
 
 def test_the_digest_is_sha256sum_of_sha256sum():
@@ -158,7 +166,8 @@ def test_a_missing_leader_directory_names_the_merge_order(tmp_path):
 def test_the_binding_must_match_the_hashed_envelope(tmp_path):
     d = tree(tmp_path)
     digest = R.tree_sha256(d)
-    rec = {**record(digest=digest), "envelope": {"claim": {"submission_commit": SHA, "submission_tree_sha256": "ef" * 32}}}
+    rec = {**record(digest=digest),
+           "envelope": envelope({"submission_commit": SHA, "submission_tree_sha256": "ef" * 32})}
     board(tmp_path, [rec], {"t|general": {"id": "alice-bp", "submission": "submissions/alice-bp"}})
     found = R.problems(str(tmp_path))
     assert any("submission_tree_sha256 differs from the one in its hashed envelope" in p for p in found)
@@ -183,8 +192,9 @@ def test_the_merge_order_is_stated():
 
 def _fresh_pair_run(digest, commit="cd" * 20, claim_commit=None, claim_digest=None):
     return {"run_url": "https://example.org/2", "submission_commit": commit, "submission_tree_sha256": digest,
-            "valid": True, "envelope": {"claim": {"submission_commit": claim_commit or commit,
-                                                  "submission_tree_sha256": claim_digest or digest}}}
+            "valid": True,
+            "envelope": envelope({"submission_commit": claim_commit or commit,
+                                  "submission_tree_sha256": claim_digest or digest})}
 
 
 def test_a_fresh_seed_pair_run_bound_to_the_same_tree_passes(tmp_path):
@@ -210,4 +220,47 @@ def test_a_fresh_seed_pair_run_must_be_bound_too(tmp_path, run, needle):
     out = R.problems(str(tmp_path))
     assert any(needle in p for p in out), out
     # An unbound record does not count as bound, so a reigning record that points at it fails too.
+    assert any("has no bound board/results/alice-bp.json" in p for p in out)
+
+
+@pytest.mark.parametrize("env, needle", [
+    (None, "no hashed envelope"),
+    ({"claim": {"submission_commit": SHA, "submission_tree_sha256": "cd" * 32}},
+     "envelope_sha256 does not match its contents"),
+    ({"claim": {}, "envelope_sha256": "e" * 64}, "envelope_sha256 does not match its contents"),
+    ({"envelope_sha256": "e" * 64}, "no hashed envelope with its plan"),
+])
+def test_a_record_needs_a_verified_envelope(tmp_path, env, needle):
+    d = tree(tmp_path)
+    rec = record(digest=R.tree_sha256(d))
+    if env is None:
+        del rec["envelope"]
+    else:
+        rec["envelope"] = env
+    board(tmp_path, [rec], {"t|general": {"id": "alice-bp", "submission": "submissions/alice-bp"}})
+    out = R.problems(str(tmp_path))
+    assert any(needle in p for p in out), out
+    assert any("has no bound board/results/alice-bp.json" in p for p in out)
+
+
+def test_an_envelope_edited_without_rehashing_is_refused(tmp_path):
+    d = tree(tmp_path)
+    rec = dict(record(digest=R.tree_sha256(d)),
+               envelope=envelope({"submission_commit": SHA, "submission_tree_sha256": R.tree_sha256(d)}))
+    rec["envelope"]["claim"]["submission_tree_sha256"] = "ef" * 32
+    board(tmp_path, [rec], {"t|general": {"id": "alice-bp", "submission": "submissions/alice-bp"}})
+    out = R.problems(str(tmp_path))
+    assert any("envelope_sha256 does not match its contents" in p for p in out)
+    assert any("has no bound board/results/alice-bp.json" in p for p in out)
+
+
+def test_a_fresh_seed_pair_run_needs_a_verified_envelope(tmp_path):
+    d = tree(tmp_path)
+    digest = R.tree_sha256(d)
+    run = _fresh_pair_run(digest)
+    del run["envelope"]["envelope_sha256"]
+    rec = dict(record(digest=digest), fresh_seed_pair_runs=[run])
+    board(tmp_path, [rec], {"t|general": {"id": "alice-bp", "submission": "submissions/alice-bp"}})
+    out = R.problems(str(tmp_path))
+    assert any("fresh_seed_pair_runs[0]: envelope_sha256 does not match its contents" in p for p in out)
     assert any("has no bound board/results/alice-bp.json" in p for p in out)

@@ -126,6 +126,16 @@ def test_a_1x_job_fits_the_time_limit_of_a_hosted_job(shots):
     assert ceiling + evaluate.calibration_timeout(9_000, categories.multiplier(FAST), share) <= (350 - 15) * 60
 
 
+@pytest.mark.parametrize("version, fits", [("0.2.0", False), ("0.3.0", True)])
+@pytest.mark.parametrize("shots", [220, 350, 640])
+def test_a_budget_under_650_fits_a_1x_job_only_from_v0_3(monkeypatch, shots, version, fits):
+    monkeypatch.setattr(evaluate, "suite", lambda: {"version": version})
+    m = categories.multiplier(FAST)
+    share = evaluate.calibration_shots(shots, m) / shots
+    longest = 9_000 * evaluate.CAP_CEILING + evaluate.calibration_timeout(9_000, m, share)
+    assert (longest <= (350 - 15) * 60) is (fits or shots == 640)  # at 640, 300 shots just fit too
+
+
 def test_a_task_command_refuses_a_category_the_suite_does_not_rank(tmp_path, monkeypatch):
     monkeypatch.setattr(evaluate, "suite", lambda: LIVE)
     monkeypatch.setattr(evaluate, "check_manifest", lambda: None)
@@ -209,6 +219,14 @@ def test_an_entry_over_the_limit_is_owed_no_fresh_seed_pair(tmp_path, v02):
     p.write_text(json.dumps(r))
     env = adjudicate(tmp_path, "final", tasks=(FAST,), regime="general")
     assert env["fresh_seed_pair_tasks"] == [] and "1.200 times" in env["verdicts"][FAST]["reason"]
+    # In an attempt's fresh seed pair too, the limit stays the reason, and no seed's DNF is named instead (#331).
+    (tmp_path / "claim.json").write_text(json.dumps({
+        "submission_id": "t", "tasks": [FAST], "claims": [FAST], "training_regime": "general",
+        "protocol_rerun": {"attempt_run_url": "https://example.org/1", "tasks": [FAST]}}))
+    evaluate.main(["adjudicate", "--claim", str(tmp_path / "claim.json"), "--results", str(tmp_path), "--stage", "final",
+                   "--checks", str(tmp_path / "checks.json"), "--out", str(tmp_path)])
+    v = json.loads((tmp_path / "envelope.json").read_text())["verdicts"][FAST]
+    assert "1.200 times" in v["reason"] and "DNF" not in v["reason"]
 
 
 def test_each_category_is_a_holm_family_of_its_own(tmp_path, v02):

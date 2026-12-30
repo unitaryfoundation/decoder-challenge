@@ -91,6 +91,21 @@ def test_a_shared_run_of_baselines_is_a_run_of_each(monkeypatch, tmp_path):
     assert _entries(monkeypatch, tmp_path, fake) == [("new", "running", 7, HEAD)]
 
 
+def test_a_shared_run_with_a_title_cut_short_warns_about_the_baselines_it_may_hold(monkeypatch, tmp_path):
+    # GitHub keeps about 500 characters of a run's title. The last name here is only the start of one.
+    title = f"official baselines 3:{'b' * 40}:base-a 4:{'b' * 40}:base..."
+    root = _tree(tmp_path, merged=["base", "base-a", "base-b", "entry"])
+    for sid in ("base", "base-a", "base-b", "entry"):
+        (root / "submissions" / sid / "submission.json").write_text(json.dumps({"baseline": sid != "entry"}))
+    monkeypatch.setattr(A, "gh", FakeGh(source=(5, HEAD), shared=[("in_progress", title)]))
+    found = A.entries(REPO, root)
+    assert [(sid, state) for sid, state, _, _ in found] == [
+        ("base", "shared"), ("base-a", "running"), ("base-b", "shared"), ("entry", "run")]
+    text = A.step(REPO, *found[2])
+    assert "gh workflow run" not in text and "before starting" in text
+    assert A.keys(found) == ["entry:run"]  # nobody is asked to act on the baselines
+
+
 @pytest.mark.parametrize("status", ["queued", "in_progress", "pending", "waiting"])
 def test_an_entry_whose_run_is_queued_or_in_progress_needs_nothing(monkeypatch, tmp_path, status):
     fake = FakeGh([_pr(7)], ENTRY, {HEAD: ["success"]}, runs=[(status, "official new"), (status, "official")])

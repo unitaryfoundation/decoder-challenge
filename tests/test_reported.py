@@ -98,7 +98,31 @@ def test_the_live_file_is_well_formed_and_its_manifest_pins_exactly_its_models()
 def test_the_reference_and_the_entry_fit_the_official_job():
     job = (ROOT / ".github" / "workflows" / "official.yml").read_text().split("\n  reported:\n", 1)[1]
     minutes = int(re.search(r"timeout-minutes: (\d+)", job)[1])
-    assert LIVE["reference_cap_seconds"] * (1 + evaluate.CAP_MULTIPLIER) <= (minutes - 15) * 60
+    caps = [reported.budget(e, v, LIVE)[1] for e in LIVE["tasks"] for v in ("0.2.0", "0.3.0")]
+    assert max(caps) * (1 + evaluate.CAP_MULTIPLIER) <= (minutes - 15) * 60
+
+
+def test_a_budget_changes_only_from_the_version_it_names():
+    e = {**PLAIN, "budgets": {"0.3": {"shots_per_basis": 7}, "0.10": {"reference_cap_seconds": 9}}}
+    doc = {"reference_cap_seconds": 600}
+    for version, want in (("0.2.0", (300, 600)), ("0.3.0", (7, 600)), ("0.4.1", (7, 600)), ("0.10.0", (300, 9))):
+        assert reported.budget(e, version, doc) == want  # the last version reached replaces the task's own keys
+    assert reported.budget({**e, "reference_cap_seconds": 60}, "0.2.0", doc) == (300, 60)
+    # Under v0.2 every live task has the budget it was reviewed with.
+    assert {n["name"]: reported.budget(n, "0.2.0", LIVE) for n in LIVE["tasks"]} == {
+        n["name"]: (n["shots_per_basis"], 600) for n in LIVE["tasks"]}
+    changed = {n["name"]: reported.budget(n, "0.3.0", LIVE) for n in LIVE["tasks"] if "budgets" in n}
+    assert changed == {"noncss-memory.108-12-6": (600, 1800), "si1000.30-4-6": (1350, 1800)}
+
+
+def test_the_decode_takes_the_budget_of_the_suite_version(tiny, monkeypatch):
+    doc = json.loads((tiny / "reported.json").read_text())
+    doc["tasks"][0]["budgets"] = {"0.3": {"shots_per_basis": 40, "reference_cap_seconds": 900}}
+    (tiny / "reported.json").write_text(json.dumps(doc))
+    for version, shots, cap in (("0.2.0", 300, 600), ("0.3.0", 40, 900)):
+        monkeypatch.setattr(evaluate, "suite", lambda version=version: {**SUITE, "version": version})
+        r = decode(tiny, "plain.9-1-3")
+        assert r["shots_per_basis"] == shots and r["decoders"]["reference"]["cap_seconds"] == cap
 
 
 def test_a_task_with_one_model_is_sampled_from_it_and_a_drifted_one_is_not():
@@ -115,7 +139,10 @@ def test_a_task_with_one_model_is_sampled_from_it_and_a_drifted_one_is_not():
 @pytest.mark.parametrize("change, why", [
     ({"name": "qldpc-memory.72-12-6"}, "is a task of suite.json"), ({"name": "x.A"}, "bad task name"),
     ({"nosie": {}}, "unknown keys"), ({"bases": {}}, "bases must hold"), ({"bases": {"Z": {"p": 1}}}, "bases must hold"),
-    ({"sampling": {"noise": {}}}, "sampling needs p"), ({"sampling": {"p": 0.1, "source": {}}}, "may add only")])
+    ({"sampling": {"noise": {}}}, "sampling needs p"), ({"sampling": {"p": 0.1, "source": {}}}, "may add only"),
+    ({"budgets": {"0.3": {"p": 0.1}}}, "budgets maps"), ({"budgets": {"0.3.0": {"shots_per_basis": 1}}}, "budgets maps"),
+    ({"budgets": {"0.3": {}}}, "budgets maps"),
+    ({"more_tracks": {"surface-memory": "0.3"}}, "more_tracks must give"), ({"more_tracks": {"qldpc-memory": 0.3}}, "more_tracks must give")])
 def test_a_malformed_task_is_refused(tmp_path, monkeypatch, change, why):
     (tmp_path / "r.json").write_text(json.dumps({**LIVE, "tasks": [{**PLAIN, **change}]}))
     monkeypatch.setattr(reported, "TASKS", tmp_path / "r.json")
@@ -173,8 +200,8 @@ def test_the_live_uneven_task_decodes_with_the_ranked_model_and_samples_another(
         own = ranked[f"surface-memory.49-1-7-{nominal['basis'].lower()}-p0.002"]
         assert pinned[nominal["id"]]["dem_sha256"] == own["dem_sha256"] != pinned[sampled["id"]]["dem_sha256"]
     # So an entry made for the ranked surface task decodes it, and never the erasure one.
-    assert reported.for_run(["surface-memory"], "instance_specific", ["surface-memory.49-1-7"]) == [e["name"]]
-    assert reported.for_run(["qldpc-memory"], "instance_specific", ["qldpc-memory.72-12-6"]) == []
+    assert reported.for_run(["surface-memory"], "instance_specific", ["surface-memory.49-1-7"], "0.2.0") == [e["name"]]
+    assert reported.for_run(["qldpc-memory"], "instance_specific", ["qldpc-memory.72-12-6"], "0.2.0") == []
 
 
 def test_every_surface_baseline_reads_a_decomposed_erasure_model_and_belief_propagation_uses_the_flags():
@@ -289,6 +316,16 @@ def test_from_v0_2_a_general_entry_gets_the_tasks_of_its_tracks(prepare, capsys)
     official.main(["reported", "--plan", str(out)])
     assert json.loads(capsys.readouterr().out) == {"include": [{"task": n} for n in NAMES]}
     assert json.loads(prepare("0.2.0", tracks=["surface-memory"]).read_text())["reported"] == NAMES[:2]
+
+
+def test_a_task_is_open_to_another_track_from_the_version_it_names(prepare, tiny):
+    doc = json.loads((tiny / "reported.json").read_text())
+    doc["tasks"] = [PLAIN, {**HERALDED, "more_tracks": {"surface-memory": "0.3"}}]
+    (tiny / "reported.json").write_text(json.dumps(doc))
+    for version, names in (("0.2.9", [NAMES[0]]), ("0.3.0", [NAMES[0], NAMES[2]]), ("0.10.0", [NAMES[0], NAMES[2]])):
+        assert json.loads(prepare(version, tracks=["surface-memory"]).read_text())["reported"] == names
+        assert json.loads(prepare(version, tracks=["qldpc-memory"]).read_text())["reported"] == [NAMES[2]]
+        assert json.loads(prepare(version).read_text())["reported"] == [NAMES[0], NAMES[2]]  # once, for both tracks
 
 
 def test_an_instance_specific_entry_gets_only_tasks_with_the_model_of_one_it_declares(prepare, tiny, monkeypatch):
@@ -475,6 +512,8 @@ def test_a_ranked_verdict_is_the_same_whatever_the_reported_tasks_did(tiny, caps
     # One finished, one crashed and one lost.
     decode(tiny, "plain.9-1-3")
     decode(tiny, "drift.9-1-3", crash(tiny), "decoder:d")
+    refused = tiny / "results" / "reported.drift.9-1-3" / "result.json"
+    assert "RuntimeError" in json.loads(refused.read_text())["decoders"]["claimant"]["error"]  # the board shows it
     env = adjudicate(tiny, NAMES, **claim)
     assert "missing" in env["reported"]["erasure.9-1-3"] and env["reported"]["drift.9-1-3"]["decoders"]["claimant"]["dnf"]
     assert env["family"] == evaluate.ranked_tasks() and not set(NAMES) & set(env["stage_a"])

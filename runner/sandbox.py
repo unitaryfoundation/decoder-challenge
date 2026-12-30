@@ -436,7 +436,12 @@ def _copy_out(holder, out, timeout_s=OUT_COPY_TIMEOUT_S):
     proc = subprocess.Popen(["docker", "cp", f"{holder}:/hold", "-"], stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL)
     deadline = time.monotonic() + timeout_s
-    timer = threading.Timer(timeout_s, proc.kill)
+    fired = threading.Event()  # set before the kill, so no effect of it can be seen first
+
+    def expire():
+        fired.set()
+        proc.kill()
+    timer = threading.Timer(timeout_s, expire)
     timer.start()
     stream = _DeadlineReader(proc.stdout, deadline)
     seen, code, timed_out = set(), None, False
@@ -454,7 +459,7 @@ def _copy_out(holder, out, timeout_s=OUT_COPY_TIMEOUT_S):
     except (tarfile.TarError, OSError, EOFError) as e:
         reason = f"/out could not be copied out of the container: {type(e).__name__}"
     finally:
-        timed_out = timed_out or not timer.is_alive()
+        timed_out = timed_out or fired.is_set()
         timer.cancel()
         with contextlib.suppress(OSError):
             proc.kill()

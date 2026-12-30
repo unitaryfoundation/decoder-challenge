@@ -71,10 +71,20 @@ def test_numpy_written_npz_passes(data):
     (zipped({"w.npy": npy(np.zeros(4))[:-8]}), "data bytes where its header says"),
     (zipped({"w.npy": npy(np.zeros(4)) + b"\0" * 8}), "data bytes where its header says"),
     (zipped({"w.npy": b"\x93NUMPY\x01\x00\x10\x00__import__('os')\n"}), "not a dict literal"),
+    (npz(w=np.zeros(2)) + b"trailing", "trailing data after the ZIP end-of-central-directory record"),
 ])
 def test_unsafe_or_malformed_npz_is_refused(data, needle):
     why = W.npz_problem(data)
     assert why is not None and needle in why, why
+
+
+def test_npz_with_zip_comment_is_refused():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("w.npy", npy(np.zeros(2)))
+        z.comment = b"smuggled comment"
+    why = W.npz_problem(buf.getvalue())
+    assert why is not None and "non-empty ZIP comment" in why, why
 
 
 def test_a_zip_bomb_is_refused_before_it_expands():

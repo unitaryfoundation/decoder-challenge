@@ -33,7 +33,7 @@ def no_run(monkeypatch):
                                  ["held-out", "--code", "qldpc-memory.70-10-6"],
                                  ["reported", "--task", "uneven-rates.49-1-7"]])
 def test_an_official_run_needs_the_container(tmp_path, no_run, monkeypatch, cmd):
-    monkeypatch.setattr(evaluate.held_out, "entry_of", lambda code, pool: {"track": "qldpc-memory", "p": 0.003})
+    monkeypatch.setattr(evaluate.held_out, "entry_of", lambda code, pool: {"track": "qldpc-memory", "code": "70-10-6", "p": 0.003})
     monkeypatch.setattr(evaluate.held_out, "tasks", lambda code: [])
     with pytest.raises(SystemExit, match="an official result needs one"):
         evaluate.main([*cmd, "--submission", str(tmp_path), "--decoder", "d:d", "--image", "none", "--out",

@@ -75,10 +75,11 @@ def attempts_used(rows, author, task, version):
     """How many of its attempts on this version of ``task`` the lower-case handle ``author`` has used, from rows of
     board/attempts.json in any order: one for each claim that ran in full and for each stopped claim after the first
     three. With three attempts, an author can so make six claims at most. A row with ``uses_attempt`` false, the rerun
-    of an entry merged before the freeze, counts for nothing."""
+    of an entry merged before the freeze, counts for nothing, and neither does a draft attempt (RULES.md)."""
     full = stops = 0
     for row in rows:
         if (task not in (row.get("claims") or []) or not row.get("uses_attempt", True)
+                or row.get("label") == "draft"
                 or ((row.get("task_versions") or {}).get(task) or row.get("task_version")) != version
                 or author not in {str(a).strip().lower() for a in row.get("authors") or []}):
             continue

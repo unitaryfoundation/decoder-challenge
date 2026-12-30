@@ -131,6 +131,13 @@ CALIBRATION = {"submission": str(ROOT / "baselines"), "decoder": "baselines:bpls
 # At least 300 shots per basis: the per-shot decode time varies, and at 100 shots the calibrated cap
 # carried a relative standard deviation of 2-3% on the qLDPC tasks; at 300 it is under 2%.
 CALIBRATION_MIN_SHOTS = 300
+# From suite version 0.3, a 1x budget under FEW_SHOTS per basis calibrates on fewer. With 300 of them the calibration
+# and the decode would not fit in one job. The 1x limit is on the time over all 16 shards, where the calibrations'
+# errors average out: at 100 shots the pooled multiple has a standard deviation of at most 1.4% on the codes timed,
+# against the 5% the limit leaves for noise. The 10x cap has no such average, so it keeps the 300.
+FEW_SHOTS = 650
+FEW_SHOTS_CALIBRATION = 100
+FEW_SHOTS_SINCE = (0, 3)
 # An official job holds the image build, the sampling, the calibration and one decoder under the cap
 # (official.yml runs the claimant, the reigning record, a DNF rerun and the instance_specific leader
 # in jobs of their own), within the 350-minute job timeout. So the calibrated cap is held to at most
@@ -329,9 +336,11 @@ def model_text(tid):
     return (TASKS / f"{tid}.dem").read_text()
 
 
-def calibration_shots(shots):
-    """Shots per basis of the calibration decode: a tenth of the budget, at least CALIBRATION_MIN_SHOTS."""
-    return min(shots, max(CALIBRATION_MIN_SHOTS, -(-shots // 10)))
+def calibration_shots(shots, multiplier=CAP_MULTIPLIER):
+    """Shots per basis of the calibration decode: a tenth of the budget, at least CALIBRATION_MIN_SHOTS, or
+    FEW_SHOTS_CALIBRATION on a small budget of the 1x category."""
+    few = shots < FEW_SHOTS and multiplier < CAP_MULTIPLIER and held_out.in_force(suite()["version"], FEW_SHOTS_SINCE)
+    return min(shots, max(FEW_SHOTS_CALIBRATION if few else CALIBRATION_MIN_SHOTS, -(-shots // 10)))
 
 
 def calibration_timeout(nominal, multiplier=CAP_MULTIPLIER, share=1.0):
@@ -358,7 +367,7 @@ def calibrate_cap(run, tids, dets, shots, nominal, multiplier=CAP_MULTIPLIER):
 
     The calibration decode is itself held to calibration_timeout: the largest serial time the
     ceiling allows, so a hung baseline fails the job in minutes rather than at the ceiling."""
-    k = calibration_shots(shots)
+    k = calibration_shots(shots, multiplier)
     r = decode_entry(run, CALIBRATION, tids, {t: dets[t][:k] for t in tids},
                      calibration_timeout(nominal, multiplier, k / shots))
     meta = r.get("self_reported") or {}
@@ -996,7 +1005,7 @@ def cmd_held_out(args):
     check_built(tids, held_out_manifest(), f"--held-out {args.code}")
     rec = {"held_out": True, "code": args.code, "track": code["track"], "p": code["p"]}
     return beside_reference(args, rec, pathlib.Path(args.out) / held_out.unit(args.code), {t: t for t in tids},
-                            args.shots or pool["shots_per_basis"][code["track"]], CALIBRATION, "baseline-bplsd0",
+                            args.shots or held_out.shots_per_basis(code, suite()["version"], pool), CALIBRATION, "baseline-bplsd0",
                             pool["reference_cap_seconds"])
 
 
@@ -1019,23 +1028,21 @@ def cmd_reported(args):
            "code": entry["code"], "p": entry["p"], "mismatched": "sampling" in entry,
            "models": reported_models(entry, pinned)}
     reference = {"submission": str(ROOT / "baselines"), "decoder": doc["reference"]["decoder"]}
+    shots, ref_cap = reported.budget(entry, suite()["version"], doc)
     return beside_reference(args, rec, pathlib.Path(args.out) / reported.unit(args.task),
                             {n["id"]: s["id"] for n, s in reported.models(entry)},
-                            args.shots or entry["shots_per_basis"], reference, doc["reference"]["id"],
-                            doc["reference_cap_seconds"], reference_may_crash=True)
+                            args.shots or shots, reference, doc["reference"]["id"], ref_cap,
+                            reference_may_crash=True)
 
 
 def load_held_out(results, codes):
-    """{code: result} of the codes the plan drew. A missing one is a lost job, never a result."""
+    """{code: result} of the codes the plan drew. A lost job leaves {"missing": why} in its place, as in
+    load_reported: these results change no verdict, so a gap in them holds none up."""
     out = {}
     for c in codes:
         p = pathlib.Path(results) / held_out.unit(c) / "result.json"
-        if not p.exists():
-            raise SystemExit(f"the held-out decode of {c} is missing: rerun the failed held-out job, then this one")
-        r = json.loads(p.read_text())
-        if r.get("code") != c:
-            raise SystemExit(f"{p.parent.name} holds a result of {r.get('code')!r}")
-        out[c] = r
+        r = json.loads(p.read_text()) if p.exists() else {}
+        out[c] = r if r.get("code") == c else {"missing": "its job left no result"}
     return out
 
 

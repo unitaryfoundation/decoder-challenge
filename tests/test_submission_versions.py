@@ -85,9 +85,16 @@ def test_a_new_entry_declares_the_version_in_force(ci, in_force, version, ok):
 
 @pytest.mark.parametrize("in_force", ["0.1.0", "0.2.0"])
 def test_every_judged_entry_stays_valid(ci, in_force):
+    """Under the version it was judged under and every later one. An earlier one refuses it."""
+    checked = 0
     for sid in MERGED:
+        declared = json.loads((ROOT / "submissions" / sid / "submission.json").read_text())["challenge_version"]
+        ok = F.minor_version(declared) <= F.minor_version(in_force)
         code, out = ci[2](in_force, sid)
-        assert code == 0, out
+        assert (code == 0) is ok, out
+        assert ok or f"challenge_version '{declared}' must start with '{in_force[:4]}'" in out
+        checked += ok
+    assert checked
 
 
 def test_an_edited_entry_is_no_longer_the_judged_one(ci):

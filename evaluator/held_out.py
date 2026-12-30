@@ -24,10 +24,23 @@ def load():
     return json.loads(POOL.read_text())
 
 
-def in_force(suite_version):
+def in_force(suite_version, since=SINCE):
     """Whether official runs under this suite version score held-out codes: from 0.2 on."""
     m = re.match(r"(\d+)\.(\d+)\.", str(suite_version))
-    return bool(m) and (int(m[1]), int(m[2])) >= SINCE
+    return bool(m) and (int(m[1]), int(m[2])) >= since
+
+
+def latest(by_version, suite_version):
+    """The value in {"0.3": ..., ...} of the last version that this suite version has reached, or None."""
+    reached = [v for v in (tuple(map(int, k.split("."))) for k in by_version) if in_force(suite_version, v)]
+    return by_version["{}.{}".format(*max(reached))] if reached else None
+
+
+def shots_per_basis(entry, suite_version, pool=None):
+    """The shots of each basis of a code: its own under `budgets`, from the version named there, or its track's."""
+    pool = pool or load()
+    own = latest(pool.get("budgets", {}), suite_version) or {}
+    return own.get(name(entry), pool["shots_per_basis"][entry["track"]])
 
 
 def name(entry):

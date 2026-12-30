@@ -286,6 +286,25 @@ def test_a_timeout_after_a_member_boundary_is_not_swallowed(tmp_path, monkeypatc
     assert p.killed
 
 
+def test_a_timeout_is_one_even_while_the_kill_is_still_running(tmp_path, monkeypatch, count):
+    # The copy can end from the kill before the timer's own thread does: still the host's fault, not the entry's.
+    count["n"] = 2
+    p = FakePopen(members_only(("meta.json", "file", b"{}"), ("z_pred.npy", "file", b"abc")), stall=True)
+    killed = p.kill
+
+    def slow_kill():
+        first = not p.killed
+        killed()
+        if first:
+            time.sleep(1)
+    p.kill = slow_kill
+    monkeypatch.setattr(subprocess, "Popen", p)
+    # Without the deadline on each read, only the kill ends the copy.
+    monkeypatch.setattr(sandbox._DeadlineReader, "read", lambda self, n=-1: os.read(self.fd, 4096 if n < 0 else n))
+    with pytest.raises(sandbox.DockerTimeout, match="within 0.3 s"):
+        sandbox._copy_out("h", tmp_path, timeout_s=0.3)
+
+
 def test_an_entry_docker_cp_left_out_fails_the_copy(tmp_path, monkeypatch, count):
     # Docker's archive code skips sockets: the tar is complete and docker cp exits 0, but /out held more.
     monkeypatch.setattr(subprocess, "Popen", FakePopen(tar(("z_pred.npy", "file", b"abc")).getvalue()))

@@ -131,8 +131,8 @@ def test_the_live_task_is_built_from_the_generator_and_emlint_passes_every_check
 
 
 def test_only_general_entries_of_the_qldpc_track_decode_the_live_task():
-    assert NAME in reported.for_run(["qldpc-memory"], "general", [])
-    assert NAME not in reported.for_run(["surface-memory"], "general", [])
+    assert NAME in reported.for_run(["qldpc-memory"], "general", [], "0.3.0")
+    assert NAME not in reported.for_run(["surface-memory"], "general", [], "0.3.0")
 
 
 def test_the_tracks_default_redundancy_is_refused(tmp_path, monkeypatch):

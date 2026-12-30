@@ -397,6 +397,8 @@ for _name, _kw in RELAY_GRID.items():
 del _name, _kw
 # `relaybp` with the surface interval: the 10x pick on [[102,8,6]] (scouting/v02/RANKED.md).
 relay_n30_g010_sf = relay(stop_nconv=30, gamma0=0.1, gamma_dist_interval=RELAY_SURFACE["gamma_dist_interval"])
+# Timed for v0.3 on transversal-cnot.50-2-5 (freeze/scout_v03.json), not a baseline.
+relay_n20_g010_sf = relay(stop_nconv=20, gamma0=0.1, gamma_dist_interval=RELAY_SURFACE["gamma_dist_interval"])
 
 
 # ---------------------------------------------------------------- PanDEMonium

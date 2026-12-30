@@ -417,14 +417,15 @@ def test_entry_page_shows_the_held_out_codes_and_the_board_does_not(tmp_path):
         return {"p": 0.004, "decoders": {"claimant": claimant, "reference": more.pop("reference", {"dnf": False, "pooled": pooled(40, 600)})}, **more}
     codes = {"qldpc-memory.48-8-6-b": held({"dnf": False, "pooled": pooled(30, 600)}, paired={"wins": 13, "losses": 3}),
              "qldpc-memory.60-4-8": held({"dnf": True, "error": "timed out <b>"}),
-             "qldpc-memory.40-6-6": held({"dnf": False, "pooled": pooled(12, 600)}, reference={"dnf": True, "error": "slow"})}
+             "qldpc-memory.40-6-6": held({"dnf": False, "pooled": pooled(12, 600)}, reference={"dnf": True, "error": "slow"}),
+             "qldpc-memory.44-4-7": {"missing": "its job left no result"}}
     add_entry(root, "gen", {QL: task_result(QL, pooled(30))}, extra_env={"held_out": codes})
     add_entry(root, "old", {QL: task_result(QL, pooled(30))})
     build.build(tmp_path / "out", root=root)
     page = read(tmp_path, "entries/gen.html")
     assert "<h2>Held-out codes</h2>" in page and "never ranked" in page
     assert "5.00% (30 / 600)" in page and "6.67% (40 / 600)" in page and "13 / 3" in page
-    assert "DNF: timed out &lt;b&gt;" in page and "DNF: slow" in page
+    assert "DNF: timed out &lt;b&gt;" in page and "DNF: slow" in page and "No result: its job left no result" in page
     assert "Held-out codes" not in read(tmp_path, "entries/old.html")
     assert "48-8-6-b" not in read(tmp_path, "index.html")
 
@@ -439,6 +440,8 @@ def test_reported_only_tasks_are_on_the_entry_page_and_apart_in_the_json(tmp_pat
         "drift.72": result("drift.72", {"dnf": False, "pooled": pooled(30, 600)}, mismatched=True, paired={"wins": 13, "losses": 3}),
         "erasure.49": result("erasure.49", {"dnf": True, "error": "timed out <b>"}),
         "lost.1": {"missing": "its job left no result"}}})
+    slow = {"slow.1": result("slow.1", {"dnf": True, "error": "timed out", "timed_out": True})}
+    add_entry(root, "slow", {QL: task_result(QL, pooled(30))}, extra_env={"reported": slow})
     add_entry(root, "old", {QL: task_result(QL, pooled(30))})
     build.build(tmp_path / "out", root=root)
     page = read(tmp_path, "entries/gen.html")
@@ -446,10 +449,12 @@ def test_reported_only_tasks_are_on_the_entry_page_and_apart_in_the_json(tmp_pat
     assert "drift &lt;i&gt; <b>Mismatched model.</b>" in page and "sampled from another circuit" in page
     assert "5.00% (30 / 600)" in page and "baseline-bplsd0: 6.67% (40 / 600)" in page and "13 / 3" in page
     assert "DNF: timed out &lt;b&gt;" in page and "No result: its job left no result" in page
+    note = "Some decoders cannot read every task's error model"
+    assert note in page and note not in read(tmp_path, "entries/slow.html")
     assert "Reported-only" not in read(tmp_path, "entries/old.html") and "drift.72" not in read(tmp_path, "index.html")
     data = json.loads(read(tmp_path, "leaderboard.json"))
     assert {r["task"] for r in data["entries"]} == {QL} and "drift.72" not in read(tmp_path, "leaderboard.csv")
-    rows = {r["task"]: r for r in data["reported_only"]}
+    rows = {r["task"]: r for r in data["reported_only"] if r["submission_id"] == "gen"}
     assert set(rows) == {"drift.72", "erasure.49", "lost.1"} and not any(r["ranked"] for r in rows.values())
     assert rows["drift.72"]["entry"]["failures"] == 30 and rows["drift.72"]["mismatched"] and rows["erasure.49"]["entry"]["dnf"]
     assert rows["lost.1"]["missing"]
@@ -2009,7 +2014,7 @@ def test_the_home_page_sums_the_board_up_in_four_figures(tmp_path):
     build.build(tmp_path / "out", root=root)
     index = read(tmp_path, "index.html")
     cards, stats = stat_cards(index), json.loads(read(tmp_path, "stats.json"))
-    assert cards["official results"] == ("3", "2 submitted, 1 pinned baseline")
+    assert cards["official results"] == ("3", "2 submitted, 1 pinned baseline, 1 of them draft")
     assert cards["significant records"] == ("2", "every record, 1 of them draft")
     assert stats["significant_records"] == 2
     tasks = site_data.categories.tasks_of(site_data.load_board(root)["tasks"])
@@ -2186,6 +2191,22 @@ def test_the_rules_page_draws_the_conditions_of_the_version_in_force(tmp_path, v
     assert "&alpha; = 0.01" in flow and "&alpha; = 0.05" in flow and "by 5% or more" in flow
     assert ("<b>From suite version 0.2,</b> one more step" in page) == (steps == 3)
     assert ("id=time-category" in read(tmp_path, "glossary.html")) == (steps == 4)
+
+
+def test_the_site_states_the_limits_that_rules_md_states(tmp_path):
+    # Site text, rules and code can each be edited alone: these are the figures a submitter plans with.
+    root = tree(tmp_path)
+    build.build(tmp_path / "out", root=root)
+    rules, page = (ROOT / "RULES.md").read_text(), read(tmp_path, "rules.html")
+    c = site_data.categories.CATEGORIES["1x"]
+    limit, stop = f"{c['mean_limit']:g}", f"{c['multiplier']:g}"
+    assert f"at most **{limit}**, on seed A alone and on seeds A and B pooled" in rules
+    assert f"stopped at {stop}× serial BP+LSD-0's time" in rules
+    assert f"family-wise α = {site_explain.FAMILY_ALPHA:g}" in rules
+    assert f"family-wise &alpha; = {site_explain.FAMILY_ALPHA:g}" in page
+    assert "on each of seeds A and B" in read(tmp_path, "glossary.html")
+    assert re.search(rf"at most {re.escape(limit)} times serial BP\+LSD-0's in the same jobs, on seed A alone and on seeds A and B "
+                     rf"together\. A single shard is stopped only at {re.escape(stop)} times", page)
 
 
 BOTH = {"margin": 0.05, "met": True, "bases": {"X": {"reduction": 0.1, "holds": True}, "Z": {"reduction": 0.2, "holds": True}}}

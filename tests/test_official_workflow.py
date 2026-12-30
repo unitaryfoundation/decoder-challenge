@@ -137,24 +137,24 @@ def test_each_job_runs_exactly_when_it_is_planned(planned):
 def test_a_planned_job_that_did_not_succeed_holds_the_verdict(outcome):
     # A gap is never a loss: whatever else is planned, decide-a and final wait for the job's rerun.
     for planned in PLANS:
-        for name in expected_jobs(planned) - {"publish", "reported"}:
+        for name in expected_jobs(planned) - {"publish", "reported", "held-out"}:
             results = simulate(planned, forced={name: outcome})
             if name != "final":
                 assert results["final"] == "skipped", (name, planned)
             assert results["publish"] == "skipped", (name, planned)
-            # The held-out results are reported only: final waits for them, and no verdict does.
-            if name != "held-out" and "decide-a" not in ancestors(name) | {name}:
+            if "decide-a" not in ancestors(name) | {name}:
                 assert results["decide-a"] == "skipped", (name, planned)
 
 
+@pytest.mark.parametrize("name", ["reported", "held-out"])
 @pytest.mark.parametrize("outcome", ["failure", "cancelled", "skipped"])
-def test_a_reported_only_job_that_did_not_succeed_holds_nothing(outcome):
+def test_a_job_whose_results_are_only_reported_holds_nothing_when_it_fails(name, outcome):
     for planned in PLANS:
-        if "reported" in planned:
-            results = simulate(planned, forced={"reported": outcome})
-            assert {j: r for j, r in results.items() if j != "reported"} == {
-                j: r for j, r in simulate(planned).items() if j != "reported"}
-    assert "reported" in needs("final") and "needs.reported" not in WF  # waited for, never read
+        if name in planned:
+            results = simulate(planned, forced={name: outcome})
+            assert {j: r for j, r in results.items() if j != name} == {
+                j: r for j, r in simulate(planned).items() if j != name}
+    assert name in needs("final") and f"needs.{name}" not in WF  # waited for, never read
 
 
 def test_a_shared_run_decodes_first_and_publishes_in_a_second_call():

@@ -33,6 +33,24 @@
   "qldpc-memory": 200,
   "surface-memory": 1500
  },
+ "budget_rule": "Shots per basis of a code under `budgets`, from the suite version named: what serial BP+LSD-0 decodes in about 1,000 s, both bases together, on the median official runner, rounded to 50, at least 100 and at most 1,000. The times were measured on another machine and scaled by four ranked codes timed on both, from 8 shots or fewer per code, so they are estimates. A code with none keeps its track's shots.",
+ "budgets": {
+  "0.3": {
+   "qldpc-memory.40-2-8": 600, "qldpc-memory.40-4-8": 150, "qldpc-memory.40-6-6": 200,
+   "qldpc-memory.40-6-6-b": 1000, "qldpc-memory.42-4-7": 350, "qldpc-memory.42-6-6": 1000,
+   "qldpc-memory.42-6-6-c": 800, "qldpc-memory.42-6-6b": 1000, "qldpc-memory.42-6-7": 350,
+   "qldpc-memory.42-8-6": 100, "qldpc-memory.42-10-6": 350, "qldpc-memory.44-4-7": 1000,
+   "qldpc-memory.46-8-7": 300, "qldpc-memory.48-2-7": 1000, "qldpc-memory.48-4-8": 450,
+   "qldpc-memory.48-4-8-b": 450, "qldpc-memory.48-6-6": 150, "qldpc-memory.48-8-6": 350,
+   "qldpc-memory.48-8-6-b": 1000, "qldpc-memory.48-10-6": 200, "qldpc-memory.53-13-6": 300,
+   "qldpc-memory.53-13-6-b": 350, "qldpc-memory.54-6-7": 500, "qldpc-memory.54-8-6": 700,
+   "qldpc-memory.54-12-6": 350, "qldpc-memory.54-12-6-c": 650, "qldpc-memory.54-12-7-b": 200,
+   "qldpc-memory.56-2-8": 600, "qldpc-memory.56-6-8": 350, "qldpc-memory.56-14-6": 150,
+   "qldpc-memory.60-4-8": 750, "qldpc-memory.60-8-6": 850, "qldpc-memory.60-18-6": 500,
+   "qldpc-memory.62-10-6": 1000, "qldpc-memory.64-6-8": 500, "qldpc-memory.70-8-7": 550,
+   "qldpc-memory.70-10-6": 350, "qldpc-memory.72-6-6": 1000, "qldpc-memory.72-8-7": 900
+  }
+ },
  "reference_cap_seconds": 1800,
  "codes": [
   {"track": "qldpc-memory", "code": "40-2-8", "p": 0.004, "redundancy": {"X": 0, "Z": 0}},

@@ -4,6 +4,7 @@ import json
 import pathlib
 import sys
 
+import numpy as np
 import pytest
 import stim
 
@@ -142,11 +143,14 @@ def test_the_live_task_is_built_from_the_generator_and_passes_every_check(basis,
     assert set(lint["circuit"].values()) == set(lint["dem"].values()) == {"pass"}
 
 
-def test_only_general_entries_of_the_qldpc_track_decode_the_live_task():
-    assert NAME in reported.for_run(["qldpc-memory"], "general", [])
-    assert NAME not in reported.for_run(["surface-memory"], "general", [])
+def test_general_entries_of_the_qldpc_track_and_from_v0_3_of_the_surface_track_decode_the_live_task():
+    for version in ("0.2.0", "0.3.0"):
+        assert NAME in reported.for_run(["qldpc-memory"], "general", [], version)
+        assert (NAME in reported.for_run(["surface-memory"], "general", [], version)) is (version == "0.3.0")
+        assert reported.for_run(["qldpc-memory", "surface-memory"], "general", [], version).count(NAME) == 1
+        assert NAME not in reported.for_run(["color-memory"], "general", [], version)
     declared = [t["id"].rsplit("-", 2)[0] for t in json.loads(reported.SUITE.read_text())["tasks"]]
-    assert NAME not in reported.for_run(["qldpc-memory", "surface-memory"], "instance_specific", declared)
+    assert NAME not in reported.for_run(["qldpc-memory", "surface-memory"], "instance_specific", declared, "0.3.0")
 
 
 @pytest.mark.parametrize("d, before, after", [(4, 4, 4), (1, 1, 1), (5, 0, 5), (5, 5, 0)])
@@ -162,4 +166,14 @@ def test_the_matching_baselines_refuse_the_model_or_ignore_its_hyperedges():
     for decoder in (baselines.beliefmatching, baselines.ebp_pymatching):
         with pytest.raises(ValueError, match="hyperedge|not graphlike"):
             decoder.compile_decoder_for_dem(dem=dem)
-    baselines.pymatching.compile_decoder_for_dem(dem=dem)  # says nothing
+    dets = np.zeros((3, dem.num_detectors // 8), np.uint8)
+    for decoder in (baselines.pymatching, baselines.bplsd, baselines.bposd):  # PyMatching says nothing
+        out = decoder.compile_decoder_for_dem(dem=dem).decode_shots_bit_packed(bit_packed_detection_event_data=dets)
+        assert not np.asarray(out).any()
+
+
+def test_every_surface_baseline_is_known_to_read_the_live_task_or_refuse_it():
+    # The two lists above. A new surface baseline has to be tried on this model too.
+    suite = json.loads(reported.SUITE.read_text())
+    assert {b["module"].split(":")[1] for b in suite["baselines"].values() if "surface-memory" in b["tracks"]} == {
+        "pymatching", "bplsd", "bposd", "beliefmatching", "ebp_pymatching"}

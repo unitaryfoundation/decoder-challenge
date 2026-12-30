@@ -44,6 +44,12 @@ jobs:
           n=$(printf '%s\n' "$added" | grep -c . || true)
           [ "$n" = 1 ] || { echo "expected one added submission, found $n"; exit 1; }
           printf '%s' "$added" | grep -Eq '^[a-z0-9][a-z0-9-]{0,127}$' || { echo "bad submission id"; exit 1; }
+          bad=$(git ls-tree -r -z "$HEAD_SHA" -- "submissions/$added/" | tr '\0' '\n' | awk -F' ' 'NF && $1 != "100644" {print}')
+          if [ -n "$bad" ]; then
+            echo "submissions/$added/ holds non-regular or executable entries; refusing to extract:"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
           mkdir -p ../candidate
           git archive "$HEAD_SHA" "submissions/$added/" | tar -x -C ../candidate
           echo "SID=$added" >> "$GITHUB_ENV"

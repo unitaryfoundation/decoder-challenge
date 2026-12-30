@@ -11,7 +11,8 @@ are only reported today go beyond that: a non-CSS code
 two surface codes ([#281](https://github.com/unitaryfoundation/decoder-challenge/issues/281)). Both are
 proposed as ranked tasks, so I checked how well they separate the baselines.
 
-- **The non-CSS code looks ready for the 1x time category.** For 10x it needs slightly more noise.
+- **The non-CSS code looks ready for the 1x time category, and at p = 0.0035 for 10x too.** The second rate was tested
+  after the first version of this note.
 - **The transversal CNOT is not ready.** Nothing I tried both beats the reference decoder and is
   fast enough.
 
@@ -34,11 +35,31 @@ All three Relay-BP settings beat BP+LSD-0 on the same shots.
 
 - **At 1x**, `relay_nconv1` is a natural first record. It is fast, and it fails often enough that
   an improvement of about 7% should be detectable.
-- **At 10x**, the pinned baseline fails so rarely that only an improvement of about 30% would be. A test at
-  p = 0.0035 would show whether a little more noise fixes that.
+- **At 10x**, the pinned baseline fails so rarely that only an improvement of about 30% would be.
 
 Both percentages rest on the shot budgets estimated in the issue, which have not been measured.
 One shot took 56 seconds, so the slowest shots also need a look in the worker container.
+
+### The same code at p = 0.0035
+
+A little more noise helps the 10x category. 2,400 shots:
+
+| Decoder | Failures | Failure rate (95% interval) | Relative time |
+| --- | ---: | --- | ---: |
+| Relay-BP, slowest (`relay_n30_g010_sf`) | 54 | 2.3% (1.7% to 2.9%) | 3.5 |
+| Relay-BP, slower (`relay_n10_g065_sf`) | 73 | 3.0% (2.4% to 3.8%) | 1.5 |
+| Relay-BP, fast (`relay_nconv1`) | 94 | 3.9% (3.2% to 4.8%) | 0.62 |
+| Relay-BP, faster (`relay_n1_g035_sf`) | 132 | 5.5% (4.7% to 6.5%) | 0.20 |
+| BP+LSD-0 | 192 | 8.0% (7.0% to 9.2%) | 1 |
+
+- **There is a clear first record in each category:** `relay_nconv1` at 1x and `relay_n30_g010_sf` at 10x. Every gap
+  in the table is larger than chance would easily explain (p = 0.02 or less, not corrected for the number of comparisons).
+- **An official run should detect an improvement of about 6% at 1x, and 10% to 19% at 10x.** Both are estimates
+  from the laptop's times.
+- **The time of `relay_nconv1` is fine on a GitHub runner:** 0.33 to 0.46 in five jobs, against a limit of 1.05
+  ([timing note](2026-12-30-timing-v03-candidates.md)). On the laptop it had ranged from 0.13 to 1.40 between batches of 100 shots.
+- **The pinned baseline is no better at 10x.** `relaybp` ran on the first 800 of these shots. It failed on 22, against 19 for
+  `relay_n30_g010_sf` (p = 0.61), and took almost twice as long.
 
 ## Transversal CNOT between two surface codes
 
@@ -57,7 +78,22 @@ A CNOT applied qubit by qubit between two distance-5 surface codes (`transversal
 - PyMatching is fast and much less accurate. The gate creates errors that trigger more than two
   detectors, and PyMatching ignores those.
 
-The first record would therefore be the reference decoder itself. The task is still promising: it is
+A second run, on 30 December, tried eleven Relay-BP settings and BP+LSD-0 on 3,000 new shots. Five of the twelve decoders:
+
+| Decoder | Failures | Failure rate (95% interval) | Relative time |
+| --- | ---: | --- | ---: |
+| Relay-BP, 20 solutions (`relay_n20_g010_sf`) | 364 | 12.1% (11.0% to 13.4%) | 6.5 |
+| Relay-BP, 10 solutions (`relay_n10_g035_sf`) | 380 | 12.7% (11.5% to 13.9%) | 3.3 |
+| BP+LSD-0 | 403 | 13.4% (12.3% to 14.7%) | 1 |
+| Relay-BP, fast (`relay_nconv1`) | 411 | 13.7% (12.5% to 15.0%) | 1.8 |
+| Relay-BP, faster (`relay_n1_g035_sf`) | 450 | 15.0% (13.8% to 16.3%) | 0.34 |
+
+- **Within 10x, `relay_n20_g010_sf` is the best choice, by a small margin.** Compared with BP+LSD-0 on the same shots, p = 0.024.
+  That does not allow for having tried eleven settings, so the lead could still be chance. I chose it on the
+  first half of the shots. On the second half it failed 181 times, against 192 for BP+LSD-0.
+- **Within 1x, nothing beat BP+LSD-0.** The one setting fast enough failed more often (p = 0.011).
+
+The first 1x record would therefore be the reference decoder itself. The task is still promising: it is
 quick to run and fails often, so small improvements would show.
 
 Matching decoders made for transversal gates were not tested. The repository has none, and PyMatching's
@@ -65,6 +101,5 @@ correlated mode cannot read this task's error model.
 
 ## What I would do next
 
-1. Time the non-CSS task in the worker container on a GitHub runner, and test it at p = 0.0035.
-2. Look for a Relay-BP setting on the CNOT task that stays under 10x and beats BP+LSD-0.
-3. Decide which track each task belongs to. These runs do not settle that.
+Decide which track each task belongs to. These runs do not settle that. Both tasks have since been
+[timed on GitHub's runners](2026-12-30-timing-v03-candidates.md), and both fit their time limits.

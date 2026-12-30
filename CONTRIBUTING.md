@@ -58,9 +58,9 @@ Every workflow pins the actions it uses to a full commit. Once a month Dependabo
 
 The tasks are defined in `suite/suite.json` and built by `suite/build.py` from the pinned commit of qldpc-challenge. Only `suite/tasks/MANIFEST.json` is committed; the circuits and models are rebuilt and must match it byte for byte. `suite/build.py --update` rewrites the manifest after a deliberate change.
 
-The held-out pool is in `suite/held_out.json`, with its own manifest, `suite/HELD_OUT_MANIFEST.json`. Rebuild and check it with `suite/build.py --held-out all`, and add `--update` after adding a code. Add codes only with a new suite version, and never change or remove one: old results are re-scored against that manifest. Each new code must meet the rule in `suite/held_out.json`, or the change must say why the rule changed.
+The held-out pool is in `suite/held_out.json`, with its own manifest, `suite/HELD_OUT_MANIFEST.json`. Rebuild and check it with `suite/build.py --held-out all`, and add `--update` after adding a code. Add codes only with a new suite version, and never change or remove one: old results are re-scored against that manifest. Give a new `qldpc-memory` code a shot budget under `budgets` there, for the next suite version, by its `budget_rule`. Each new code must meet the rule in `suite/held_out.json`, or the change must say why the rule changed.
 
-The reported-only tasks are in `suite/reported.json`, with their own manifest, `suite/REPORTED_MANIFEST.json`. `evaluator/reported.py` describes the keys of a task, and `suite/build.py --reported all` rebuilds and checks them, with `--update` after adding one. The file also sets the reference decoder and its time limit. The entry gets up to ten times that limit, so raise the timeout of the `reported` job in `official.yml` with it. Add tasks only with a new suite version, and never change or remove one.
+The reported-only tasks are in `suite/reported.json`, with their own manifest, `suite/REPORTED_MANIFEST.json`. `evaluator/reported.py` describes the keys of a task, and `suite/build.py --reported all` rebuilds and checks them, with `--update` after adding one. The file also sets the reference decoder and its time limit, and a task can have a limit of its own. The entry gets up to ten times that limit, so keep it at 1,800 s or less: the `reported` job in `official.yml` is at GitHub's longest timeout. Under `budgets`, a task can get other shots and another limit from a later suite version on, with its circuits and models unchanged. Add tasks only with a new suite version, and never remove one or change its circuits or models.
 
 The ranked tasks of the next version wait in `suite/next.json`, with their own manifest, `suite/NEXT_MANIFEST.json`. The file is empty right after a switch. `suite/build.py --next` rebuilds and checks them, with `--update` after a deliberate change. Its `tasks`, `shots_per_basis`, `cap_seconds` and `time_categories` have the form of those in `suite/suite.json`, and move there when the version switches. The budgets and caps are drafts, and `baselines` names a proposed first record for each task and time category. The candidates are tracked in [#314](https://github.com/unitaryfoundation/decoder-challenge/issues/314).
 
@@ -75,7 +75,7 @@ The builder also takes optional keys on a task: another noise recipe, a generate
 The shot count there is only an example. For each task that is ranked in the 1x category:
 
 - **Budget.** A shard is stopped at 1.5× serial BP+LSD-0's time. At a nominal cap of 9,000 s, set the shots per basis to what serial BP+LSD-0 decodes in 6,000 s, both bases together, on the median runner.
-- **Calibration.** Each job first runs serial BP+LSD-0 on a tenth of the shots, and at least 300 per basis. Keep the budget at 650 shots per basis or more, so that the calibration and the decode fit in one hosted job.
+- **Calibration.** Each job first runs serial BP+LSD-0 on a tenth of the shots, and at least 300 per basis. Keep the budget at 650 shots per basis or more, so that the calibration and the decode fit in one hosted job. From v0.3, a smaller budget is calibrated on 100 shots per basis, and 220 or more fit.
 - **First record.** Add `<track>.<code>.1x|initial` to `board/leaders.json`: the best pinned baseline that keeps to the 1x limit. `evaluator/official.py prepare` refuses to start a run on a task with no budget, cap or initial record.
 - **One category only.** To rank a task in the 1x category alone, put `"time_categories": ["1x"]` on both of its entries under `tasks`.
 
@@ -136,7 +136,7 @@ Requests for a compiled package come in through the package request form ([`.git
 
   If a hash differs, decode the same shots in the current image on the same machine. If that gives the archived hash, the new image changes results, and it needs a new suite version. If it gives the new hash, the machine is the cause.
 
-If all of it holds, the suite version stays, and the package goes in as any image change does: a pull request that edits the requirements and sets `worker_image` to null, then publish and pin as above. Wait until no official run is in progress or waiting, and add several approved packages in one image rather than one image each. Name the package and its version in `CHANGELOG.md`. No package joins under this process before v0.2.
+If all of it holds, the suite version stays, and the package goes in as any image change does: a pull request that edits the requirements and sets `worker_image` to null, then publish and pin as above. Wait until no official run is in progress or waiting, and add several approved packages in one image rather than one image each. Name the package and its version in `CHANGELOG.md`.
 
 An approved package stays in the image while any entry on the board uses it. If a security problem forces its removal, that is a new suite version.
 

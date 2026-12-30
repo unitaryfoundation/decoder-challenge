@@ -1,0 +1,27 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.2.0",
+ "track_id": "qldpc-memory",
+ "task_ids": [
+  "qldpc-memory.72-12-6@0.2.0"
+ ],
+ "submission_id": "nihonium-relay-list",
+ "authors": [
+  "@nihoniumqc"
+ ],
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "description": "Deterministic Relay-BP candidate list with likelihood-based logical-class selection",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "bfad9c21de929406494deffe6b8045a90ddd3a2819a5b2254b01dc42dff8f127"
+ },
+ "provenance": {
+  "source_repository": "unpublished",
+  "source_revision": "unpublished",
+  "agent_model": "GPT-6.2",
+  "agent_harness": "ChatGPT"
+ }
+}

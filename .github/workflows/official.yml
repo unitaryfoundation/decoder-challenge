@@ -197,6 +197,12 @@ jobs:
           SID: ${{ inputs.submission_id }}
         run: |
           git fetch --quiet --no-tags origin "pull/$PR/head"
+          bad=$(git ls-tree -r -z "$SHA" -- "submissions/$SID/" | tr '\0' '\n' | awk -F' ' 'NF && $1 != "100644" {print}')
+          if [ -n "$bad" ]; then
+            echo "submissions/$SID/ holds non-regular or executable entries; refusing to extract:"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
           mkdir candidate
           git archive "$SHA" "submissions/$SID/" | tar -x -C candidate
           test -f "candidate/submissions/$SID/submission.json"
@@ -441,7 +447,7 @@ jobs:
     needs: [prepare, checks]
     if: needs.checks.outputs.passed == 'true' && fromJSON(needs.prepare.outputs.reported).include[0] != null
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       max-parallel: 20
@@ -715,9 +721,7 @@ jobs:
   final:
     needs: [prepare, checks, held-out, reported, decide-a, stage-b, leader-b, rerun-b, plan-is-b, is-b]
     if: >-
-      always() && (inputs.shared == 'publish' || inputs.shared != 'decode' && needs.decide-a.result == 'success'
-      && (needs.held-out.result == 'success' || needs.checks.outputs.passed != 'true'
-      || fromJSON(needs.prepare.outputs.held_out).include[0] == null) && (
+      always() && (inputs.shared == 'publish' || inputs.shared != 'decode' && needs.decide-a.result == 'success' && (
       fromJSON(needs.decide-a.outputs.matrix).include[0] == null
       || (needs.stage-b.result == 'success' && needs.leader-b.result == 'success'
       && needs.plan-is-b.result == 'success'
@@ -851,7 +855,12 @@ jobs:
           git checkout -b "$branch"
           git add board/ verify/validator_manifest.json
           git commit -m "Record the official result of $SID" -m "From $RUN_URL, for pull request $PR."
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
+          auth=$(python3 -c 'import base64, os; print(base64.b64encode(("x-access-token:" + os.environ["GH_TOKEN"]).encode()).decode())')
+          echo "::add-mask::$auth"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+          git push "https://github.com/${GITHUB_REPOSITORY}.git" "$branch"
           # The body of the results pull request, from app, moved, deliberate and previous.
           # Opened with the App's token, all four required checks (checks, tests, gonogo, build) start by
           # themselves. Opened with the workflow token, checks never starts and the others wait for a

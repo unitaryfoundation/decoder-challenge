@@ -79,6 +79,24 @@ def tree_sha256(path):
     return hashlib.sha256(body).hexdigest()
 
 
+def envelope_problems(env, where):
+    """Problems with an envelope's integrity and its bound plan (envelope.claim).
+
+    ``envelope_sha256`` covers every other field of the envelope, including the
+    plan. The canonical form is what evaluator/evaluate.py checks in `rescore`.
+    """
+    if not isinstance(env, dict):
+        return [f"{where}: no hashed envelope"]
+    body = {k: v for k, v in env.items() if k != "envelope_sha256"}
+    want = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    out = []
+    if env.get("envelope_sha256") != want:
+        out.append(f"{where}: envelope_sha256 does not match its contents")
+    if not isinstance(env.get("claim"), dict):
+        out.append(f"{where}: no hashed envelope with its plan (envelope.claim)")
+    return out
+
+
 def problems(root):
     out = []
     results_dir = os.path.join(root, "board", "results")
@@ -107,7 +125,11 @@ def problems(root):
             out.append(f"{rel}: no submission_tree_sha256 (the digest of the evaluated submissions/{sid}/)")
             good = False
         # The top-level fields sit outside envelope_sha256; the plan inside the envelope is hashed.
-        claim = (rec.get("envelope") or {}).get("claim")
+        env = rec.get("envelope")
+        for why in envelope_problems(env, rel):
+            out.append(why)
+            good = False
+        claim = env.get("claim") if isinstance(env, dict) else None
         if isinstance(claim, dict):
             for key, value in (("submission_commit", commit), ("submission_tree_sha256", digest)):
                 if claim.get(key) != value:
@@ -133,15 +155,16 @@ def problems(root):
                 out.append(f"{where}: submission_tree_sha256 differs from the record's: a fresh seed pair "
                            "is owed only to the unchanged submission")
                 good = False
-            rclaim = (run.get("envelope") or {}).get("claim")
-            if not isinstance(rclaim, dict):
-                out.append(f"{where}: no hashed envelope with its plan (envelope.claim)")
+            renv = run.get("envelope")
+            for why in envelope_problems(renv, where):
+                out.append(why)
                 good = False
-                continue
-            for key, value in (("submission_commit", rc), ("submission_tree_sha256", run.get("submission_tree_sha256"))):
-                if rclaim.get(key) != value:
-                    out.append(f"{where}: {key} differs from the one in its hashed envelope (envelope.claim)")
-                    good = False
+            rclaim = renv.get("claim") if isinstance(renv, dict) else None
+            if isinstance(rclaim, dict):
+                for key, value in (("submission_commit", rc), ("submission_tree_sha256", run.get("submission_tree_sha256"))):
+                    if rclaim.get(key) != value:
+                        out.append(f"{where}: {key} differs from the one in its hashed envelope (envelope.claim)")
+                        good = False
         if not good:
             continue
         recorded[sid] = digest

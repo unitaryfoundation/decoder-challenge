@@ -285,6 +285,7 @@ def test_no_order_of_claims_gives_an_author_more_than_six(tmp_path, board):  # n
 @pytest.mark.parametrize("rows, used", [
     ([row("stop")] * 3 + [row("stop", version="0.1.0")] * 3, 0), ([row("stop")] * 3 + [row("stop", task=OTHER)] * 3, 0),
     ([row("stop")] * 3 + [row("stop", task=f"{T}.1x")] * 3, 0), ([row("stop", uses_attempt=False)] * 5, 0),
+    ([row(label="draft")] * 3 + [row(label="official")], 1), ([row("stop", label="draft")] * 5, 0),
     ([row(uses_attempt=False)] + [row()], 1), ([row("stop", training_regime=r) for r in ("general", "instance_specific")] * 2, 1),
     # Every author of an entry carries its claims, so an entry is refused when one of them has none left.
     ([row("stop", authors=("@bob",))] * 5 + [row("stop", authors=("@Bob", "@alice"))], 3),

@@ -1,0 +1,30 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.2.0",
+ "track_id": "qldpc-memory",
+ "task_ids": [
+  "qldpc-memory.72-12-6@0.2.0"
+ ],
+ "claims": [
+  "qldpc-memory.72-12-6"
+ ],
+ "submission_id": "sprocket-routed-vote",
+ "authors": [
+  "@noegng"
+ ],
+ "decoder": "decoder:decoder",
+ "training_regime": "instance_specific",
+ "description": "Sprocket r1, a symmetry-equivariant network trained on this task, keeps its confident shots and routes the rest to Relay-BP, with an early-stopping vote of extra Relay-BP runs where the two disagree.",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "3396208e448bbaa15c287660a626c17ddd90a20e5e0864fc52651d0e09308ca4"
+ },
+ "provenance": {
+  "source_repository": "unpublished",
+  "source_revision": "unpublished",
+  "agent_model": "Claude Opus 5.5, Claude Opus 5.6, GPT-6.3 Astra",
+  "agent_harness": "Claude Code, Codex, T3 Code"
+ }
+}

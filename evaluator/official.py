@@ -431,7 +431,7 @@ def cmd_prepare(args):
         plan["held_out"] = held_out.draw(plan["tracks"])
     # The reported-only tasks, from the same version on. The first run of an attempt decoded them too.
     if held_out.in_force(version) and not protocol:
-        names = reported.for_run(plan["tracks"], plan["training_regime"], categories.tasks_of(tasks))
+        names = reported.for_run(plan["tracks"], plan["training_regime"], categories.tasks_of(tasks), version)
         if names:
             plan["reported"] = names
     if claims and categories.in_force(version):

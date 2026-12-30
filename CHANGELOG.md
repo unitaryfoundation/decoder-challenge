@@ -4,6 +4,20 @@ One section per suite version, newest first. It lists what changes how a result 
 
 A version is frozen by the commit that sets `frozen` in `suite/suite.json`, and its section here names the pull request. The `official/<id>/<run>` tags are not versions: each holds the archived arrays of one official run.
 
+## 0.3.0, planned
+
+Not in force. These changes apply once `version` in `suite/suite.json` is 0.3.0 or later.
+
+### Reported-only tasks and held-out codes
+
+- A reported-only task can be open to entries of more than one track. `transversal-cnot.50-2-5`, on the qLDPC track, is also decoded by `general` entries on the `surface-memory` track. Its model is not decomposed into edges, so a matching decoder that needs that is shown as DNF there, with no other effect ([#281](https://github.com/unitaryfoundation/decoder-challenge/issues/281)).
+- Two slow reported-only tasks get three times the shots, and the reference decoder 30 minutes for them instead of 10: 600 shots per basis on `noncss-memory.108-12-6` and 1,350 on `si1000.30-4-6` ([#296](https://github.com/unitaryfoundation/decoder-challenge/issues/296)).
+- Each held-out `qldpc-memory` code has a shot budget of its own, sized to its speed: 100 to 1,000 shots per basis instead of 200 for all, about 550 on average. The time limits do not change ([#296](https://github.com/unitaryfoundation/decoder-challenge/issues/296)).
+
+### Time categories
+
+- On a 1x budget under 650 shots per basis, the calibration decodes at least 100 shots per basis instead of 300, so that a slower code fits in one job. No task of version 0.2 has so small a 1x budget, and the 10x cap does not change ([#296](https://github.com/unitaryfoundation/decoder-challenge/issues/296)).
+
 ## 0.2.0
 
 Frozen from the start: the commit that set this version kept `frozen` ([#218](https://github.com/unitaryfoundation/decoder-challenge/issues/218)). Results judged under an earlier version keep their verdicts. [RULES.md](RULES.md) ("From v0.1 to v0.2") says what else carries over. What is not listed here is as in 0.1.0.
@@ -52,7 +66,7 @@ Frozen from the start: the commit that set this version kept `frozen` ([#218](ht
 
 - Public compiled packages can be added to the worker image on request, if they meet the conditions in RULES.md. Submitted native code and custom images stay out ([#150](https://github.com/unitaryfoundation/decoder-challenge/issues/150)). A package's wheel may need glibc up to 2.36, which is what the image has ([#279](https://github.com/unitaryfoundation/decoder-challenge/issues/279)).
 - The worker image adds `onnxruntime` 1.28.0, for small neural decoders on the CPU, with the two packages it needs, `flatbuffers` 26.12.11 and `protobuf` 7.37.1. No package already in the image changes version ([#214](https://github.com/unitaryfoundation/decoder-challenge/issues/214)).
-- From here on, official runs use the published worker image `ghcr.io/unitaryfoundation/decoder-challenge/worker@sha256:6361a6814e6b925e5d0a5f8e957f43e26b0e0dfc73b303888694cd7fd4685a60`, built from `main` at the merge of [#304](https://github.com/unitaryfoundation/decoder-challenge/pull/304). It is the first one with `onnxruntime`.
+- Official runs use the published worker image, as they already did under 0.1.0 from 29 December 2026: `ghcr.io/unitaryfoundation/decoder-challenge/worker@sha256:6361a6814e6b925e5d0a5f8e957f43e26b0e0dfc73b303888694cd7fd4685a60`. It was built from `main` at the merge of [#304](https://github.com/unitaryfoundation/decoder-challenge/pull/304) and is the first one with `onnxruntime`.
 - An entry that is itself the reigning record of a task it does not claim, as a baseline can be, is decoded once there, and that decode is also the reigning record's row ([#259](https://github.com/unitaryfoundation/decoder-challenge/issues/259)).
 - `/tmp` in the container holds 256 MB instead of 64 MB. It still counts towards the 4,096 MB of memory ([#295](https://github.com/unitaryfoundation/decoder-challenge/issues/295)).
 - Several baselines that claim nothing can run together on one set of fresh shots. Claims keep a run and shots of their own ([#259](https://github.com/unitaryfoundation/decoder-challenge/issues/259)).
@@ -67,6 +81,7 @@ Frozen from the start: the commit that set this version kept `frozen` ([#218](ht
 ### Held-out codes
 
 - Each official run of a `general` entry also scores it on codes drawn at random from a public pool, `suite/held_out.json`, next to serial BP+LSD-0 on the same shots. The results are reported and never ranked ([#138](https://github.com/unitaryfoundation/decoder-challenge/issues/138)).
+- If a held-out job is lost, the run is still judged and published, and the entry's page shows the gap. Before 30 December 2026, the run stopped there until the job was rerun. No published result is affected ([#331](https://github.com/unitaryfoundation/decoder-challenge/issues/331)).
 
 ### Reported-only tasks
 

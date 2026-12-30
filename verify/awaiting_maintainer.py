@@ -16,6 +16,8 @@ states, for an entry with no result on main:
 - merge    its results pull request is open, opened by the results App, so its
            checks start by themselves: a maintainer merges it;
 - running  an official run is queued or in progress;
+- shared   a baseline with no result, while a shared run of baselines is queued or in
+           progress whose title GitHub cut short: it may be in that run;
 - author   preflight failed or is still running: nothing for a maintainer.
 
 The issue is opened when an entry reaches one of the first four states,
@@ -68,6 +70,14 @@ def merged_ids(root):
                   if d.is_dir() and re.fullmatch(ID, d.name) and not (root / "board" / "results" / f"{d.name}.json").exists())
 
 
+def is_baseline(root, sid):
+    """Whether the merged entry is a pinned baseline, the only kind a shared run takes."""
+    try:
+        return json.loads((pathlib.Path(root) / "submissions" / sid / "submission.json").read_text()).get("baseline") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def source_pull(repo, sid):
     """(number, head commit) of the pull request that merged submissions/<sid>/, or None."""
     commits = rows(f"repos/{repo}/commits?path=submissions/{sid}&per_page=1", ".[:1][] | {sha}")
@@ -87,7 +97,7 @@ def entries(repo, root):
     results, found = {}, {}
     pulls = rows(f"repos/{repo}/pulls?state=open&per_page=100",
                  ".[] | {number, draft, head: .head.sha, branch: .head.ref, from: .head.repo.full_name, by: .user.login}")
-    active = set()
+    active, cut = set(), False
     for status in ("queued", "in_progress", "pending", "waiting"):
         for run in rows(f"repos/{repo}/actions/workflows/official.yml/runs?status={status}&per_page=100",
                         ".workflow_runs[] | {title: .display_title}"):
@@ -96,7 +106,10 @@ def entries(repo, root):
                 active.add(m.group(1))
         for run in rows(f"repos/{repo}/actions/workflows/official-baselines.yml/runs?status={status}&per_page=100",
                         ".workflow_runs[] | {title: .display_title}"):
-            active.update(_SHARED.findall(run["title"] or ""))
+            title = run["title"] or ""
+            if title.endswith(("...", "\u2026")):  # GitHub cuts a long title: the last entry may be half a name
+                title, cut = title.rpartition(" ")[0], True
+            active.update(_SHARED.findall(title))
     for pr in pulls:
         # Only the official run pushes results/ branches here; a fork's branch of that name says nothing.
         m = _RESULTS.fullmatch(pr["branch"] or "")
@@ -115,6 +128,10 @@ def entries(repo, root):
             found[sid] = ("run" if passed else "author" if checks else "approve", pr["number"], pr["head"])
     for sid in merged_ids(root):
         found[sid] = ("run", *(source_pull(repo, sid) or (None, None)))
+    if cut:
+        for sid in merged_ids(root):
+            if is_baseline(root, sid):
+                found[sid] = ("shared", *found[sid][1:])
     for sid in active & set(found):
         found[sid] = ("running", *found[sid][1:])
     found.update(results)
@@ -133,6 +150,9 @@ def step(repo, sid, state, number, head):
                 "submission's own pull request if its description says so.")
     if state == "running":
         return "An official run is queued or in progress. Nothing to do yet."
+    if state == "shared":
+        return ("A shared run of baselines is queued or in progress, and this one may be in it: GitHub cuts the run's "
+                "title short. Look at its `plan` job before starting anything.")
     if state == "author":
         return f"Preflight failed or is still running on #{number}. Nothing for a maintainer yet."
     if number is None:

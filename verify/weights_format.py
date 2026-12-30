@@ -116,6 +116,10 @@ def npz_problem(data, budget=MAX_DECOMPRESSED_BYTES):
         members = archive.infolist()
     except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, OSError, EOFError) as e:
         return f"is not a valid ZIP archive ({e})"
+    if archive.comment:
+        return "has a non-empty ZIP comment"
+    if len(data) < 22 or data[-22:-18] != b"PK\x05\x06" or struct.unpack("<H", data[-2:])[0] != 0:
+        return "has trailing data after the ZIP end-of-central-directory record"
     if len(members) > MAX_NPZ_MEMBERS:
         return f"has {len(members):,} members, over {MAX_NPZ_MEMBERS:,}"
     seen = set()

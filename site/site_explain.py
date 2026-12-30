@@ -73,7 +73,7 @@ def family_text(tasks):
 def rule_steps(over, alpha=FAMILY_ALPHA, bar=EFFECT_BAR, margin=None):
     """The conditions of a significant record, as (name, text) pairs. ``over`` names the family of tests, and
     ``margin`` is the per-basis one, or None before suite version 0.2, where that condition does not exist."""
-    steps = [("Wins on seed A", f"A paired test on fresh shots rejects at &alpha; = {alpha:g}, by Holm&ndash;Bonferroni over {over}."),
+    steps = [("Wins on seed A", f"A paired test on fresh shots rejects at a family-wise &alpha; = {alpha:g}, shared by Holm&ndash;Bonferroni over {over}."),
              (f"Cuts the LFR by {bar:.0%} or more", "On seed A alone, and on seeds A and B pooled."),
              ("Replicates on seed B", f"The same paired test on a second set of fresh shots rejects at &alpha; = {ALPHA_B:g}.")]
     if margin is not None:
@@ -167,7 +167,7 @@ def glossary(board):
         ("basis", "Basis", "Whether the memory experiment protects the logical X or the logical Z operators.",
          "Every task runs in both, with the same number of shots in each."),
         ("shard", "Shard", "One of the independent jobs that share the shots of a task.",
-         f"A claimed task is decoded in {suite.get('shards', 1)} shards, each with fresh shots, and the counts are pooled."),
+         f"A claimed task is decoded in {suite.get('shards', 1)} shards on each of seeds A and B, each with fresh shots, and a seed's counts are pooled."),
         ("regime", "Regime", "Whether a decoder is general, or was tuned or trained on these tasks (instance-specific).",
          "A general decoder works from the detector error model alone. The two regimes have separate records. "
          "<a href='faq.html#regimes'>More in the FAQ</a>."),

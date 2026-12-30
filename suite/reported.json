@@ -28,6 +28,7 @@
    "name": "transversal-cnot.50-2-5",
    "about": "A logical CNOT between two distance-5 surface codes, done qubit by qubit. Errors spread from one code to the other, so decoding each alone fails more often.",
    "track": "qldpc-memory",
+   "more_tracks": {"surface-memory": "0.3"},
    "code": "50-2-5",
    "p": 0.003,
    "shots_per_basis": 1000,
@@ -45,6 +46,7 @@
    "code": "108-12-6",
    "p": 0.003,
    "shots_per_basis": 200,
+   "budgets": {"0.3": {"shots_per_basis": 600, "reference_cap_seconds": 1800}},
    "bases": {
     "X": {"source": {"generator": "chamon:memory_x", "distance": 6, "rounds": 6}},
     "Z": {"source": {"generator": "chamon:memory_z", "distance": 6, "rounds": 6}}
@@ -58,6 +60,7 @@
    "code": "30-4-6",
    "p": 0.0025,
    "shots_per_basis": 450,
+   "budgets": {"0.3": {"shots_per_basis": 1350, "reference_cap_seconds": 1800}},
    "bases": {"X": {}, "Z": {}},
    "noise": {"model": "si1000", "rates": {"gate1": 0.1, "gate2": 1, "reset": 2, "measure": 5, "idle": 0.1, "idle_readout": 2}}
   },

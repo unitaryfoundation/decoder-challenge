@@ -54,6 +54,19 @@ def test_calibration_uses_a_tenth_of_the_budget_and_at_least_300_shots():
     assert evaluate.calibration_shots(40) == 40
 
 
+@pytest.mark.parametrize("version, few", [("0.1.0", 300), ("0.2.0", 300), ("0.3.0", 100)])
+def test_from_v0_3_a_small_1x_budget_calibrates_on_100_shots(monkeypatch, version, few):
+    monkeypatch.setattr(evaluate, "suite", lambda: {"version": version})
+    assert evaluate.calibration_shots(350, 1.5) == few
+    assert evaluate.calibration_shots(80, 1.5) == 80
+    assert evaluate.calibration_shots(650, 1.5) == evaluate.calibration_shots(740, 1.5) == 300
+    assert evaluate.calibration_shots(4_250, 1.5) == 425
+    assert evaluate.calibration_shots(530, 10) == evaluate.calibration_shots(530) == 300  # the 10x cap keeps its 300
+    run = FakeRunner()
+    evaluate.calibrate_cap(run, TIDS, dets(350), 350, nominal=9_000, multiplier=1.5)
+    assert run.calls[0]["shots"] == {"x": few, "z": few}
+
+
 def test_the_cap_is_ten_times_the_predicted_serial_wall_clock():
     run = FakeRunner(per_shot=0.5, compile_s=2.0, fixed=1.0)
     cap, cal = evaluate.calibrate_cap(run, TIDS, dets(5_000), 5_000, nominal=100_000)

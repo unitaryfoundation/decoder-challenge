@@ -1,0 +1,29 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.2.0",
+ "track_id": "qldpc-memory",
+ "task_ids": [
+  "qldpc-memory.102-8-6.1x@0.2.0",
+  "qldpc-memory.90-4-9.1x@0.2.0",
+  "qldpc-memory.104-30-8.1x@0.2.0"
+ ],
+ "submission_id": "baseline-relay-n1-g035-sf",
+ "authors": [
+  "@MathysRennela",
+  "@vprusso"
+ ],
+ "baseline": true,
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "description": "Pinned baseline: Relay-BP, relay_n1_g035_sf = relay(stop_nconv=1, gamma0=0.35, gamma_dist_interval=RELAY_SURFACE[\"gamma_dist_interval\"]).",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "f08cbb5dfb7d1c6b3120c41e0151a6375392ffd6f28c35e73c76edc38f63c7c4"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/unitaryfoundation/decoder-challenge",
+  "source_revision": "26a0be46ed6be848ae627faa29453b27619e1321"
+ }
+}

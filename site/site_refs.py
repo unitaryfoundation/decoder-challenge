@@ -249,9 +249,9 @@ def fmt_citation(e, extra=""):
 def references_page(status, root=ROOT):
     """Page listing every bib entry."""
     P = [head("References | Decoder Challenge", rel="", path="references.html",
-              description="The papers and tools the Decoder Challenge cites.")]
+              description="Selected papers and tools behind the Decoder Challenge.")]
     P.append(draft_banner(status))
-    P.append(page_hero("References", "The papers and tools the challenge's tasks, baselines and rules rest on.",
+    P.append(page_hero("References", "Selected papers and tools behind the challenge's tasks, baselines and rules. RULES.md and TRACKS.md link the others.",
                        current="references.html", crumbs=(("Board", "index.html"), ("References", None))))
     P.append("<main class=wrap id=main tabindex=-1>")
     P.append('<p style="color:var(--mut);max-width:60ch">The machine-readable source is '

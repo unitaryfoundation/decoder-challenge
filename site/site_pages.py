@@ -615,8 +615,10 @@ def stats_strip(board):
     budgets = (" and ".join(f"{len(names)} ranked within {c} time" for c, names in per_category.items())
                if has_categories(board) else "each run in both memory bases")
     drafts = f", {sum(records)} of them draft" if any(records) else ""
+    old = sum(1 for e in entries if is_draft(e))
+    old = f", {old} of them draft" if old else ""
     cards = [(len(categories.tasks_of(board["tasks"])), "tasks", budgets),
-             (len(entries), "official results", f"{len(entries) - baselines} submitted, {baselines} pinned baseline{'s' if baselines != 1 else ''}"),
+             (len(entries), "official results", f"{len(entries) - baselines} submitted, {baselines} pinned baseline{'s' if baselines != 1 else ''}{old}"),
              (len(records), "significant records",
               f"<a href='significant-records.html'>every record</a>{drafts}" if records else
               "the pinned baselines still lead"),
@@ -741,7 +743,7 @@ def task_page(board, name):
              f"<dt>Task id</dt><dd><code>{esc(name)}</code></dd>"
              f"<dt>Code</dt><dd>{code_link(t)}</dd>"
              f"<dt>Track</dt><dd>{esc(TRACK_TITLES[t['track']])} (<code>{esc(t['track'])}</code>)</dd>"
-             f"<dt>Noise</dt><dd>uniform circuit-level depolarizing, p = {esc(t['p'])}</dd>"
+             f"<dt>Noise</dt><dd>uniform circuit-level noise: depolarizing errors and bit, phase and measurement flips, all at p = {esc(t['p'])}</dd>"
              f"<dt>Rounds</dt><dd>{esc(t['code'].split('-')[2])} (the code distance)</dd>")
     for basis, b in sorted(t["bases"].items()):
         P.append(f"<dt>{basis} memory</dt><dd><code>{esc(b['id'])}</code>"
@@ -840,6 +842,9 @@ def held_out_section(held):
         return ""
     rows = []
     for code, r in sorted(held.items()):
+        if r.get("missing"):
+            rows.append([esc(code), "-", f"No result: {esc(r['missing'])}", "-", "-"])
+            continue
         cl, ref = r["decoders"]["claimant"], r["decoders"]["reference"]
         pair = r.get("paired")
         rows.append([esc(code), f"{r['p']:g}",
@@ -859,7 +864,7 @@ def reported_section(results):
     """The reported-only tasks an official run decoded, or nothing. Never ranked."""
     if not results:
         return ""
-    rows, drifted = [], False
+    rows, drifted, refused = [], False, False
     for name, r in sorted(results.items()):
         if r.get("missing"):
             rows.append([esc(name), "-", f"No result: {esc(r['missing'])}", "-", "-"])
@@ -870,10 +875,14 @@ def reported_section(results):
             drifted, about = True, f"{about} <b>Mismatched model.</b>"
         own, base = (f"DNF: {esc(d.get('error') or 'no result')}" if d.get("dnf") else _counts(d["pooled"])
                      for d in (cl, ref))
+        refused = refused or bool(cl.get("dnf") and not cl.get("timed_out"))
         rows.append([f"{esc(name)}<br>{about}", f"{r['p']:g}", own, f"{esc(ref['id'])}: {base}",
                      f"{pair['wins']:,} / {pair['losses']:,}" if pair else "-"])
     note = (" On a task marked <b>mismatched model</b>, the shots were sampled from another circuit than the one "
             "the decoders' error model describes, and p is the model's." if drifted else "")
+    note += (" A decoder that stops with an error is shown as DNF, with the end of its message. Some decoders cannot "
+             "read every task's error model: a matching decoder may need errors that are decomposed into edges."
+             if refused else "")
     return ("<h2>Reported-only tasks</h2><p>Reported, never ranked: nothing here counts towards a record, a claim or "
             f"validity. Both decoders ran on the same shots.{note}</p>"
             + board_table([("Task", "Task", ""), ("p", "p", "num"), ("This entry, LFR", "This entry, LFR", "num"),
@@ -1182,10 +1191,11 @@ def rules_page(board):
              "task and task version use no attempt, and each later one uses one.</li></ul>")
     P.append(f"<h2 id=time-categories>Time categories{', from suite version 0.2' if margin is None else ''}</h2><p>A task "
              f"{'can then' if margin is None else 'can'} have two records: the most accurate decoder "
-             f"within 10 times serial BP+LSD-0's time{', as today' if margin is None else ''}, and the most accurate one within that time itself. An "
+             f"within 10 times serial BP+LSD-0's time{', as today' if margin is None else ''}, and the most accurate one that is about as fast as serial BP+LSD-0. An "
              "entry claims each by name, and each has its own shots, attempts and test family. In the 1x category, the "
              f"time counted is the total over all shards, and it may be at most {categories.CATEGORIES['1x']['mean_limit']:g} "
-             "times serial BP+LSD-0's in the same jobs.</p>")
+             "times serial BP+LSD-0's in the same jobs, on seed A alone and on seeds A and B together. "
+             f"A single shard is stopped only at {categories.CATEGORIES['1x']['multiplier']:g} times.</p>")
     P.append("<h2>Reported, never ranked</h2><p>" + terms.link("Wall-clock, also as a multiple of serial BP+LSD-0's in "
              "the same job, and peak memory, both measured by the evaluator; the "
              "compile and decode split, self-reported; from suite version 0.2, the time per shot when shots are decoded "
@@ -1334,7 +1344,9 @@ FAQ = [
      "Yes, unless they are labelled draft. The suite is frozen, so its shot budgets, caps, baselines and "
      "significance rules no longer change, and a later change becomes a new version. A draft result was judged "
      "before the freeze of v0.1: it stays on the board as history, and a draft record never replaces a reigning record. "
-     "A result judged under v0.1 keeps its verdict under v0.2."),
+     "A result judged under v0.1 keeps its verdict under v0.2. Two things can still show on a result: a note, if a "
+     "weekly re-score of its archived shots does not match it, and a newer run, if the maintainers rerun the entry on "
+     "purpose. The page then links the earlier run."),
 ]
 
 

@@ -13,7 +13,13 @@ A task of the file:
     shots_per_basis  the shots each basis is decoded on
     bases            {"X": {...}, "Z": {...}}, or one of them. Each holds that basis's own keys, such as source
                      or redundancy
+    more_tracks      optional: {another track: the first suite version, such as "0.3", from which its entries run
+                     the task too}. The model stays as it is, so a decoder of that track may be unable to read it.
+                     It is then DNF there, which changes nothing else.
     noise, source, redundancy, dem_options, emlint   optional, for every basis, as suite/build.py reads them
+    reference_cap_seconds   optional: the reference's time limit on this task, instead of the file's own
+    budgets          optional: {"0.3": {"shots_per_basis": ..., "reference_cap_seconds": ...}}, what replaces the
+                     task's own from that suite version on. Either may be left out
     sampling         optional: {"p": ..., "noise": ..., "dem_options": ...}. The shots then come from the same
                      circuit under this noise, and the decoder still gets the model of the task's own. Only p is
                      required. noise and dem_options are not taken from the task: left out, they are the defaults.
@@ -25,6 +31,8 @@ import json
 import pathlib
 import re
 
+import held_out
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TASKS = ROOT / "suite" / "reported.json"
 MANIFEST = ROOT / "suite" / "REPORTED_MANIFEST.json"
@@ -35,6 +43,9 @@ NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*\.[a-z0-9]+(-[a-z0-9]+)*")
 REQUIRED = {"name", "about", "track", "code", "p", "shots_per_basis", "bases"}
 BUILD_KEYS = {"noise", "source", "redundancy", "dem_options", "emlint"}
 SAMPLING_KEYS = {"p", "noise", "dem_options"}
+BUDGET_KEYS = {"shots_per_basis", "reference_cap_seconds"}
+OPTIONAL = BUILD_KEYS | {"sampling", "more_tracks", "reference_cap_seconds", "budgets"}
+VERSION = re.compile(r"(\d+)\.(\d+)")
 
 
 def check(entry, ranked=()):
@@ -45,13 +56,19 @@ def check(entry, ranked=()):
     if name in ranked:
         raise SystemExit(f"suite/reported.json: {name} is a task of suite.json")
     keys, bases, sampling = set(entry), entry.get("bases"), entry.get("sampling")
-    if REQUIRED - keys or keys - REQUIRED - BUILD_KEYS - {"sampling"}:
+    if REQUIRED - keys or keys - REQUIRED - OPTIONAL:
         raise SystemExit(f"{name}: missing keys {sorted(REQUIRED - keys)}, "
-                         f"unknown keys {sorted(keys - REQUIRED - BUILD_KEYS - {'sampling'})}")
+                         f"unknown keys {sorted(keys - REQUIRED - OPTIONAL)}")
     if not bases or set(bases) - {"X", "Z"} or any(set(own) - BUILD_KEYS for own in bases.values()):
         raise SystemExit(f"{name}: bases must hold X, Z or both, each with keys of {sorted(BUILD_KEYS)} only")
     if sampling is not None and ("p" not in sampling or set(sampling) - SAMPLING_KEYS):
         raise SystemExit(f"{name}: sampling needs p, and may add only {sorted(SAMPLING_KEYS - {'p'})}")
+    for version, own in entry.get("budgets", {}).items():
+        if not VERSION.fullmatch(version) or not own or set(own) - BUDGET_KEYS:
+            raise SystemExit(f"{name}: budgets maps a version such as \"0.3\" to some of {sorted(BUDGET_KEYS)}")
+    more = entry.get("more_tracks", {})
+    if entry["track"] in more or not all(isinstance(v, str) and VERSION.fullmatch(v) for v in more.values()):
+        raise SystemExit(f"{name}: more_tracks must give other tracks than its own, each with a version such as \"0.3\"")
 
 
 def load():
@@ -107,20 +124,34 @@ def check_pair(name, nominal, sampled):
             raise SystemExit(f"{name}: shots with {sampled[key]} {key} cannot be decoded with a model of {nominal[key]}")
 
 
-def for_run(tracks, regime, declared, doc=None):
+def tracks_of(entry, suite_version):
+    """The tracks whose entries decode the task under this suite version."""
+    now = tuple(map(int, VERSION.match(suite_version).groups()))
+    return {entry["track"]} | {t for t, since in entry.get("more_tracks", {}).items()
+                               if now >= tuple(map(int, since.split(".")))}
+
+
+def for_run(tracks, regime, declared, suite_version, doc=None):
     """The names of the tasks an official run of an entry decodes.
 
     A `general` entry gets every one on its tracks. An `instance_specific` entry is never asked to decode a
     model it was not made for (RULES.md, "Valid entries"), so it gets only those whose decoder model is, byte
     for byte, the model of a task it declares: the ones that change what the shots are sampled from."""
     doc = doc or load()
-    on_track = [e for e in doc["tasks"] if e["track"] in tracks]
+    on_track = [e for e in doc["tasks"] if tracks_of(e, suite_version) & set(tracks)]
     if regime == "general" or not on_track:
         return [e["name"] for e in on_track]
     pinned = manifest()
     own = {r["dem_sha256"] for tid, r in json.loads(SUITE_MANIFEST.read_text())["tasks"].items()
            if tid.rsplit("-", 2)[0] in declared}
     return [e["name"] for e in on_track if all(pinned[n["id"]]["dem_sha256"] in own for n, _ in models(e))]
+
+
+def budget(entry, suite_version, doc=None):
+    """(shots per basis, the reference's time limit in seconds) of a task under this suite version."""
+    own = {"reference_cap_seconds": (doc or load())["reference_cap_seconds"], **entry,
+           **(held_out.latest(entry.get("budgets", {}), suite_version) or {})}
+    return own["shots_per_basis"], own["reference_cap_seconds"]
 
 
 def unit(name):
