@@ -214,12 +214,16 @@ V03 = {"erasure.49-1-7": {0.02}, "erasure.30-4-6": {0.01}, "si1000.30-4-6": {0.0
        "surface-memory.25-1-5": {0.001}}
 
 
+V03_LONGER = {k: V03[k] for k in ("erasure.30-4-6", "si1000.30-4-6", "noncss-memory.108-12-6", "biased.48-4-7")}
+
+
 def load_v03(name):
     scout.CONFIG.clear()
     scout.CONFIG.update(json.loads((ROOT / "freeze" / f"{name}.json").read_text()))
 
 
-@pytest.mark.parametrize("name, tasks", [("scout_v03", V03), ("scout_v03_90-4-9", {"qldpc-memory.90-4-9": {0.0045}})])
+@pytest.mark.parametrize("name, tasks", [("scout_v03", V03), ("scout_v03_90-4-9", {"qldpc-memory.90-4-9": {0.0045}}),
+                                         ("scout_v03_longer", V03_LONGER)])
 def test_the_v03_configs_time_every_candidate_five_times(ranked, name, tasks):
     load_v03(name)
     assert not any(scout.plan(s) for s in scout.FIRST_CHUNK)
@@ -232,6 +236,16 @@ def test_the_v03_configs_time_every_candidate_five_times(ranked, name, tasks):
         assert all(scout.decoder(n) is not None for n in scout.names("timing", code))
         assert {scout.task(code, b, p)["id"] for b in scout.bases(code) for p in ps} == {
             f"{code}-{b.lower()}-p{p}" for b in scout.bases(code) for p in ps}
+
+
+def test_the_longer_searches_are_timed_on_the_same_tasks_with_fixed_shots(ranked, monkeypatch):
+    load_v03("scout_v03")
+    before = json.loads(json.dumps(ranked["codes"]))
+    load_v03("scout_v03_longer")
+    for code, ps in V03_LONGER.items():
+        assert ranked["codes"][code] == before[code]
+        call = measured(monkeypatch, code, *ps, 0)
+        assert set(call["fixed_shots"]) == set(call["settings"]) == {"bplsd", "relay_n3_g035_bb", "relay_nconv5"}
 
 
 def test_the_v03_tasks_that_are_reported_today_are_built_the_same_way(ranked):
@@ -314,8 +328,8 @@ def test_the_time_per_shot_counts_the_bases_that_ran(monkeypatch, bases, shots):
 def test_the_workflow_offers_every_stage_and_the_configs_it_checks():
     text = (ROOT / ".github" / "workflows" / "scout.yml").read_text()
     assert f"options: [{', '.join(scout.STAGES)}]" in text and f"in {'|'.join(scout.STAGES)})" in text
-    for name in ("scout", "scout_ranked", "scout_color", "scout_v01", "scout_v03", "scout_v03_90-4-9"):
+    for name in ("scout", "scout_ranked", "scout_color", "scout_v01", "scout_v03", "scout_v03_90-4-9", "scout_v03_longer"):
         assert (ROOT / "freeze" / f"{name}.json").is_file()
-    assert "options: [scout, scout_ranked, scout_color, scout_v01, scout_v03, scout_v03_90-4-9]" in text
-    assert "in scout|scout_ranked|scout_color|scout_v01|scout_v03|scout_v03_90-4-9)" in text
+    assert "options: [scout, scout_ranked, scout_color, scout_v01, scout_v03, scout_v03_90-4-9, scout_v03_longer]" in text
+    assert "in scout|scout_ranked|scout_color|scout_v01|scout_v03|scout_v03_90-4-9|scout_v03_longer)" in text
     assert "      max-parallel: 10\n" in text and "max-parallel: 20" not in text

@@ -11,7 +11,7 @@ decoders, so the jobs are fixed by the commit that runs them. `--config FILE`, b
 another file of the same form instead, for a candidate that needs its own rates and shots: scout_color.json
 is the color code of issue #181, scout_ranked.json tunes Relay-BP on the four new ranked codes (issue #215), scout_v01.json times the
 proposed 1x records of the v0.1 qLDPC tasks (issue #240), scout_v03.json times the candidate tasks of v0.3, and
-scout_v03_90-4-9.json times one more of them, apart from the rest.
+scout_v03_90-4-9.json times one more of them, apart from the rest. scout_v03_longer.json times two slower settings on four of them.
 
 A code of the file is one of the pinned qldpc-challenge commit, unless it has a `source` for each basis, which
 suite/build.py then generates. `name` replaces the qldpc-memory in its task id. `code` is its [[n,k,d]] where the
