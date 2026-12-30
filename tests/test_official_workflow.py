@@ -247,8 +247,15 @@ def _tests_scope(tmp_path, files, event="pull_request", merge=True):
     (["board/results/x.json"], "false"),
     (["docs/submissions/x.md"], "false"),
     (["submissions/x/decoder.py", "board/results/x.json"], "false"),
+    (["README.md"], "false"),
+    (["RULES.md"], "false"),
+    (["CONTRIBUTING.md"], "false"),
+    (["CITATION.cff"], "false"),
+    (["refs.bib"], "false"),
+    (["README.md", "CONTRIBUTING.md", "CITATION.cff", "refs.bib"], "false"),
     (["submissions/x/decoder.py", "suite.json"], "true"),
-    (["submissions.py"], "true"), (["README.md"], "true"), (["RULES.md"], "true"), ([], "true")])
+    (["README.md", "suite.json"], "true"),
+    (["submissions.py"], "true"), ([], "true")])
 def test_only_a_pull_request_that_changes_nothing_but_submissions_skips_the_tests(tmp_path, files, run):
     assert _tests_scope(tmp_path, files) == f"run={run}"
 

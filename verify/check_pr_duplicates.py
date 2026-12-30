@@ -73,6 +73,7 @@ must not merge with, or if a comparison could not run.
 """
 
 import argparse
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -316,6 +317,32 @@ def pr_entries(repo, number):
     return sorted({e for e in map(entry_of, out.splitlines()) if e})
 
 
+def _list_touched(repo, numbers, max_workers=8):
+    """Map each PR number in `numbers` that adds or modifies a submission to its entry ids.
+
+    Fetches per-PR file lists concurrently with a bounded thread pool and checks
+    results in sorted PR order so errors remain deterministic and fail closed.
+    """
+    def _one(number):
+        try:
+            return pr_entries(repo, number), None
+        except (subprocess.CalledProcessError, OSError) as e:
+            return None, e
+
+    if len(numbers) <= 1:
+        results = [_one(n) for n in numbers]
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(max_workers, len(numbers))) as pool:
+            results = list(pool.map(_one, numbers))
+    touched = {}
+    for number, (entries, err) in zip(numbers, results):
+        if err is not None:
+            return None, (number, err)
+        if entries:
+            touched[number] = entries
+    return touched, None
+
+
 def _remote_matches_repo(url, repo):
     """True when a git remote URL points at GitHub repository `owner/name`."""
     low = url.strip().lower()
@@ -551,16 +578,12 @@ def main(argv=None):
                 prs.pop(pr_number)
                 print(f"note: open PR #{pr_number} is the checked-out branch (its head, its branch name, or an "
                       "ancestor of the checked-out commit), so it is this PR; the other open PRs are compared with it")
-        touched = {}
-        for number in sorted(prs):
-            try:
-                entries = pr_entries(args.repo, number)
-            except (subprocess.CalledProcessError, OSError) as e:
-                print(f"::error::could not list the files of #{number} "
-                      f"({str(getattr(e, 'stderr', '') or e).strip()}); failing closed")
-                return 1
-            if entries:
-                touched[number] = entries
+        touched, failed = _list_touched(args.repo, sorted(prs))
+        if failed is not None:
+            number, e = failed
+            print(f"::error::could not list the files of #{number} "
+                  f"({str(getattr(e, 'stderr', '') or e).strip()}); failing closed")
+            return 1
         compared = True
         print(f"{len(prs)} other open PR(s), {len(touched)} of them adding or changing submissions")
         if touched:

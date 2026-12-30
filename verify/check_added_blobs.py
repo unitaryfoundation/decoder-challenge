@@ -208,9 +208,7 @@ def main(argv=None):
     print(
         "\nEvery committed file is plain text, except a submission's .npz or .safetensors weights: "
         "commit a decoder as .py source and its envelope as submission.json, never a compressed, "
-        "pickled or compiled copy. A large file "
-        "that belongs needs an --allow glob in .github/workflows/pr-checks.yml, with the reason "
-        "in the PR. A symlink or a gitlink is not a file the repository takes: add the real file."
+        "pickled or compiled copy. A symlink or a gitlink is not a file the repository takes: add the real file."
     )
     return 1
 

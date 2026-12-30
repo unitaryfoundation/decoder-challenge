@@ -4,7 +4,7 @@
 # bindings, run against <remote>/main as verify/run_pr_checks.py runs them. Git gives the pushed refs on
 # stdin, one "<local ref> <local sha> <remote ref> <remote sha>" line each; `check --pre-push` reads them,
 # checks every pushed commit and lets a branch deletion through. The authorship and prose checks need the
-# pull request's author and description: run `uv run cli/decoder.py check <id>` for those.
+# pull request's author and description: run `uv run cli/decoder.py check <id> --author <login> --body-file <file>` for those.
 # Install with `uv run cli/decoder.py hooks` (or `make hooks`); skip once with `git push --no-verify`.
 cd "$(git rev-parse --show-toplevel)" || exit 1
 if command -v uv >/dev/null 2>&1; then
