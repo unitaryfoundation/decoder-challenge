@@ -64,8 +64,10 @@ The figures assume ten tasks in a category. With twenty, each rises by at most t
 
 - **In both categories:** erasure on `[[49,1,7]]`, XZZX, the transversal CNOT, SI1000, the non-CSS code, and biased noise.
   A longer local test has since confirmed `relay_nconv1` over `relay_n1_g035_sf` on the biased task ([note](2026-12-29-pilots-noise-models.md)).
-- **Before fixing the 1x records**, `relay_n3_g035_bb` and `relay_nconv5` should be tried on the biased, SI1000, non-CSS and
-  `[[30,4,6]]` erasure tasks. There `relay_nconv1` takes 0.14 to 0.39 times as long as BP+LSD-0, so a longer search may fit and fail less often.
+- **The 1x records are not final.** `relay_nconv1` takes only 0.14 to 0.39 times as long as BP+LSD-0 on the biased, SI1000, non-CSS and
+  `[[30,4,6]]` erasure tasks. In local tests, longer searches (`relay_n3_g035_bb` and `relay_nconv5`) clearly fail less often on the first
+  two ([note](2026-12-29-pilots-noise-models.md)). They still have to be timed on GitHub's runners. The improvements in the table
+  hardly change with them, except on the erasure task, where 6% to 7% becomes 6% to 11%.
 - **At 1x only:** erasure on `[[30,4,6]]`, `[[150,30,8]]`, `[[72,12,6]]` at p = 0.003, and the `[[49,1,7]]` surface code at p = 0.0015.
 
 On four of these tasks the first record would be easy to name but not special: EBP+PyMatching already leads

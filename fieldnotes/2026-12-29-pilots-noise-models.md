@@ -140,9 +140,28 @@ as likely as the others.
 
 The p-values here are not corrected for the number of comparisons.
 
+## Longer searches at 1x
+
+`relay_nconv1` stops at the first solution it finds, and uses about a quarter or less of the time allowed at 1x on three of these tasks. So I
+tried the same search with three solutions (`relay_n3_g035_bb`) and with five (`relay_nconv5`). Each cell gives the failure
+rate, the number of failures, and the time relative to BP+LSD-0:
+
+| Decoder | Biased `[[48,4,7]]`, 6,000 shots | SI1000 `[[30,4,6]]`, 1,200 shots | Erasure `[[30,4,6]]`, 1,200 shots |
+| --- | ---: | ---: | ---: |
+| Five solutions (`relay_nconv5`) | 5.6% (333), 1.01 | 5.6% (67), 1.11 | 2.1% (25), 1.04 |
+| Three solutions (`relay_n3_g035_bb`) | 5.9% (352), 0.61 | 6.1% (73), 0.75 | 2.3% (28), 0.67 |
+| One solution (`relay_nconv1`) | 8.4% (501), 0.16 | 7.8% (93), 0.29 | 2.9% (35), 0.20 |
+| BP+LSD-0 | 10.9% (651), 1 | 13.7% (164), 1 | 9.1% (109), 1 |
+
+- **Both longer searches beat `relay_nconv1`** on the biased task (p below 1e-19) and on SI1000 (p = 0.003 for three solutions, 0.0002 for five).
+  On erasure the difference can be chance (p = 0.19 and 0.08).
+- **Three solutions is the safer choice.** Five fail slightly less often on the biased task (p = 0.025), but on
+  the laptop they take about as long as the limit of 1.05 allows.
+- **The laptop does not settle the time.** `relay_nconv1` was timed at 0.14 to 0.22 on GitHub's runners for these tasks, close to the laptop's
+  figures. On `[[72,12,6]]`, `relay_nconv5` took 0.57 on the laptop and 0.26 there. The longer searches need the same timing before one is chosen.
+
 ## What I would do next
 
-Try `relay_n3_g035_bb` and `relay_nconv5` at 1x on the biased, SI1000 and qLDPC erasure tasks. `relay_nconv1` leaves much of the
-allowed time unused on all three.
+Time `relay_n3_g035_bb` and `relay_nconv5` on GitHub's runners, on the biased, SI1000 and qLDPC erasure tasks.
 
 The tasks have since been [timed on GitHub's runners](2026-12-30-timing-v03-candidates.md). All fit their time limits.
