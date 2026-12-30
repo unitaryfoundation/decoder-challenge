@@ -12,7 +12,7 @@ other noise models. A ranked task must tell decoders apart, so I ran the baselin
 proposal and compared their failure rates.
 
 - **Ready for the next step:** erasure on the `[[49,1,7]]` surface code, and SI1000 noise on `[[30,4,6]]`.
-- **Useful for slower decoders only, so far:** biased noise on `[[48,4,7]]`.
+- **Ready too, after a longer test:** biased noise on `[[48,4,7]]`.
 - **Works at a higher rate:** erasure on `[[30,4,6]]` at p = 0.01, tested after the first version of this note.
 - **Works at a higher rate too:** biased noise on the XZZX surface code, at p = 0.005 and 0.007. Also tested later.
 
@@ -64,7 +64,19 @@ in the X memory basis only, the one those errors affect:
 | BP+LSD-0 | 39 | 9.8% (7.2% to 13.1%) | 1 |
 
 The pinned baseline clearly leads. The fast decoders cannot be told apart from BP+LSD-0 in 400 shots.
-That includes an even shorter search (`relay_n1_g035_sf`, 8.3%). So it is not known which should hold a first record at 1x.
+That includes an even shorter search (`relay_n1_g035_sf`, 8.3%).
+
+So I ran the fast ones again on 12,000 new shots:
+
+| Decoder | Failures | Failure rate (95% interval) | Relative time |
+| --- | ---: | --- | ---: |
+| Relay-BP, fast (`relay_nconv1`) | 1,002 | 8.4% (7.9% to 8.9%) | 0.18 |
+| Relay-BP, faster (`relay_n1_g035_sf`) | 1,197 | 10.0% (9.5% to 10.5%) | 0.06 |
+| BP+LSD-0 | 1,322 | 11.0% (10.5% to 11.6%) | 1 |
+
+`relay_nconv1` is clearly the best of the three (p below 1e-20 against each). It uses less than a fifth of the time allowed at 1x,
+so a slightly longer search could do better still. On the same code with uniform noise, v0.2's first 1x record is such a search,
+`relay_n3_g035_bb`.
 
 ## Erasure on a qLDPC code
 
@@ -116,7 +128,10 @@ as likely as the others.
 
 - **EBP+PyMatching leads at bias 10**, at both rates (p = 0.005 or less against each other decoder). At bias 100 its lead over
   correlated PyMatching is weaker at p = 0.007 (p = 0.03) and absent at 0.005.
-- **Every decoder tested fits the 1x category.** Slower ones, for 10x, have not been tried.
+- **Every decoder in the table fits the 1x category.**
+- **A slower Relay-BP does not help at 10x.** `relay_surface_nconv5` ran on the first 10,000 shots at p = 0.007 and took 1.3 to 1.5 times as
+  long as BP+LSD-0. It failed 290 times at bias 10, against 214 for EBP+PyMatching, and 181 times against 133 at bias 100
+  (p below 0.0001 for both). So EBP+PyMatching would hold the first record in both categories.
 - **Bias 10 at p = 0.007 is the best candidate.** The decoders are furthest apart there in numbers of failures. An
   official 1x run should be able to detect an improvement of 5% to 6%, an estimate that scales the laptop's times
   to a GitHub runner.
@@ -127,7 +142,7 @@ The p-values here are not corrected for the number of comparisons.
 
 ## What I would do next
 
-1. Try slower decoders on the XZZX task.
-2. Run more shots of the biased task before choosing its 1x record.
+Try `relay_n3_g035_bb` and `relay_nconv5` at 1x on the biased, SI1000 and qLDPC erasure tasks. `relay_nconv1` leaves much of the
+allowed time unused on all three.
 
 The tasks have since been [timed on GitHub's runners](2026-12-30-timing-v03-candidates.md). All fit their time limits.

@@ -42,6 +42,17 @@ fits. The 1x limit is 1.05. The p-values below are not corrected for the number 
 - `relay_nconv5` ran two days later than the others, on the same shots. Its time is relative to BP+LSD-0 in
   its own run, where BP+LSD-0 failed on exactly the same shots as before. It was not run on `[[102,8,6]]`.
 
+A longer run on `[[102,8,6]]`, 12,000 new shots at p = 0.003, separates the two fast settings:
+
+| Decoder | Failures | Failure rate (95% interval) | Relative time |
+| --- | ---: | --- | ---: |
+| Relay-BP, fast (`relay_nconv1`) | 169 | 1.4% (1.2% to 1.6%) | 0.29 |
+| Relay-BP, faster (`relay_n1_g035_sf`) | 206 | 1.7% (1.5% to 2.0%) | 0.09 |
+| BP+LSD-0 | 321 | 2.7% (2.4% to 3.0%) | 1 |
+
+`relay_nconv1` is the best of the three (p = 0.004 against the faster setting). At p = 0.0035, v0.2's first 1x record is the faster setting.
+The two were tied there on far fewer shots (`scouting/v02/RANKED.md`), so this does not show that their order depends on the rate.
+
 ## Lower rates on the surface code
 
 20,000 shots of `[[49,1,7]]` at each rate:

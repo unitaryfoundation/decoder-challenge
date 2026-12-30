@@ -12,7 +12,7 @@ official run can decode, and so how small an improvement it can confirm. Issue
 [#314](https://github.com/unitaryfoundation/decoder-challenge/issues/314) lists the candidates.
 
 - **Every decoder tried kept to its time limit**, 1.05 times serial BP+LSD-0 at 1x and 10 times at 10x.
-- **Ten candidates look ready to rank**, six of them in both categories. One of the six still needs its first 1x record chosen.
+- **Ten candidates look ready to rank**, six of them in both categories.
 - **The Gross code `[[144,12,12]]` is feasible at 1x**, but no decoder is known to beat the reference there. Three more settings should be tried first.
 - **Four candidates add little**, for the reasons below.
 
@@ -63,8 +63,9 @@ The figures assume ten tasks in a category. With twenty, each rises by at most t
 ## What I would rank
 
 - **In both categories:** erasure on `[[49,1,7]]`, XZZX, the transversal CNOT, SI1000, the non-CSS code, and biased noise.
-  On the biased task, a longer test still has to choose between `relay_nconv1` and `relay_n1_g035_sf` for 1x.
-  The shorter search was not timed, but it does less work.
+  A longer local test has since confirmed `relay_nconv1` over `relay_n1_g035_sf` on the biased task ([note](2026-12-29-pilots-noise-models.md)).
+- **Before fixing the 1x records**, `relay_n3_g035_bb` and `relay_nconv5` should be tried on the biased, SI1000, non-CSS and
+  `[[30,4,6]]` erasure tasks. There `relay_nconv1` takes 0.14 to 0.39 times as long as BP+LSD-0, so a longer search may fit and fail less often.
 - **At 1x only:** erasure on `[[30,4,6]]`, `[[150,30,8]]`, `[[72,12,6]]` at p = 0.003, and the `[[49,1,7]]` surface code at p = 0.0015.
 
 On four of these tasks the first record would be easy to name but not special: EBP+PyMatching already leads
