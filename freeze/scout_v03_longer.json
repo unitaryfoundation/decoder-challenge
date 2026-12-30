@@ -1,0 +1,33 @@
+{
+ "_comment": "Timing two longer Relay-BP searches in the worker container, run by `freeze/scout.py --config freeze/scout_v03_longer.json time`. scout_v03.json timed relay_n1_g035_bb (relay_nconv1) as the first 1x record of these four tasks, and it took 0.14 to 0.39 times as long as serial BP+LSD-0. In local tests, three and five solutions fail less often (issue #314). This decides whether they keep to the 1x limit of 1.05. relay_n5_g035_bb is baselines.relay_nconv5. The shots per basis are fixed, so there is no probe: each decoder runs for about 5 to 8 minutes a job, and the whole run takes about 6.5 machine-hours.",
+ "reference": "bplsd0",
+ "decoders": {"bplsd0": "bplsd", "relay_n3_g035_bb": "relay_n3_g035_bb", "relay_n5_g035_bb": "relay_nconv5"},
+ "timing": {
+  "repeats": 5,
+  "target_seconds": 300,
+  "shots_per_basis": {
+   "erasure.30-4-6": {"bplsd0": 100, "relay_n3_g035_bb": 200, "relay_n5_g035_bb": 200},
+   "si1000.30-4-6": {"bplsd0": 350, "relay_n3_g035_bb": 600, "relay_n5_g035_bb": 500},
+   "noncss-memory.108-12-6": {"bplsd0": 130, "relay_n3_g035_bb": 200, "relay_n5_g035_bb": 200},
+   "biased.48-4-7": {"bplsd0": 850, "relay_n3_g035_bb": 1500, "relay_n5_g035_bb": 1200}
+  },
+  "rates": {
+   "erasure.30-4-6": [0.01],
+   "si1000.30-4-6": [0.0025],
+   "noncss-memory.108-12-6": [0.0035],
+   "biased.48-4-7": [0.003]
+  },
+  "decoders": {
+   "erasure.30-4-6": ["relay_n3_g035_bb", "relay_n5_g035_bb"],
+   "si1000.30-4-6": ["relay_n3_g035_bb", "relay_n5_g035_bb"],
+   "noncss-memory.108-12-6": ["relay_n3_g035_bb", "relay_n5_g035_bb"],
+   "biased.48-4-7": ["relay_n3_g035_bb", "relay_n5_g035_bb"]
+  }
+ },
+ "codes": {
+  "erasure.30-4-6": {"code": "30-4-6", "name": "erasure", "track": "qldpc-memory", "redundancy": {"X": 2, "Z": 2}, "noise": {"model": "heralded_erasure", "erasure_fraction": 0.9, "rates": {"gate1": 0, "gate2": 1, "reset": 1, "measure": 1, "idle": 0, "idle_readout": 0}}, "dem_options": {"approximate_disjoint_errors": true}},
+  "si1000.30-4-6": {"code": "30-4-6", "name": "si1000", "track": "qldpc-memory", "redundancy": {"X": 2, "Z": 2}, "noise": {"model": "si1000", "rates": {"gate1": 0.1, "gate2": 1, "reset": 2, "measure": 5, "idle": 0.1, "idle_readout": 2}}},
+  "noncss-memory.108-12-6": {"code": "108-12-6", "name": "noncss-memory", "track": "qldpc-memory", "redundancy": {"X": 12, "Z": 12}, "source": {"X": {"generator": "chamon:memory_x", "distance": 6, "rounds": 6}, "Z": {"generator": "chamon:memory_z", "distance": 6, "rounds": 6}}},
+  "biased.48-4-7": {"code": "48-4-7", "name": "biased", "track": "qldpc-memory", "bases": "X", "redundancy": {"X": 2}, "noise": {"model": "biased", "bias": 10, "rates": {"gate1": 1, "gate2": 1, "reset": 1, "measure": 1, "idle": 1, "idle_readout": 0}}, "dem_options": {"approximate_disjoint_errors": true}}
+ }
+}
