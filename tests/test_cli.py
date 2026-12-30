@@ -409,6 +409,20 @@ def test_check_does_not_pass_when_it_skipped_checks(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)["ok"] is True
 
 
+def test_check_with_id_requires_explicit_author_and_body_file(tmp_path, monkeypatch, capsys):
+    sub = tmp_path / "demo"
+    sub.mkdir()
+    (sub / "submission.json").write_text(json.dumps({"authors": ["@self-reported"]}))
+    monkeypatch.setattr(cli, "sub_dir", lambda sid: sub)
+    monkeypatch.setattr(cli, "git", lambda *args: "" if args[:2] == ("status", "--porcelain") else "abc123")
+    monkeypatch.setattr(cli, "offline_checks", lambda out, root, base, body: {"submission scope": "ok"})
+    assert cli.main(["--json", "check", "demo", "--base", "HEAD"]) == 1
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["ok"] is False and doc["partial"] is True
+    assert doc["author"] is None and doc["body_file"] is None
+    assert doc["skipped_checks"] == ["authorship", "prose"]
+
+
 @pytest.mark.parametrize("content", [b"{oops", b"\xff", b"[]", b""])
 @pytest.mark.parametrize("command", ["format", "check", "pr"])
 def test_a_malformed_submission_json_is_one_json_error(tmp_path, monkeypatch, capsys, command, content):

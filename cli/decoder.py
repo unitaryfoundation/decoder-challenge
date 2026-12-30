@@ -499,26 +499,30 @@ def cmd_check(args, out):
         if dirty:
             return fail(out, f"submissions/{args.id}/ has uncommitted changes; the checks read the committed "
                              "diff against the base, as CI does, so commit them first", uncommitted=dirty.splitlines())
-    author = args.author
-    if not author and args.id:
-        authors = envelope(args.id).get("authors") or []
-        author = authors[0].lstrip("@") if authors else None
+    author = args.author.lstrip("@") if args.author else None
     body = pathlib.Path(args.body_file) if args.body_file else None
     if body is None and args.id and (tmp / f"pr-body-{args.id}.md").is_file():
         body = tmp / f"pr-body-{args.id}.md"  # the description `pr` drafted, as it will be filed
+    has_body = body is not None
     if body is None:
         body = tmp / "pr-body.md"
-        body.write_text(draft_body(args.id)["body"] if args.id else "A change checked locally.\n", encoding="utf-8")
-    if args.offline or not author:
+        body.write_text("A change checked locally.\n", encoding="utf-8")
+    if args.offline or not author or not has_body:
         results = offline_checks(out, ROOT, base, body)
         if not args.offline:
-            results.update({n: "skipped (no --author)" for n in ("authorship", "prose")})
-        # A check CI runs and this did not is no pass, unless --offline asked for it.
+            missing = []
+            if not author:
+                results["authorship"] = "skipped (no --author)"
+                missing.append("--author <login of whoever opens the pull request>")
+            if not has_body:
+                results["prose"] = "skipped (no --body-file)"
+                missing.append("--body-file <pr-body.md>")
+            # A check CI runs and this did not is no pass, unless --offline asked for it.
         code = 1 if not args.offline or any(v.startswith("FAILED") for v in results.values()) else 0
-        out.say("", "Repository checks" + (" (offline)" if args.offline else "") + ":",
+        out.say("", "Repository checks" + (" (offline)" if args.offline else " (partial)") + ":",
                 *(f"  {n:<20} {v}" for n, v in results.items()))
         if not args.offline:
-            out.say("", "Not complete: pass --author <login of whoever opens the pull request> to run the skipped "
+            out.say("", f"Not complete (partial): pass {' and '.join(missing)} to run the skipped "
                     "checks, or --offline to leave them out.")
     else:
         cmd = [sys.executable, str(ROOT / "verify" / "run_pr_checks.py"), "--root", str(ROOT), "--base", base,
@@ -527,8 +531,11 @@ def cmd_check(args, out):
         p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
         out.say(p.stdout.rstrip(), p.stderr.rstrip())
         code, results = p.returncode, parse_pr_checks(p.stdout)
-    return finish(out, {"ok": code == 0, "id": args.id, "base": base, "author": author, "body_file": str(body),
-                        "checks": results, "skipped_checks": [n for n, v in results.items() if v.startswith("skipped")]})
+    skipped = [n for n, v in results.items() if v.startswith("skipped")]
+    return finish(out, {"ok": code == 0, "id": args.id, "base": base, "author": author,
+                        "body_file": str(body) if has_body else None,
+                        "partial": bool(skipped),
+                        "checks": results, "skipped_checks": skipped})
 
 
 # ---------------------------------------------------------------- preflight
