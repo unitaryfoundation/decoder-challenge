@@ -61,6 +61,20 @@ A little more noise helps the 10x category. 2,400 shots:
 - **The pinned baseline is no better at 10x.** `relaybp` ran on the first 800 of these shots. It failed on 22, against 19 for
   `relay_n30_g010_sf` (p = 0.61), and took almost twice as long.
 
+**Longer searches at 1x.** `relay_nconv1` stops at the first solution. On the first 800 of these shots I also tried three solutions
+(`relay_n3_g035_bb`) and five (`relay_nconv5`):
+
+| Decoder | Failures | Failure rate (95% interval) | Relative time |
+| --- | ---: | --- | ---: |
+| Five solutions (`relay_nconv5`) | 25 | 3.1% (2.1% to 4.6%) | 1.6 |
+| Three solutions (`relay_n3_g035_bb`) | 28 | 3.5% (2.4% to 5.0%) | 1.3 |
+| One solution (`relay_nconv1`) | 38 | 4.8% (3.5% to 6.5%) | 0.62 |
+| BP+LSD-0 | 67 | 8.4% (6.7% to 10.5%) | 1 |
+
+Both seem to fail less often than `relay_nconv1` (p = 0.02 for three, 0.002 for five), but both are over the 1x limit of 1.05 on the laptop.
+`relay_nconv1` ran at 0.39 on GitHub's runners, faster than here. If the others gain as much, they land just below the limit, so only
+a timing there can tell.
+
 ## Transversal CNOT between two surface codes
 
 A CNOT applied qubit by qubit between two distance-5 surface codes (`transversal-cnot.50-2-5`), p = 0.003,
@@ -100,6 +114,8 @@ Matching decoders made for transversal gates were not tested. The repository has
 correlated mode cannot read this task's error model.
 
 ## What I would do next
+
+Time `relay_n3_g035_bb` and `relay_nconv5` on the non-CSS code on GitHub's runners.
 
 Decide which track each task belongs to. These runs do not settle that. Both tasks have since been
 [timed on GitHub's runners](2026-12-30-timing-v03-candidates.md), and both fit their time limits.
