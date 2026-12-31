@@ -241,6 +241,14 @@ That build needs no network and uses system fonts. `--fonts` also downloads the 
 
 `.github/workflows/site.yml` builds it on every push to `main` and deploys it to GitHub Pages. The built site is never committed. Add or update tests in `tests/test_site.py` for every change to the board.
 
+### Fieldnotes
+
+`fieldnotes/` holds short research notes (at most 32 KiB each): negative results, failed literature reimplementations, off-board pilot runs, and timing notes. Fieldnotes are published on the board under `fieldnotes.html` with a banner marking them as author text, never evaluated or verified by the official evaluator.
+
+- **Filename:** `fieldnotes/YYYY-MM-DD-<slug>.md` (lowercase hyphen slug).
+- **Frontmatter:** YAML block with `title`, `author` (as `"@handle"` matching the PR opener on new notes), and optional `date`, `kind` (`negative-result`, `pilot`, `timing`, `note`), and `related_tasks` (list of ranked task names from `suite/suite.json`).
+- **Corrections:** mark later numeric updates as dated corrections rather than silently replacing published figures, and link run URLs, commands, commits, or seeds when citing measurements.
+
 ## Pull request descriptions
 
 The prose check reads the description and every line a pull request adds. It refuses:
