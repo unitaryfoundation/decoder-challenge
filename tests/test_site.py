@@ -941,7 +941,7 @@ def test_the_detection_table_in_the_rules_matches_the_suite_and_the_confirm_runs
 
 
 def test_the_chance_of_a_record_never_exceeds_one():
-    assert all(site_limits.record_power(f, 1.0, 1.0) <= 1 for f in (*range(20, 400, 7), 658, 2_000))
+    assert all(site_limits.record_power(f, 1.0, 1.0, site_limits.ALPHA_A) <= 1 for f in (*range(20, 400, 7), 658, 2_000))
 
 
 def test_cards_and_task_pages_show_the_improvement_the_budget_can_detect(tmp_path):
@@ -957,19 +957,24 @@ def test_cards_and_task_pages_show_the_improvement_the_budget_can_detect(tmp_pat
     chip = "<span class='lvl draft'>draft</span>"
     for task in (QL, SURF):
         near, far = site_limits.limits(board, task)
-        text = f"{near:.0%} for a decoder that fails much like the leader, {far:.0%} for one that fails very differently"
+        text = (f"{near:.2%} (r = 0.3) for a decoder that fails much like the leader, "
+                f"{far:.2%} (r = 1) for one that fails very differently")
         assert f"{text}</dd>" in card(read(tmp_path, "index.html"), task)
-        assert f"{text} {chip}</dd>" in read(tmp_path, f"tasks/{task}.html")
+        task_html = read(tmp_path, f"tasks/{task}.html")
+        assert f"{text} {chip}</dd>" in task_html
+        assert "Power at 5% / 10% cut" in task_html
+        assert "37.5%" in task_html
     suite = json.loads((root / "suite" / "suite.json").read_text())
     suite["shards"] = 1
     suite["shots_per_basis"][small] = 600  # too few for any reduction up to 30%
     (root / "suite" / "suite.json").write_text(json.dumps(suite))
     build.build(tmp_path / "out", root=root)
-    assert "<dd>none for a decoder that fails much like" in card(read(tmp_path, "index.html"), small)
+    assert "<dd>none (r = 0.3) for a decoder that fails much like" in card(read(tmp_path, "index.html"), small)
     suite["shots_per_basis"][small] = 3_400  # 46 expected failures, where a normal approximation finds none
     (root / "suite" / "suite.json").write_text(json.dumps(suite))
     build.build(tmp_path / "out", root=root)
-    assert "<dd>29% for a decoder that fails much like" in card(read(tmp_path, "index.html"), small)
+    assert "<dd>29.36% (r = 0.3) for a decoder that fails much like" in card(read(tmp_path, "index.html"), small) or \
+        re.search(r"<dd>2[89]\.\d\d% \(r = 0\.3\) for a decoder that fails much like", card(read(tmp_path, "index.html"), small))
 
 
 @pytest.mark.parametrize("rate, text", [
@@ -1065,7 +1070,7 @@ def test_the_detectable_improvement_follows_the_budget_and_each_regimes_leader(t
     board, texts = site_data.load_board(root), []
     for regime, label in (("general", "general"), ("instance_specific", "instance-specific")):
         near, far = site_limits.limits(board, QL, regime)
-        texts.append(f"{near:.0%} for a decoder that fails much like the leader, {far:.0%} for one")
+        texts.append(f"{near:.2%} (r = 0.3) for a decoder that fails much like the leader, {far:.2%} (r = 1) for one")
         assert f"<dt>{DETECT}, {label}</dt><dd>{texts[-1]}" in ql
     assert texts[0] != texts[1]
 

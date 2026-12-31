@@ -61,7 +61,18 @@ def exact_power(failures, r, delta, alpha):
     return sum(p * (1 - below[wins_needed(k, alpha)]) for k, p in enumerate(p_loss))
 
 
-def record_power(failures, r, delta, alpha=ALPHA_A):
+def _simpson(f, a, b, n=200):
+    """Composite Simpson's rule for f on [a, b] with even n subintervals."""
+    if b <= a:
+        return 0.0
+    h = (b - a) / n
+    total = f(a) + f(b)
+    for i in range(1, n):
+        total += (4 if i % 2 else 2) * f(a + i * h)
+    return total * h / 3
+
+
+def record_power(failures, r, delta, alpha):
     """Probability that a true relative LFR reduction `delta` becomes a significant record, when the leader
     is expected to fail `failures` times on one seed and the discordance ratio is r (delta is at most r).
 
@@ -69,28 +80,36 @@ def record_power(failures, r, delta, alpha=ALPHA_A):
     Above it, from a normal approximation: with r·F discordant shots, the estimated reduction on one
     seed is about N(delta, r/F). A record needs, on seed A, the McNemar z-score above z(alpha) and the estimate at least EFFECT_BAR; on seed B, the z-score above
     z(ALPHA_B); and the mean of the two estimates at least EFFECT_BAR (RULES.md, the first
-    three conditions; the per-basis one, from 0.2, does not measurably change the power at the limit)."""
+    three conditions; the per-basis one, from 0.2, does not measurably change the power at the limit).
+
+    The normal-approximation integral is evaluated in standardized coordinates u = (x - delta) / sd so
+    that the grid tracks the Gaussian peak width for arbitrarily large F."""
     if failures <= EXACT_UP_TO:
         return min(1.0, exact_power(failures, r, delta, alpha) * exact_power(failures, r, delta, ALPHA_B))
     N = NormalDist()
     sd = (r / failures) ** 0.5
     za, zb = N.inv_cdf(1 - alpha), N.inv_cdf(1 - ALPHA_B)
     lo = max(za * sd, EFFECT_BAR)
-    hi = delta + 9 * sd
-    if hi <= lo:
+    u_lo = max(-12.0, (lo - delta) / sd)
+    u_hi = 12.0
+    if u_hi <= u_lo:
         return 0.0
-    n = 400  # Simpson's rule over seed A's estimate
-    h = (hi - lo) / n
-    total = 0.0
-    for i in range(n + 1):
-        x = lo + i * h
-        w = 1 if i in (0, n) else (4 if i % 2 else 2)
-        p_b = 1 - N.cdf((max(zb * sd, 2 * EFFECT_BAR - x) - delta) / sd)
-        total += w * N.pdf((x - delta) / sd) / sd * p_b
-    return min(1.0, total * h / 3)  # rounding can carry either sum just past 1
+
+    def integrand(u):
+        x = delta + sd * u
+        p_b = 1.0 - N.cdf((max(zb * sd, 2.0 * EFFECT_BAR - x) - delta) / sd)
+        return N.pdf(u) * p_b
+
+    # Split at the derivative kink where zb * sd == 2 * EFFECT_BAR - (delta + sd * u).
+    u_kink = (2.0 * EFFECT_BAR - zb * sd - delta) / sd
+    if u_lo < u_kink < u_hi:
+        total = _simpson(integrand, u_lo, u_kink, 200) + _simpson(integrand, u_kink, u_hi, 200)
+    else:
+        total = _simpson(integrand, u_lo, u_hi, 400)
+    return min(1.0, total)  # rounding can carry either sum just past 1
 
 
-def mde(failures, r, alpha=ALPHA_A):
+def mde(failures, r, alpha):
     """Smallest true relative LFR reduction that becomes a significant record with probability POWER
     (record_power).
 
