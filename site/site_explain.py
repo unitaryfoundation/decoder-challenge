@@ -191,9 +191,15 @@ def glossary(board):
         ("epsilon-r", "ε_r", "The logical failure rate per round of the circuit, derived from the block LFR.",
          "&epsilon;<sub>r</sub> = 1 &minus; (1 &minus; P<sub>B</sub>)<sup>1/R</sup>, for a block LFR of P<sub>B</sub> over R "
          "rounds. It assumes independent rounds. Reported, never ranked."),
-        ("q", "Q and MegaQuOp", "Q is the number of logical qubits divided by the failure rate per round: roughly, how many "
-         "logical operations fit before one fails.",
-         "A MegaQuOp is a million such operations, so Q is compared with 10<sup>6</sup>. Reported, never ranked."),
+        ("q", "Q (memory quop proxy)", "A custom unranked heuristic: Q = k / ε_r, where k is the number of logical qubits "
+         "and ε_r is the per-round block failure rate.",
+         "Because Q multiplies by k, a k = 12 code gets 12× higher Q than a k = 1 code at the same per-round block failure "
+         "rate. It assumes independent rounds and is not a direct count of fault-tolerant logical operations or MegaQuOp "
+         "progress. Reported, never ranked."),
+        ("evidence-level", "Evidence level", "A summary chip describing how much evaluator checking a valid result cleared.",
+         "<code>statistically validated</code> means valid on the full declared shot budget and does <b>not</b> mean the "
+         "entry beat the reigning record. <code>reproduced</code> marks a significant record. Invalid or DNF tasks show "
+         "no level. <a href='rules.html#evidence-levels'>All four levels</a>."),
         ("dnf", "DNF", "Did not finish: the decoder did not decode every shot within the time cap.",
          "No partial run is scored. <a href='faq.html#dnf'>More in the FAQ</a>."),
     ]
