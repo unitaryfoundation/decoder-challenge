@@ -2288,3 +2288,38 @@ def test_resolve_ref_matches_multi_word_surnames():
     assert site_refs.resolve_ref("van den Berg", [refs[1]]) == "vdb2024"
     assert site_refs.resolve_ref("van", refs) is None
     assert site_refs.resolve_ref("van den Berg, Other", refs) is None
+
+
+def test_pending_entries_render_and_disappear_once_result_exists(tmp_path):
+    root = tree(tmp_path, frozen=True)
+    pending = {"entries": [{
+        "submission_id": "pending-one",
+        "state": "run",
+        "stage": "awaiting official run",
+        "pr_number": 352,
+        "pr_url": "https://github.com/unitaryfoundation/decoder-challenge/pull/352",
+        "head_sha": "a" * 40,
+        "authors": ["@alice"],
+        "training_regime": "general",
+        "task_ids": [f"{QL}@0.2.0"],
+        "claims": [QL],
+    }]}
+    (root / "board" / "pending.json").write_text(json.dumps(pending))
+    build.build(tmp_path / "out", root=root)
+    index = read(tmp_path, "index.html")
+    assert "Pending official evaluation" in index
+    assert "pending-one" in index
+    assert "awaiting official run" in index
+    stub = read(tmp_path, "entries/pending-one.html")
+    assert "Pending official evaluation" in stub
+    assert "No official LFR or validity verdict yet" in stub
+    assert "pull/352" in stub
+    task = read(tmp_path, f"tasks/{QL}.html")
+    assert "Pending official evaluation" in task
+    assert "entries/pending-one.html" in task
+
+    # Once a result exists on disk, the pending entry is automatically hidden.
+    add_entry(root, "pending-one", {QL: task_result(QL, pooled(10))})
+    build.build(tmp_path / "out", root=root)
+    assert "Pending official evaluation" not in read(tmp_path, "index.html")
+    assert "Pending official evaluation" not in read(tmp_path, "entries/pending-one.html")

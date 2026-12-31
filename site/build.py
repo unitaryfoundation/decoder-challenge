@@ -35,12 +35,12 @@ def write(out, rel, text, pages):
         pages.append(rel)
 
 
-def build(out, root=ROOT, rescore=None, fonts=False):
+def build(out, root=ROOT, rescore=None, pending=None, fonts=False):
     out = pathlib.Path(out)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    board = load_board(root, rescore)
+    board = load_board(root, rescore, pending=pending)
     status = board["status"]
     pages = []
     if fonts:
@@ -60,6 +60,9 @@ def build(out, root=ROOT, rescore=None, fonts=False):
         write(out, f"tasks/{name}.html", site_pages.task_page(board, name), pages)
     for sid in board["entries"]:
         write(out, f"entries/{sid}.html", site_pages.entry_page(board, sid), pages)
+    for p in board.get("pending") or []:
+        sid = p["submission_id"]
+        write(out, f"entries/{sid}.html", site_pages.pending_entry_page(board, p), pages)
     write(out, "leaderboard.json", site_exports.leaderboard_json(board), pages)
     write(out, "leaderboard.csv", site_exports.leaderboard_csv(board), pages)
     write(out, "stats.json", site_exports.stats_json(board), pages)
@@ -76,11 +79,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
     ap.add_argument("--rescore", help="the last weekly re-score (evaluator/rescore_board.py --json); may be missing")
+    ap.add_argument("--pending", help="pending entries JSON (verify/awaiting_maintainer.py --pending-out); may be missing")
     ap.add_argument("--fonts", action="store_true",
                     help="download the pinned web fonts and serve them with the pages, as the deploy does; without "
                          "it the pages use system fonts and the build needs no network")
     args = ap.parse_args()
-    board = build(args.out, rescore=args.rescore, fonts=args.fonts)
+    board = build(args.out, rescore=args.rescore, pending=args.pending, fonts=args.fonts)
     print(f"built {len(board['entries'])} results over {len(board['tasks'])} tasks into {args.out}")
 
 
