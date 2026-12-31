@@ -825,8 +825,13 @@ def task_page(board, name):
     t = board["tasks"][name]
     rel = "../"
     terms = Terms(board, rel)
+    ld_g = leader(board, name, "general")
+    desc = f"{code_name(t['code'])} at p = {t['p']} ({t['track']})."
+    if ld_g:
+        desc += f" Reigning general record: {ld_g}."
     P = _shell(f"{code_name(t['code'])} at p = {t['p']}{category_label(board, name)}", f"tasks/{name}.html",
                f"{esc(CODE_TEXT.get(t['code'], ''))} {esc(TRACKS[t['track']])}", board["status"], rel,
+               description=desc,
                crumbs=[(TRACK_TITLES[t["track"]], f"{rel}index.html#{t['track']}")])
     P.append("<main class=wrap id=main tabindex=-1><h2>Task</h2><dl class=facts>"
              f"<dt>Task id</dt><dd><code>{esc(name)}</code></dd>"
@@ -997,9 +1002,18 @@ def entry_page(board, sid):
     rel = "../"
     href = run_href(e.get("run_url"))
     run = f"<a href='{href}'>this official run</a>" if href else "an official run"
+    tasks_dict = env.get("tasks") or {}
+    rec_count = sum(1 for t in tasks_dict if is_record(e, t))
+    desc = f"{sid} ({regime_label(e['training_regime'])}): evaluated on {len(tasks_dict)} task(s)"
+    if rec_count:
+        desc += f", {rec_count} significant record(s)"
+    desc += "."
     P = _shell(sid, f"entries/{sid}.html", f"A <b>{esc(regime_label(e['training_regime']))}</b> decoder, evaluated in "
-               f"{run}.", board["status"], rel)
+               f"{run}.", board["status"], rel, description=desc)
     P.append("<main class=wrap id=main tabindex=-1>")
+    badge_url = f"{SITE_URL}/badges/{sid}.json"
+    shields_url = f"https://img.shields.io/endpoint?url={badge_url}"
+    P.append(f"<p class=note><b>Badge:</b> <code>{esc(shields_url)}</code></p>")
     if e.get("previous_run_url"):
         prev_sha = e.get("previous_envelope_sha256")
         prev_sha_s = f" (envelope SHA-256 <code>{esc(str(prev_sha))}</code>)" if prev_sha else ""

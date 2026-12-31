@@ -2323,3 +2323,95 @@ def test_pending_entries_render_and_disappear_once_result_exists(tmp_path):
     build.build(tmp_path / "out", root=root)
     assert "Pending official evaluation" not in read(tmp_path, "index.html")
     assert "Pending official evaluation" not in read(tmp_path, "entries/pending-one.html")
+
+
+def test_exports_feed_and_badges(tmp_path):
+    root = tree(tmp_path)
+    r = task_result(QL, pooled(10))
+    r["claimant"]["shot_times"] = {
+        "shots": {"x": 500, "z": 500},
+        "p50_seconds": 0.01, "p95_seconds": 0.02, "p99_seconds": 0.03, "max_seconds": 0.04,
+    }
+    add_entry(root, "e1", {QL: r}, record=[QL], extra_env={
+        "held_out": {
+            "qldpc-memory.30-4-6": {
+                "label": "official", "p": 0.003, "shots_per_basis": 100,
+                "decoders": {
+                    "claimant": {"dnf": False, "wall_seconds": 1.0, "pooled": pooled(2, 200)},
+                    "reference": {"dnf": False, "wall_seconds": 2.0, "pooled": pooled(4, 200)},
+                },
+                "paired": {"wins": 2, "losses": 0},
+            }
+        }
+    })
+    build.build(tmp_path / "out", root=root)
+
+    data = json.loads(read(tmp_path, "leaderboard.json"))
+    row = data["entries"][0]
+    assert "evidence_level" in row
+    assert row["shot_p50_seconds"] == 0.01
+    assert row["shot_p99_seconds"] == 0.03
+    assert row["shot_timed_count"] == 1000
+    assert len(data["held_out"]) == 1
+    assert data["held_out"][0]["code"] == "qldpc-memory.30-4-6"
+    assert data["held_out"][0]["ranked"] is False
+
+    badge = json.loads(read(tmp_path, "badges/e1.json"))
+    assert badge["schemaVersion"] == 1
+    assert "significant record" in badge["message"]
+
+    rss = ET.fromstring(read(tmp_path, "feed.xml"))
+    item = rss.find("./channel/item")
+    assert item is not None
+    desc = item.findtext("description")
+    assert desc and "0.50%" in desc
+    assert item.find("guid").attrib.get("isPermaLink") == "false"
+
+    entry_html = read(tmp_path, "entries/e1.html")
+    assert "img.shields.io/endpoint?url=" in entry_html and "badges/e1.json" in entry_html
+    assert "e1 (general): evaluated on 1 task(s), 1 significant record(s)." in entry_html
+    task_html = read(tmp_path, f"tasks/{QL}.html")
+    assert "og:description" in task_html and "(qldpc-memory)." in task_html
+
+    assert 'type="application/rss+xml"' in read(tmp_path, "index.html")
+    assert "feed.xml" in read(tmp_path, "sitemap.xml")
+    assert "feed.xml" in read(tmp_path, "llms.txt")
+    assert "badges/" in read(tmp_path, "llms.txt")
+
+
+def test_exports_rescore_and_shot_times_missing_formats(tmp_path):
+    root = tree(tmp_path)
+    r_missing = task_result(QL, pooled(10))
+    r_missing["claimant"]["shot_times"] = {"missing": "timed out"}
+    add_entry(root, "e-miss", {QL: r_missing}, extra_env={"envelope_sha256": "sha-miss"})
+
+    r_nop99 = task_result(QL, pooled(8))
+    r_nop99["claimant"]["shot_times"] = {
+        "shots": {"x": 200, "z": 200},
+        "p50_seconds": 0.01, "p95_seconds": 0.02, "max_seconds": 0.05,
+    }
+    add_entry(root, "e-nop99", {QL: r_nop99}, extra_env={"envelope_sha256": "sha-nop99"})
+
+    rescore = {
+        "date": "2026-12-28",
+        "run_url": "https://example.org/rescore/1",
+        "results": {
+            "e-miss": {"passed": True, "envelopes": ["sha-miss"]},
+            "e-nop99": {"passed": False, "envelopes": ["sha-nop99"]},
+        },
+    }
+    rescore_path = tmp_path / "rescore.json"
+    rescore_path.write_text(json.dumps(rescore))
+    build.build(tmp_path / "out", root=root, rescore=rescore_path)
+    rows = {r["submission_id"]: r for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"]}
+
+    assert rows["e-miss"]["shot_times_note"] == "timed out"
+    assert rows["e-miss"]["shot_p50_seconds"] is None
+    assert rows["e-miss"]["rescore"] == {"date": "2026-12-28", "run_url": "https://example.org/rescore/1", "passed": True}
+
+    assert rows["e-nop99"]["shot_p99_seconds"] is None
+    assert rows["e-nop99"]["shot_timed_count"] == 400
+    assert rows["e-nop99"]["shot_times_note"] == "p99 omitted (fewer than 1,000 timed shots)"
+    assert rows["e-nop99"]["rescore"] == {"date": "2026-12-28", "run_url": "https://example.org/rescore/1", "passed": False}
+
+
