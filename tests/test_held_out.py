@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "evaluator"))
 sys.path.insert(0, str(ROOT / "runner"))
 import evaluate  # noqa: E402
 import held_out  # noqa: E402
+import initial_leaders  # noqa: E402
 import official  # noqa: E402
 from test_official import redeclare  # noqa: E402
 
@@ -133,7 +134,7 @@ def board(tmp_path, monkeypatch):
     b = tmp_path / "board"
     (b / "results").mkdir(parents=True)
     (b / "attempts.json").write_text('{"attempts": []}')
-    shutil.copy(ROOT / "board" / "leaders.json", b / "leaders.json")
+    (b / "leaders.json").write_text(initial_leaders.text())
     monkeypatch.setattr(official, "BOARD", b)
     monkeypatch.setattr(official, "SUBMISSIONS", tmp_path / "submissions")
     suite = tmp_path / "suite.json"

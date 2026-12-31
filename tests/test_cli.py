@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT / "site"))
 import site_data  # noqa: E402
 import site_limits  # noqa: E402
 import categories  # noqa: E402  (evaluator/ is on the path, from the CLI)
+import initial_leaders  # noqa: E402
 
 
 @pytest.fixture
@@ -577,6 +578,14 @@ def bench(monkeypatch):
         (d / "result.json").write_text(json.dumps(rec))
         return 0
 
+    load = site_data.load_board
+
+    def initial_records(*a, **kw):
+        board = load(*a, **kw)
+        board["leaders"] = json.loads(initial_leaders.text())["leaders"]
+        return board
+
+    monkeypatch.setattr(site_data, "load_board", initial_records)
     monkeypatch.setattr(cli.Out, "run", fake)
     monkeypatch.setattr(cli, "need_venv", lambda: sys.executable)
     monkeypatch.setattr(cli, "need_suite", lambda: None)
