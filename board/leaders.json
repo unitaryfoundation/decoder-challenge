@@ -15,7 +15,7 @@
   "color-memory.37-1-7.1x|initial": {"id": "baseline-vibelsd-l32-m1", "submission": "baselines", "decoder": "baselines:vibelsd_l32_m1"},
   "qldpc-memory.72-12-6.1x|initial": {"id": "baseline-relay-nconv5", "submission": "baselines", "decoder": "baselines:relay_nconv5"},
   "qldpc-memory.56-6-7.1x|initial": {"id": "baseline-relay-nconv5", "submission": "baselines", "decoder": "baselines:relay_nconv5"},
-  "qldpc-memory.48-4-7.1x|initial": {"id": "baseline-relay-n3-g035-bb", "submission": "baselines", "decoder": "baselines:relay_n3_g035_bb"},
+  "qldpc-memory.48-4-7.1x|initial": {"id": "baseline-relay-nconv5-48-4-7", "submission": "baselines", "decoder": "baselines:relay_nconv5"},
   "surface-memory.49-1-7.1x|initial": {"id": "baseline-ebpmatching-v02", "submission": "baselines", "decoder": "baselines:ebp_pymatching"}
  }
 }
