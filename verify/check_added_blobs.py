@@ -58,6 +58,8 @@ from check_submission_scope import REGULAR_MODE as SUBMISSION_FILE_MODE  # noqa:
 ENVELOPE_PATH = re.compile(r"submissions/[^/]+/submission\.json")
 MODULE_PATH = re.compile(r"submissions/[^/]+/[^/]+\.py")
 WEIGHTS_PATH = re.compile(r"submissions/[^/]+/[^/]+\.(?:npz|safetensors)")
+FIELDNOTE_PATH = re.compile(r"fieldnotes/[^/]+\.md")
+MAX_FIELDNOTE_BYTES = 32 * 1024
 
 REGULAR_MODES = (SUBMISSION_FILE_MODE, "100755")
 # Compressed, archive, serialized and image formats. Matched case-insensitively on the path suffix.
@@ -141,6 +143,8 @@ def size_cap(rel, max_bytes):
         return MAX_MODULE_BYTES, "submission module", False
     if WEIGHTS_PATH.fullmatch(rel):
         return MAX_WEIGHTS_BYTES, "weights file", False
+    if FIELDNOTE_PATH.fullmatch(rel):
+        return MAX_FIELDNOTE_BYTES, "fieldnote", False
     return max_bytes, "file a PR adds", True
 
 
