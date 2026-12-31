@@ -882,13 +882,14 @@ def print_bench(out, sm):
 
 def targets_data():
     import site_data
-    from site_limits import DISCORDANCE, alpha_a, expected_failures, leader_rate, mde  # the board prints the same figures
+    from site_limits import DISCORDANCE, alpha_a, expected_failures, leader_rate, mde, record_power  # the board prints the same figures
 
     board = site_data.load_board(ROOT)
     rows = []
     for name, entry in board["tasks"].items():
         shots, cap = site_data.task_budget(board, name)
         shards = board["suite"].get("shards", 1)
+        alpha = alpha_a(board, name)
         leaders = {}
         for regime in site_data.REGIMES:
             lead, initial = site_data.leader(board, name, regime)
@@ -897,8 +898,12 @@ def targets_data():
             leaders[regime] = {
                 "id": (lead or {}).get("id"), "name": site_data.leader_name(lead), "initial": initial,
                 "lfr": lfr, "lfr_source": source, "expected_failures": round(failures, 1) if failures else None,
-                "mde": {f"r={r:g}": (round(m, 4) if (m := mde(failures, r, alpha_a(board, name))) is not None else None)
+                "mde": {f"r={r:g}": (round(m, 4) if (m := mde(failures, r, alpha)) is not None else None)
                         for r in DISCORDANCE},
+                "power_5": {f"r={r:g}": (round(record_power(failures, r, 0.05, alpha), 4) if failures else None)
+                            for r in DISCORDANCE},
+                "power_10": {f"r={r:g}": (round(record_power(failures, r, 0.10, alpha), 4) if failures else None)
+                             for r in DISCORDANCE},
             }
         rows.append({"task": name, "track": entry["track"], "code": entry["code"], "p": entry["p"],
                      "role": entry["role"], "shots_per_basis": shots, "shards": shards, "cap_seconds": cap, "leaders": leaders})
@@ -911,14 +916,18 @@ def cmd_targets(args, out):
     data = targets_data()
     out.say(f"Reigning records ({data['status']}; LFR pooled over both bases; MDE: the smallest relative "
             f"reduction that is a significant record with {POWER:.0%} probability at this budget; '-' where "
-            "no reduction up to r, the most that can occur, gets there)")
+            "no reduction up to r, the most that can occur, gets there; power(5%) / power(10%) are the chance "
+            "a true 5% or 10% cut wins)")
     for t in data["tasks"]:
         out.say(f"{t['task']}  ({t['role']}, p={t['p']}, {t['shards']} shards of {t['shots_per_basis']} shots/basis, "
                 f"nominal cap {t['cap_seconds']:,} s)")
         for regime, lead in t["leaders"].items():
             lfr = "-" if lead["lfr"] is None else f"{lead['lfr']:.4f}"
-            m = "  ".join(f"MDE({k}) " + ("-" if v is None else f"{v:.1%}") for k, v in lead["mde"].items())
-            out.say(f"  {regime:<18} {lead['name'] or '-'}  LFR {lfr}  {m}")
+            f_txt = "-" if lead["expected_failures"] is None else f"{lead['expected_failures']:,.1f}"
+            m = "  ".join(f"MDE({k}) " + ("-" if v is None else f"{v:.2%}") for k, v in lead["mde"].items())
+            p5 = "  ".join(f"P5({k}) " + ("-" if v is None else f"{v:.1%}") for k, v in lead["power_5"].items())
+            p10 = "  ".join(f"P10({k}) " + ("-" if v is None else f"{v:.1%}") for k, v in lead["power_10"].items())
+            out.say(f"  {regime:<18} {lead['name'] or '-'}  LFR {lfr}  F {f_txt}  {m}  {p5}  {p10}")
     return finish(out, {"ok": True, **data})
 
 

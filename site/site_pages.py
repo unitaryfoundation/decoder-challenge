@@ -17,7 +17,7 @@ from site_data import (CODE_TEXT, REGIMES, TRACK_TITLES, TRACKS, categories, cla
                        replaces_instance_specific, siblings, table_rows, task_budget, task_result, time_multiple, valid_rows)
 from site_explain import Terms, check_mark, claim_flow, family_text, glossary, margin_in_force, primer, rule_flow, rule_steps
 from site_exports import bibtex, dataset_json
-from site_limits import BASIS_MARGIN, DISCORDANCE, FAMILY_ALPHA, POWER, leader_rate, limits
+from site_limits import BASIS_MARGIN, DISCORDANCE, FAMILY_ALPHA, POWER, alpha_a, expected_failures, leader_rate, limits, record_power
 from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, md_to_html, \
     json_for_html, page_footer, page_hero, safe_url
 
@@ -497,15 +497,25 @@ def detection_rows(board, name, chip, card):
     leader, otherwise one per regime. On a card, nothing when the budget or the leader's rate is unknown."""
     same = (leader(board, name, "general")[0] or {}).get("id") == \
         (leader(board, name, "instance_specific")[0] or {}).get("id")
+    alpha = alpha_a(board, name)
     rows = []
     for regime in REGIMES[:1] if same else REGIMES:
         found = limits(board, name, regime)
         if not found:
             continue
-        near, far = ("none" if x is None else f"{x:.0%}" for x in found)
-        rows.append(f"<dt>Smallest detectable improvement{'' if same else f', {regime_label(regime)}'}</dt>"
-                    f"<dd>{near} for a decoder that fails much like the leader, {far} for one that fails very "
-                    f"differently{chip}</dd>")
+        near, far = ("none" if x is None else f"{x:.2%}" for x in found)
+        label = "" if same else f", {regime_label(regime)}"
+        rows.append(f"<dt>Smallest detectable improvement{label}</dt>"
+                    f"<dd>{near} (r = {DISCORDANCE[0]:g}) for a decoder that fails much like the leader, "
+                    f"{far} (r = {DISCORDANCE[1]:g}) for one that fails very differently{chip}</dd>")
+        if not card:
+            failures = expected_failures(board, name, regime)
+            if failures:
+                p5 = ", ".join(f"{record_power(failures, r, 0.05, alpha):.1%} (r = {r:g})" for r in DISCORDANCE)
+                p10 = ", ".join(f"{record_power(failures, r, 0.10, alpha):.1%} (r = {r:g})" for r in DISCORDANCE)
+                rows.append(f"<dt>Power at 5% / 10% cut{label}</dt>"
+                            f"<dd>At expected leader failures F &asymp; {failures:,.0f} per seed: "
+                            f"5% cut {p5}; 10% cut {p10}{chip}</dd>")
     if card:
         return rows
     if not rows:
@@ -513,7 +523,9 @@ def detection_rows(board, name, chip, card):
                 "RULES.md</a>)</dd>"]
     rows.append("<dt>What that means</dt><dd>The relative cut in LFR that becomes a significant record with "
                 f"{POWER:.0%} probability at this shot budget, with a claim's shards pooled (the minimum detectable effect in <a href='{REPO}/RULES.md"
-                "#shot-budgets'>RULES.md</a>). The two figures are for "
+                "#shot-budgets'>RULES.md</a>). Because seed A requires an observed cut of at least 5% (and A+B pooled also 5%), "
+                "a decoder whose true reduction is exactly 5% succeeds only about 37.5% of the time at any budget; MDE is the true "
+                "reduction needed for 80% probability. The two figures are for "
                 f"{DISCORDANCE[0]:g} and {DISCORDANCE[1]:g} shots on which exactly one of the two decoders fails, per "
                 "failure of the leader. Two decoders that never fail on the same shot come close to 2, and need a larger "
                 "cut still. &ldquo;None&rdquo; means no improvement of that kind reaches it. For information "
@@ -1309,9 +1321,11 @@ FAQ = [
      f"shots (seed B). <a href='rules.html'>Rules</a> gives the details."),
     ("What does the minimum detectable effect mean?",
      "It is the smallest true reduction in LFR that becomes a significant record with 80% probability under the "
-     "full rule. It depends on the shot budget, which the time cap limits, and on how differently two decoders "
-     "fail. It is for information and never changes a verdict. Where the cap cannot fit the full budget, the "
-     "board states the reduction the frozen budget can detect."),
+     "full rule. Because seed A requires an observed reduction of at least 5% (and seeds A and B pooled also 5%), "
+     "a decoder whose true reduction is exactly 5% succeeds only about 37.5% of the time at any budget. It depends "
+     "on the shot budget, which the time cap limits, and on how differently two decoders fail. It is for information "
+     "and never changes a verdict. Where the cap cannot fit the full budget, the board states the reduction the "
+     "frozen budget can detect."),
     ("What does DNF mean?",
      "Did not finish: the decoder did not decode every shot within the task's time cap. No partial run is ever "
      "scored. In the 10x category the cap is 10&times; the wall-clock of serial BP+LSD-0 on the task's shot budget, calibrated in the "
