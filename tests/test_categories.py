@@ -459,3 +459,49 @@ def test_the_board_of_v0_1_says_nothing_of_categories(site_02):
     b = site_data.load_board(site_02)
     page = site_pages.task_page(b, T)
     assert list(b["tasks"]) == TASKS and "Time category" not in page and "within 1x" not in page
+
+
+# The variants version 0.3 plans on codes that already have a task or a gate model: track, code, variant, rate.
+VARIANTS = [("surface-memory", "49-1-7", "erasure", 0.02), ("surface-memory", "49-1-7", "xzzx", 0.007),
+            ("surface-memory", "49-1-7", "low", 0.0015), ("qldpc-memory", "72-12-6", "low", 0.003),
+            ("qldpc-memory", "30-4-6", "si1000", 0.0025), ("qldpc-memory", "30-4-6", "erasure", 0.01)]
+
+
+def variant(track, code, name, p):
+    slug = f"{track}.{code}" + (f"-{name}" if name else "")
+    return [{"id": f"{slug}-{b.lower()}-p{p}", "track": track, "code": code, "basis": b, "p": p, "role": "scored"} for b in "XZ"]
+
+
+def test_a_variant_of_a_ranked_code_is_a_task_of_its_own(monkeypatch):
+    s = json.loads((ROOT / "suite" / "suite.json").read_text())
+    before = categories.ranked(s)
+    s["tasks"] += [t for v in VARIANTS for t in variant(*v)]
+    names = categories.ranked(s)
+    assert len(names) == len(set(names)) == len(before) + 2 * len(VARIANTS) and set(before) < set(names)
+    monkeypatch.setattr(evaluate, "suite", lambda: s)
+    for track, code, name, p in VARIANTS:
+        for ranked in (f"{track}.{code}-{name}", f"{track}.{code}-{name}.1x"):
+            assert [(t["basis"], t["p"], t["code"]) for t in evaluate.task_pair(ranked)] == [("X", p, code), ("Z", p, code)]
+    for name in before:  # and the task that was there keeps its own models
+        assert not {t["id"] for t in evaluate.task_pair(name)} & {t["id"] for v in VARIANTS for t in variant(*v)}
+
+
+@pytest.mark.parametrize("track, code, p", [("qldpc-memory", "72-12-6", 0.003), ("qldpc-memory", "30-4-6", 0.0025)])
+def test_two_tasks_with_one_name_are_refused(track, code, p):
+    """The first has a ranked task already, the second a gate model."""
+    s = json.loads((ROOT / "suite" / "suite.json").read_text())
+    s["tasks"] += variant(track, code, "", p)
+    with pytest.raises(SystemExit, match="would both be named"):
+        categories.ranked(s)
+
+
+@pytest.mark.parametrize("change", [{"id": "qldpc-memory.72-12-6.low-x-p0.003"}, {"p": 0.004}, {"basis": "Z"}, {"code": "72-12-7"},
+                                    {"id": "qldpc-memory.72-12-6-Low-x-p0.003"}, {"track": "surface-memory"}])
+def test_an_id_that_contradicts_its_task_is_refused(change):
+    with pytest.raises(SystemExit, match="a task's id must be"):
+        categories.check_names([{**variant("qldpc-memory", "72-12-6", "low", 0.003)[0], **change}])
+
+
+def test_the_tasks_of_the_next_version_have_free_names():
+    tasks = [json.loads((ROOT / "suite" / f).read_text())["tasks"] for f in ("suite.json", "next.json")]
+    categories.check_names(tasks[0] + tasks[1])

@@ -66,6 +66,8 @@ The ranked tasks of the next version wait in `suite/next.json`, with their own m
 
 The builder also takes optional keys on a task: another noise recipe, a generated circuit instead of one from qldpc-challenge, options for the detector error model, its own redundancy and its own `emlint` settings. The docstrings in `suite/build.py` describe them. Every entry of `tasks` in `suite/suite.json` is live, so do not add a candidate for a later version there.
 
+**Task names.** A ranked task is named `<track>.<code>`, from a model id of the form `<track>.<code>-x-p0.004`. If the code already has a task, such as at another rate or with other noise, put a variant after the code: `surface-memory.49-1-7-erasure-x-p0.02` belongs to the task `surface-memory.49-1-7-erasure`. The evaluator and `suite/build.py --next` refuse two tasks with one name.
+
 **Time categories, from suite version 0.2.** `shots_per_basis` and `cap_seconds` in `suite/suite.json` are the budgets of the 10x category. Those of the 1x category go under `time_categories`, which has no effect below 0.2:
 
 ```json

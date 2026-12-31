@@ -7,6 +7,11 @@ name is: `task_ids` and `claims` of a submission, the plan, the job matrix, the 
 the attempt ledger and board/leaders.json. So each category has its own record and its own attempts with no field
 of its own, and every name written under v0.1 still means what it did.
 
+A task's name is its model id without the basis and the rate, so `<track>.<code>-x-p0.004` belongs to `<track>.<code>`.
+A second task on a code that has one, such as another rate or noise model, needs a name of its own. Its id says what is
+different after the code: `<track>.<code>-<variant>-x-p0.02`, such as `surface-memory.49-1-7-erasure-x-p0.02`.
+`ranked` refuses two tasks with one name. Read the code, basis and rate from the task's own fields, never from its name.
+
 suite/suite.json sets the budgets, per task and category:
 
     shots_per_basis, cap_seconds   {task: ...} of the 10x category, as in v0.1
@@ -64,8 +69,26 @@ def tasks_of(names):
     return list(dict.fromkeys(task_of(n) for n in names))
 
 
+def check_names(tasks):
+    """Refuse a model whose id is not `<track>.<code>[-<variant>]-<basis>-p<rate>`, or two that share a name and a basis.
+
+    Two such tasks would share one record, one budget and one attempt count."""
+    seen = {}
+    for t in tasks:
+        name = t["id"].rsplit("-", 2)[0]
+        plain, end = f"{t['track']}.{t['code']}", f"-{t['basis'].lower()}-p{t['p']}"
+        if t["id"] != name + end or not re.fullmatch(re.escape(plain) + "(-[a-z0-9]+)*", name):
+            raise SystemExit(f"{t['id']}: a task's id must be {plain}{end}, or {plain}-<variant>{end} with a variant of "
+                             "lowercase letters, digits and hyphens")
+        other = seen.setdefault((name, t["basis"]), t["id"])
+        if other != t["id"]:
+            raise SystemExit(f"{t['id']} and {other} would both be named {name}: add a variant to the id of the new one, "
+                             f"such as {name}-<variant>{end}")
+
+
 def ranked(suite):
     """Every ranked name of the suite: its tasks in the 10x category, then in the 1x one, in suite order."""
+    check_names(suite["tasks"])
     listed = {}
     for t in suite["tasks"]:
         if t["role"] in ("scored", "reference"):

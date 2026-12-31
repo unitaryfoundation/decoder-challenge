@@ -61,6 +61,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 TASKS = HERE / "tasks"
 sys.path.insert(0, str(HERE.parent / "evaluator"))
 sys.path.append(str(HERE))  # for whoever loads this file by its path, as the tests do
+import categories  # noqa: E402
 import chamon  # noqa: E402
 import color_code  # noqa: E402
 import held_out  # noqa: E402
@@ -602,6 +603,8 @@ def main(argv=None):
         tasks, path = [t for e in entries for t in reported.tasks(e)], reported.MANIFEST
     elif args.next:
         tasks, path = json.loads((HERE / "next.json").read_text())["tasks"], HERE / "NEXT_MANIFEST.json"
+        # They join the ones in force when the version switches, so no name may be taken already.
+        categories.check_names(json.loads((HERE / "suite.json").read_text())["tasks"] + tasks)
     else:
         tasks, path = None, TASKS / "MANIFEST.json"
     built = build(args.board, check_lint=not args.no_lint, tasks=tasks)
