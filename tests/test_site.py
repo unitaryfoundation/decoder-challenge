@@ -302,7 +302,7 @@ def test_entry_page_shows_measured_derived_and_both_seeds(tmp_path):
     assert "<dt>Wall-clock</dt><dd>-, measured" in entry
     assert "<dl class=kv><dt>Compile</dt><dd>1 s</dd><dt>Decode</dt><dd>2.5 s</dd></dl>" in entry
     assert "<dt>Peak memory</dt><dd>128 MB" in entry
-    assert "8.60e-04" in entry and "1,163" in entry and "of 10<sup>6</sup>" in entry
+    assert "8.60e-04" in entry and "1,163" in entry and "Quop proxy" in entry
     assert "31 wins, 3 losses; p = 1.20e-06" in entry
     assert "<dt>Seed B, claimant</dt><dd>0.700% (14 / 2,000)</dd>" in entry
     assert "<dt>Seed B, reigning record</dt><dd>1.50% (30 / 2,000)</dd>" in entry
@@ -2053,7 +2053,7 @@ def test_an_entrys_facts_are_grouped_into_cards(tmp_path):
     assert list(cards) == ["Accuracy", "Cost", "Significance test", "Derived"]
     for title, facts in (("Accuracy", ("Block LFR", "Per basis", "Reigning record, same shots")),
                          ("Cost", ("Wall-clock", "Time cap", "Runner CPU", "Peak memory", "Self-reported")),
-                         ("Significance test", ("Seed A, paired", "Verdict")), ("Derived", ("&epsilon;<sub>r</sub>", "Q"))):
+                         ("Significance test", ("Seed A, paired", "Verdict")), ("Derived", ("&epsilon;<sub>r</sub>", "Quop proxy (k/&epsilon;<sub>r</sub>)"))):
         assert all(f"<dt>{f}</dt>" in cards[title] for f in facts), title
     assert "<dt>X decode</dt><dd>1,234 s</dd>" in cards["Cost"] and "<dt>&lt;i&gt;beam&lt;/i&gt;</dt><dd>4</dd>" in cards["Cost"]
 
@@ -2113,11 +2113,11 @@ def test_the_secondary_columns_are_hidden_until_the_checkbox_above_the_table_is_
     # The checkbox, its label and the table are neighbours, which is what the style rule needs.
     boxes = re.findall(r"<input type=checkbox class=coltoggle id=([\w-]+)><label for=([\w-]+)>Show more columns "
                        r"<span class=note>\((.*?)\)</span></label><div class=boardwrap", page)
-    assert boxes == [(f"more-columns-{r}",) * 2 + ("Per basis, &epsilon;<sub>r</sub>, Q, Peak MB",)
+    assert boxes == [(f"more-columns-{r}",) * 2 + ("Per basis, &epsilon;<sub>r</sub>, Quop proxy (k/&epsilon;<sub>r</sub>), Peak MB",)
                      for r in ("general", "instance-specific")]
     assert ".coltoggle:not(:checked)+label+.boardwrap .sec{display:none}" in read(tmp_path, "style.css")
     row = page[page.index("<td data-label='Entry'>"):].split("</tr>")[0]
-    assert re.findall(r"<td data-label='([^']+)' class=(?:'num sec'|sec)>", row) == ["Per basis", "\u03b5_r", "Q", "Peak MB"]
+    assert re.findall(r"<td data-label='([^']+)' class=(?:'num sec'|sec)>", row) == ["Per basis", "\u03b5_r", "Quop proxy (k/\u03b5_r)", "Peak MB"]
     assert "<script" not in page
 
 

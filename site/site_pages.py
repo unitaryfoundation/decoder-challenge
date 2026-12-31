@@ -78,7 +78,7 @@ def board_table(cols, rows, label, toggle=None):
                                     for (_, lab, c), cell in zip(cols, row)) + "</tr>" for row in rows)
     box = ""
     if toggle:
-        names = ", ".join(h for h, _, c in cols if "sec" in c)
+        names = ", ".join(h.replace("<br>", " ") for h, _, c in cols if "sec" in c)
         box = (f"<input type=checkbox class=coltoggle id={toggle}><label for={toggle}>Show more columns "
                f"<span class=note>({names})</span></label>")
     return (f"{box}<div class=boardwrap tabindex=0 role=region aria-label='{esc(label)}'><table class=board><thead><tr>{head_cells}</tr></thead>"
@@ -86,10 +86,10 @@ def board_table(cols, rows, label, toggle=None):
 
 
 def q_cell(q):
-    """Q, and Q against the 10^6 MegaQuOp mark."""
+    """Derived memory quop proxy Q = k / ε_r (reported heuristic, not ranked)."""
     if q is None:
         return "-"
-    return f"{q:,.0f}<br><span class=note>{q / MEGAQUOP:.1e} of 10<sup>6</sup></span>"
+    return f"<span title='Quop proxy Q = k / &epsilon;r (assumes independent rounds; scales linearly with k logical qubits)'>{q:,.0f}</span>"
 
 
 def code_name(code):
@@ -154,12 +154,21 @@ def chips(e, task):
     return " ".join(x for x in out if x)
 
 
+_EVIDENCE_TIPS = {
+    "structurally_valid": "Output shape, empty syndrome, smoke check and determinism passed.",
+    "correctness_checked": "Passed structural and single-fault correctness checks.",
+    "statistically_validated": "Valid on the full declared shot budget (does not mean it beat the reigning record).",
+    "reproduced": "Significant record: cleared seed A, effect-size bar and seed-B replication.",
+}
+
+
 def evidence_chip(e, task):
     """The result's evidence level (RULES.md), or nothing when it has none."""
     lvl = evidence_level(e, task)
     if not lvl:
         return ""
-    return (f"<span class='lvl evidence' title='Evidence level, defined in RULES.md'>"
+    tip = _EVIDENCE_TIPS.get(lvl, "Evidence level, defined in RULES.md.")
+    return (f"<span class='lvl evidence' title='{esc(tip)}'>"
             f"{esc(lvl.replace('_', ' '))}</span>")
 
 
@@ -180,7 +189,7 @@ def per_basis(result):
 BOARD_COLS = [("Entry", "Entry", ""), ("Level", "Level", ""), ("Block LFR<br>95% interval", "Block LFR, 95% interval", "num"),
               ("Interval, drawn", "Interval, drawn", "strips"),
               ("Failures / shots", "Failures / shots", "num"),
-              ("Per basis", "Per basis", "sec"), ("&epsilon;<sub>r</sub>", "\u03b5_r", "num sec"), ("Q", "Q", "num sec"),
+              ("Per basis", "Per basis", "sec"), ("&epsilon;<sub>r</sub>", "\u03b5_r", "num sec"), ("Quop proxy<br>(k/&epsilon;<sub>r</sub>)", "Quop proxy (k/\u03b5_r)", "num sec"),
               ("Time", "Time", "num"), ("Peak MB", "Peak MB", "num sec"), ("Authors", "Authors", "")]
 
 
@@ -840,8 +849,9 @@ def task_page(board, name):
              + more("What the columns mean", terms.link("Block LFR is the only ranked figure. Time is a multiple of serial "
                     "BP+LSD-0's in the same job, with the seconds below it. &epsilon;<sub>r</sub> = "
                     "1 &minus; (1 &minus; P<sub>B</sub>)<sup>1/R</sup> is the failure rate per round, and "
-                    "Q = k / &epsilon;<sub>r</sub> is compared with the 10<sup>6</sup> MegaQuOp mark; both assume "
-                    "independent rounds. Time, &epsilon;<sub>r</sub>, Q and peak memory are reported, never ranked."))
+                    "Q = k / &epsilon;<sub>r</sub> is a custom quop proxy heuristic (not a direct MegaQuOp count; it scales "
+                    "linearly with k logical qubits) and both assume independent rounds. Time, &epsilon;<sub>r</sub>, "
+                    "Q and peak memory are reported, never ranked."))
              + "</div>")
     P.append(regime_tables(board, name, rel))
     pending_here = [p for p in (board.get("pending") or [])
@@ -1204,7 +1214,7 @@ def result_facts(env, task, r, shared=None, apart=None, rel=""):
         f"<dt>&epsilon;<sub>r</sub></dt><dd>{rate(d.get('per_round_failure_rate'))}"
         + (f" (95% {rate(er_ci[0])} &ndash; {rate(er_ci[1])})" if er_ci[1] is not None else "")
         + ", derived, never ranked</dd>",
-        f"<dt>Q</dt><dd>{q_cell(d.get('memory_quop_proxy')).replace('<br>', ' ')}, derived, never ranked</dd>"]
+        f"<dt>Quop proxy (k/&epsilon;<sub>r</sub>)</dt><dd>{q_cell(d.get('memory_quop_proxy')).replace('<br>', ' ')}, derived heuristic, never ranked</dd>"]
     F = []
     if a.get("claimed") and not a.get("stopped_early"):
         F.append("<dt>Seed A, paired</dt><dd>"
@@ -1290,6 +1300,14 @@ def rules_page(board):
              "compile and decode split, self-reported; from suite version 0.2, the time per shot when shots are decoded "
              "one at a time (median, 95th and 99th percentiles, maximum), self-reported; the per-round failure rate "
              "and the memory quop proxy.") + "</p>")
+    P.append("<h2 id=evidence-levels>Evidence levels</h2><p>Each valid task result carries a summary chip showing how much "
+             "checking it cleared. An invalid or DNF task shows no level:</p><ul class=points>"
+             "<li><b><code>structurally valid</code></b>: output shape, empty syndrome, smoke check and determinism passed.</li>"
+             "<li><b><code>correctness checked</code></b>: passed structural and single-fault correctness checks.</li>"
+             "<li><b><code>statistically validated</code></b>: valid on the full declared shot budget. This does <b>not</b> "
+             "mean the entry beat the reigning record.</li>"
+             "<li><b><code>reproduced</code></b>: a significant record that cleared seed A, the effect-size bar and seed-B "
+             "replication.</li></ul>")
     P.append(_close())
     return "\n".join(P)
 

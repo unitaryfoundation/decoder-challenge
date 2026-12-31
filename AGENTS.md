@@ -41,7 +41,7 @@ An agent always passes `--agent-model` and `--agent-harness` to `new`, naming it
    - **`authors`:** the GitHub handles of the people responsible, and it must include whoever opens the pull request. A model or tool is never an author.
    - **AI help:** name the model in `provenance.agent_model` and the tool in `provenance.agent_harness`.
    - **`training_regime`:** `general` only if the decoder works from the detector error model alone. A decoder tuned or trained on these tasks is `instance_specific`.
-   - **`claims`:** leave it out unless the person you work for decided to claim a significant record. Each claim counts as one of their three attempts per task and task version, failed attempts included. An author's first three claims that stop early use none, and each later one uses one.
+   - **`claims`:** leave it out unless the person you work for decided to claim a significant record. Each claim counts as one of their three attempts per task, time category and task version (shared across both training regimes), failed attempts included. From v0.2, an author's first three claims that stop early per task, time category and task version use none, and each later one uses one.
    - **Format:** exactly `json.dumps(doc, indent=1, ensure_ascii=False)` plus one newline.
 4. **Verify locally.** `cli/decoder.py preflight <id>` does this. By hand: build the suite and the worker image as in `SUBMIT.md`, then:
 

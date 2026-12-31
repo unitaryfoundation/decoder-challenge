@@ -105,7 +105,7 @@ Held-out codes and reported-only tasks keep the 10× limit for every entry.
 
 **Reported, never ranked:**
 
-- **Measured by the evaluator:** total wall-clock (from the container's own start and finish times), peak memory (from the container's cgroup), and the timeout rate.
+- **Measured by the evaluator:** total wall-clock (from the container's own start and finish times) and peak memory (from the container's cgroup). Timeouts cause DNF and are recorded per shard.
 - **Self-reported:** the split between compile and decode time. It comes from the submission's `meta.json`.
 - **Self-reported, from v0.2:** the time per shot when shots are decoded one at a time ("Single-shot times", below).
 - **Derived from the pooled LFR, for information:** the per-round failure rate ε_r = 1 − (1 − P_B)^(1/R) over R rounds, and the memory quop proxy Q = k / ε_r for k logical qubits. Neither is a headline number.
@@ -152,7 +152,7 @@ On a task, an entry is **valid** when:
    - a `general` entry: every fault of `[[25,1,5]]`, whatever its track, and 50 faults per group on each `qldpc-memory` task it declares;
    - an `instance_specific` entry: 50 faults per group on each task it declares. It is never asked to decode a code outside its declared tasks.
 
-   The 50 faults are drawn once with a public seed, so every entry gets the same ones. One miss in a group passes, and two fail.
+   The 50 faults are drawn once with a public seed, so every entry gets the same ones. Under v0.1 (and for `[[25,1,5]]` under v0.2, which uses every fault), each group needs at least 98% (for a group of 50, one miss passes and two fail).
 
    From v0.2, the groups of 50 are judged together, because an entry on several tasks faces many of them. Each group needs at least 90%, so five misses pass and six fail. All groups of the declared tasks on one track together need at least 98%. So do the four groups of each sampled out-of-suite check below, counted on their own. The check on `[[25,1,5]]`, which uses every fault, does not change ([issue #289](https://github.com/unitaryfoundation/decoder-challenge/issues/289)).
 2. **Output.** It returns correctly shaped output, including on an empty syndrome, and passes a 20-shot smoke check: on `[[72,12,6]]`, on `[[49,1,7]]` for an entry on the surface track only, or on its first declared task for an `instance_specific` entry that declares neither. An entry on `color-memory` only (from v0.2) gets its first declared task too.
@@ -182,7 +182,7 @@ A `general` entry that becomes a significant record also replaces the `instance_
 
 A valid entry is a **significant record** on a task when all three hold:
 
-1. **Seed A.** On fresh shots pooled over both bases (seed A), a one-sided paired exact test (McNemar) against the reigning record, decoded on the *same* shots, rejects under Holm–Bonferroni at family-wise α = 0.01. The family is always the 4 ranked tasks. A task the claim does not name, or on which the entry is DNF, enters with p = 1. A single claimed task is therefore tested at 0.0025, and splitting a submission across pull requests does not loosen α.
+1. **Seed A.** On fresh shots pooled over both bases (seed A), a one-sided paired exact test (McNemar) against the reigning record, decoded on the *same* shots, rejects under Holm–Bonferroni at family-wise α = 0.01. Under v0.1, the family is always the 4 ranked tasks. A task the claim does not name, or on which the entry is DNF, enters with p = 1. Under v0.1, a single claimed task is therefore tested at 0.0025, and splitting a submission across pull requests does not loosen α.
 2. **Effect size.** The estimated relative LFR reduction is at least 5%, both on seed A and on seeds A and B pooled. Only entries that pass seed A reach seed B, so the seed-A estimate is biased upward. The pooled bar stops a small true effect that passed seed A by luck.
 3. **Replication.** On an independent rerun with a second fresh seed (seed B), the same paired test against the same reigning record rejects at one-sided α = 0.05.
 

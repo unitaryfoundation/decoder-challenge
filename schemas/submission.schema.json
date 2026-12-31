@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://example.org/open-quantum-autoresearch/schemas/submission.schema.json",
+  "$id": "https://unitaryfoundation.github.io/decoder-challenge/schemas/submission.schema.json",
   "title": "Common Challenge Submission Envelope",
   "type": "object",
   "additionalProperties": true,
