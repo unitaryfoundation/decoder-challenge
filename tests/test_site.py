@@ -708,7 +708,7 @@ def test_the_ledger_marks_draft_attempts_and_the_gate_note_reads_the_suite_bar(t
         {"submission_id": "baseline-bplsd0", "task_version": "0.1.0-draft", "label": "draft", "authors": ["@a"],
          "claims": [QL], "training_regime": "general", "significant_records": [], "run_url": "https://example.org/r"}]}))
     build.build(tmp_path / "out", root=root)
-    assert "Every pinned baseline must clear 97.0% in both groups" in read(tmp_path, "index.html")
+    assert "Surface and qLDPC baselines must clear 97.0% in both groups" in read(tmp_path, "index.html")
     assert "baseline-bplsd0</a> <span class='lvl draft'>draft</span>" in read(tmp_path, "attempts.html")
 
 
@@ -2023,7 +2023,7 @@ def test_the_home_page_sums_the_board_up_in_four_figures(tmp_path):
     assert cards["significant records"] == ("2", "every record, 1 of them draft")
     assert stats["significant_records"] == 2
     tasks = site_data.categories.tasks_of(site_data.load_board(root)["tasks"])
-    assert cards["tasks"][0] == str(len(tasks))
+    assert cards["codes"][0] == str(len(tasks))
     assert index.index("</header>") < index.index("class=statsbar") < index.index("<section class=participate>")
 
 
@@ -2115,7 +2115,7 @@ def test_the_secondary_columns_are_hidden_until_the_checkbox_above_the_table_is_
                        r"<span class=note>\((.*?)\)</span></label><div class=boardwrap", page)
     assert boxes == [(f"more-columns-{r}",) * 2 + ("Per basis, &epsilon;<sub>r</sub>, Quop proxy (k/&epsilon;<sub>r</sub>), Peak MB",)
                      for r in ("general", "instance-specific")]
-    assert ".coltoggle:not(:checked)+label+.boardwrap .sec{display:none}" in read(tmp_path, "style.css")
+    assert ".coltoggle:not(:checked)~.boardwrap .sec{display:none}" in read(tmp_path, "style.css")
     row = page[page.index("<td data-label='Entry'>"):].split("</tr>")[0]
     assert re.findall(r"<td data-label='([^']+)' class=(?:'num sec'|sec)>", row) == ["Per basis", "\u03b5_r", "Quop proxy (k/\u03b5_r)", "Peak MB"]
     assert "<script" not in page
@@ -2323,3 +2323,66 @@ def test_pending_entries_render_and_disappear_once_result_exists(tmp_path):
     build.build(tmp_path / "out", root=root)
     assert "Pending official evaluation" not in read(tmp_path, "index.html")
     assert "Pending official evaluation" not in read(tmp_path, "entries/pending-one.html")
+
+
+def test_task_table_shows_version_chips_and_hides_earlier_unranked_versions(tmp_path):
+    root = tree(tmp_path, frozen=True)
+    suite = json.loads((root / "suite" / "suite.json").read_text())
+    suite["version"] = "0.2.0"
+    (root / "suite" / "suite.json").write_text(json.dumps(suite))
+    add_entry(root, "old-entry", {QL: task_result(QL, pooled(10))}, extra_env={"task_version": "0.1.0"})
+    add_entry(root, "new-entry", {QL: task_result(QL, pooled(20))}, extra_env={"task_version": "0.2.0"})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, f"tasks/{QL}.html")
+    assert "<span class='lvl version' title='Suite/task version'>0.1.0</span>" in page
+    assert "<span class='lvl version' title='Suite/task version'>0.2.0</span>" in page
+    assert "class=vertoggle" in page
+    assert "Also show results from earlier versions" in page
+    assert "<tr class=oldver>" in page
+
+
+def test_stats_json_exports_base_tasks_and_ranked_tasks(tmp_path):
+    root = tree(tmp_path, frozen=True)
+    build.build(tmp_path / "out", root=root)
+    stats = json.loads(read(tmp_path, "stats.json"))
+    board = site_data.load_board(root)
+    assert stats["ranked_tasks"] == len(board["tasks"])
+    assert stats["base_tasks"] == len(site_data.categories.tasks_of(board["tasks"]))
+    assert stats["tasks"] == stats["ranked_tasks"]
+
+
+def test_home_baseline_gate_table_includes_color_only_baselines(tmp_path):
+    root = tree(tmp_path, frozen=True)
+    checks = {"passed": True, "checks": {
+        "known_answer": {"passed": True, "tasks": {"color-memory.37-1-7": {"passed": True}}},
+    }}
+    add_entry(root, "baseline-color-only", {QL: task_result(QL, pooled(10))},
+              extra_env={"checks": checks})
+    rec_path = root / "board" / "results" / "baseline-color-only.json"
+    rec = json.loads(rec_path.read_text())
+    rec["baseline"] = True
+    rec_path.write_text(json.dumps(rec))
+    build.build(tmp_path / "out", root=root)
+    index = read(tmp_path, "index.html")
+    assert "Pinned baselines: single-fault gate" in index
+    assert "baseline-color-only" in index
+    assert "color-only" in index
+
+
+def test_toggles_are_scoped_per_regime_table(tmp_path):
+    root = tree(tmp_path, frozen=True)
+    suite = json.loads((root / "suite" / "suite.json").read_text())
+    suite["version"] = "0.2.0"
+    (root / "suite" / "suite.json").write_text(json.dumps(suite))
+    add_entry(root, "gen-old", {QL: task_result(QL, pooled(10))}, regime="general", extra_env={"task_version": "0.1.0"})
+    add_entry(root, "gen-new", {QL: task_result(QL, pooled(20))}, regime="general", extra_env={"task_version": "0.2.0"})
+    add_entry(root, "inst-old", {QL: task_result(QL, pooled(12))}, regime="instance_specific", extra_env={"task_version": "0.1.0"})
+    add_entry(root, "inst-new", {QL: task_result(QL, pooled(18))}, regime="instance_specific", extra_env={"task_version": "0.2.0"})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, f"tasks/{QL}.html")
+    scopes = re.findall(r"<div class=tablescope>(.*?)</table></div></div>", page, re.S)
+    assert len(scopes) == 2
+    assert "more-columns-general" in scopes[0] and "more-columns-instance-specific" not in scopes[0]
+    assert "more-columns-instance-specific" in scopes[1] and "more-columns-general" not in scopes[1]
+    assert scopes[0].count("class=vertoggle") == 1 and scopes[1].count("class=vertoggle") == 1
+

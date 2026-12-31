@@ -4,7 +4,7 @@ An open, automatically evaluated leaderboard for quantum error-correction decode
 
 **[The board](https://unitaryfoundation.github.io/decoder-challenge/)** · **[Submit a decoder](SUBMIT.md)** · **[Rules](RULES.md)** · **[Guide for AI agents](AGENTS.md)** · [Tracks](TRACKS.md) · [Contributing](CONTRIBUTING.md) · [FAQ](https://unitaryfoundation.github.io/decoder-challenge/faq.html)
 
-[![tasks](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Funitaryfoundation.github.io%2Fdecoder-challenge%2Fstats.json&query=%24.tasks&label=tasks&color=blue)](https://unitaryfoundation.github.io/decoder-challenge/)
+[![codes](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Funitaryfoundation.github.io%2Fdecoder-challenge%2Fstats.json&query=%24.base_tasks&label=codes&color=blue)](https://unitaryfoundation.github.io/decoder-challenge/)
 [![submissions](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Funitaryfoundation.github.io%2Fdecoder-challenge%2Fstats.json&query=%24.submissions&label=submissions&color=blue)](https://unitaryfoundation.github.io/decoder-challenge/)
 [![significant records](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Funitaryfoundation.github.io%2Fdecoder-challenge%2Fstats.json&query=%24.significant_records&label=significant%20records&color=brightgreen)](https://unitaryfoundation.github.io/decoder-challenge/)
 [![draft](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Funitaryfoundation.github.io%2Fdecoder-challenge%2Fstats.json&query=%24.draft&label=draft&color=lightgrey)](https://unitaryfoundation.github.io/decoder-challenge/)

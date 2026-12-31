@@ -119,9 +119,15 @@ def leaderboard_csv(board):
 
 
 def stats_json(board):
+    from site_data import categories
+
     subs = [e for e in board["entries"].values() if not e.get("baseline")]
+    ranked_n = len(board["tasks"])
+    base_n = len(categories.tasks_of(board["tasks"]))
     return json.dumps({
-        "tasks": len(board["tasks"]),
+        "tasks": ranked_n,
+        "ranked_tasks": ranked_n,
+        "base_tasks": base_n,
         "baselines": sum(1 for e in board["entries"].values() if e.get("baseline")),
         "submissions": len(subs),
         "attempts": len(board["attempts"]),

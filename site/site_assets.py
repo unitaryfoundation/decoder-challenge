@@ -362,9 +362,11 @@ dl.facts dl.kv dt{{font-weight:400;margin:0}}
 .mk.yes{{color:#047857}}
 .mk.no{{color:#9b1c1c}}
 /* A table's further columns, shown while the checkbox above it is ticked. */
-.coltoggle{{accent-color:{ACCENT};width:16px;height:16px;margin:0 8px 0 0;vertical-align:-3px}}
-.coltoggle+label{{font-size:14px;cursor:pointer}}
-.coltoggle:not(:checked)+label+.boardwrap .sec{{display:none}}
+.coltoggle,.vertoggle{{accent-color:{ACCENT};width:16px;height:16px;margin:0 8px 0 0;vertical-align:-3px}}
+.coltoggle+label,.vertoggle+label{{font-size:14px;cursor:pointer;margin-right:16px}}
+.coltoggle:not(:checked)~.boardwrap .sec{{display:none}}
+.vertoggle:not(:checked)~.boardwrap .oldver{{display:none}}
+.lvl.version{{background:var(--soft);color:var(--mut)}}
 .mk.none{{color:var(--mut)}}
 /* A row of steps with an arrow between them. On a narrow screen the steps stack and the arrows point down. */
 .flow{{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:22px;list-style:none;margin:12px 0 18px;padding:0;
