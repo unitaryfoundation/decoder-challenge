@@ -167,14 +167,57 @@ def test_an_update_comments_only_when_an_entry_newly_needs_a_step(monkeypatch, t
     assert [w[0] for w in _main(monkeypatch, tmp_path, same)] == ["PATCH"]
 
 
-def test_a_new_state_comments_and_an_empty_list_closes_the_issue(monkeypatch, tmp_path):
+def test_a_new_state_comments_and_an_empty_list_keeps_the_issue_open(monkeypatch, tmp_path):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     ready = FakeGh([_pr(7)], ENTRY, {HEAD: ["success"]}, issues=[_issue("new:approve")])
     patch, comment = _main(monkeypatch, tmp_path / "a", ready)
     assert patch[2]["state"] == "open" and comment[1] == "repos/o/r/issues/3/comments" and "`new`" in comment[2]["body"]
     (method, _, data), = _main(monkeypatch, tmp_path / "b", FakeGh(issues=[_issue("new:run")]))
-    assert method == "PATCH" and data["state"] == "closed"
+    assert method == "PATCH" and data["state"] == "open"
+    assert "Nothing is waiting for a maintainer right now." in data["body"]
+
+
+def test_preflight_running_state_preserves_prior_keys_and_avoids_reping(monkeypatch, tmp_path):
+    # First run: preflight passed -> pinged new:run.
+    # Second run: preflight re-run in progress (status=in_progress, conclusion=None).
+    assert A.classify_preflight([{"status": "in_progress", "conclusion": None}]) == "preflight"
+    assert A.classify_preflight([{"status": "queued", "conclusion": None}]) == "preflight"
+    assert A.classify_preflight([{"status": "completed", "conclusion": "failure"}]) == "author"
+    assert A.classify_preflight([{"status": "completed", "conclusion": "success"}]) == "run"
+    assert A.classify_preflight([]) == "approve"
+    orig_call = FakeGh.__call__
+
+    def call_with_status(self, *args, data=None):
+        if "-X" not in args and "/check-runs" in args[2]:
+            return json.dumps({"status": "in_progress", "conclusion": None})
+        return orig_call(self, *args, data=data)
+
+    monkeypatch.setattr(FakeGh, "__call__", call_with_status)
+    fake = FakeGh([_pr(7)], ENTRY, issues=[_issue("new:run")])
+    writes = _main(monkeypatch, tmp_path, fake)
+    assert [w[0] for w in writes] == ["PATCH"]
+    assert "<!-- awaiting: new:run -->" in writes[0][2]["body"]
+    assert "Preflight is queued or running on #7" in writes[0][2]["body"]
+
+
+def test_pending_out_writes_merged_metadata(monkeypatch, tmp_path):
+    root = _tree(tmp_path, merged=["late"])
+    (root / "submissions" / "late" / "submission.json").write_text(json.dumps({
+        "authors": ["@alice"], "training_regime": "general",
+        "task_ids": ["qldpc-memory.72-12-6@0.2.0"], "claims": ["qldpc-memory.72-12-6"],
+    }))
+    out = tmp_path / "pending.json"
+    monkeypatch.setattr(A, "gh", FakeGh(source=(5, HEAD)))
+    assert A.main(["--repo", REPO, "--root", str(root), "--dry-run", "--pending-out", str(out)]) == 0
+    data = json.loads(out.read_text())
+    assert len(data["entries"]) == 1
+    entry = data["entries"][0]
+    assert entry["submission_id"] == "late"
+    assert entry["state"] == "run"
+    assert entry["stage"] == "awaiting official run"
+    assert entry["authors"] == ["@alice"]
+    assert entry["pr_number"] == 5
 
 
 def test_only_the_bots_own_issue_is_read_back(monkeypatch, tmp_path):

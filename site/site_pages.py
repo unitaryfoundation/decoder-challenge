@@ -720,6 +720,9 @@ def home_page(board):
                               ("X flip", "X flip", "num"), ("Z no-flip", "Z no-flip", "num"),
                               ("Z flip", "Z flip", "num"), ("Status", "Status", "")], baselines,
                              "Pinned baselines: single-fault gate"))
+    pend = pending_section(board)
+    if pend:
+        P.append(pend)
     recent = [board["entries"][s] for s in reversed(board["order"])][:8]
     P.append("<h2>Recently evaluated</h2>")
     if recent:
@@ -741,6 +744,71 @@ def home_page(board):
         P.append(f"<p>No official results yet. Until the suite is frozen, the reigning records are the pinned "
                  f"baselines; see <a href='{REPO}/SUBMIT.md'>how to submit</a>.</p>")
     P.append(_close())
+    return "\n".join(P)
+
+
+def pending_section(board):
+    """Home-page section for entries awaiting official evaluation."""
+    items = board.get("pending") or []
+    if not items:
+        return ""
+    rows = []
+    for p in items:
+        sid = p["submission_id"]
+        pr_url = run_href(p.get("pr_url"))
+        pr_cell = f"<a href='{pr_url}'>#{esc(p['pr_number'])}</a>" if pr_url and p.get("pr_number") else "-"
+        stage = esc(p.get("stage") or p.get("state") or "pending")
+        regime = esc(regime_label(p["training_regime"])) if p.get("training_regime") else "-"
+        tasks = [str(t).split("@", 1)[0] for t in (p.get("task_ids") or [])]
+        task_cell = ", ".join(
+            f"<a href='{task_href(t)}'>{esc(t)}</a>" if t in board["tasks"] else esc(t) for t in tasks
+        ) or "-"
+        authors = authors_compact([str(a) for a in p.get("authors") or []]) if p.get("authors") else "-"
+        rows.append([f"<a href='{entry_href(sid)}'>{esc(sid)}</a>", stage, pr_cell, regime, task_cell, authors])
+    return ("<h2>Pending official evaluation</h2>"
+            "<p class=note>Entries waiting for preflight, an official evaluation run, or a results PR merge. "
+            "No official LFR or validity verdict exists yet.</p>"
+            + board_table([("Entry", "Entry", ""), ("Stage", "Stage", ""), ("PR", "PR", "num"),
+                           ("Regime", "Regime", ""), ("Declared tasks", "Declared tasks", ""),
+                           ("Authors", "Authors", "")], rows, "Pending official evaluation"))
+
+
+def pending_entry_page(board, p):
+    """Lightweight stub entry page for an entry awaiting official evaluation."""
+    sid = p["submission_id"]
+    rel = "../"
+    status = board["status"]
+    stage = p.get("stage") or p.get("state") or "pending"
+    P = _shell(sid, f"entries/{sid}.html",
+               f"Pending official evaluation ({esc(stage)}). No official LFR or validity verdict yet.",
+               status, rel, crumbs=[("Pending", f"{rel}index.html")])
+    P.append("<main class=wrap id=main tabindex=-1>")
+    P.append("<p class=note><b>Pending official evaluation.</b> This entry has no official logical failure rate "
+             "and no validity verdict yet. The fields below are declared metadata or workflow status only.</p>")
+    facts = [f"<dt>Status</dt><dd>{esc(stage)}</dd>"]
+    pr_url = run_href(p.get("pr_url"))
+    if pr_url and p.get("pr_number"):
+        facts.append(f"<dt>Pull request</dt><dd><a href='{pr_url}'>#{esc(p['pr_number'])}</a></dd>")
+    if p.get("head_sha"):
+        facts.append(f"<dt>Head commit</dt><dd><code>{esc(p['head_sha'])}</code></dd>")
+    run_url = run_href(p.get("run_url"))
+    if run_url:
+        facts.append(f"<dt>Official run</dt><dd><a href='{run_url}'>workflow run</a></dd>")
+    if p.get("authors"):
+        facts.append(f"<dt>Authors (declared)</dt><dd>{authors_html([str(a) for a in p['authors']])}</dd>")
+    if p.get("training_regime"):
+        facts.append(f"<dt>Regime (declared)</dt><dd>{esc(regime_label(p['training_regime']))}</dd>")
+    if p.get("task_ids"):
+        tlinks = ", ".join(
+            f"<a href='{task_href(str(t).split('@', 1)[0], rel)}'>{esc(str(t).split('@', 1)[0])}</a>"
+            if str(t).split("@", 1)[0] in board["tasks"] else esc(str(t))
+            for t in p["task_ids"]
+        )
+        facts.append(f"<dt>Declared tasks</dt><dd>{tlinks}</dd>")
+    if p.get("claims"):
+        facts.append(f"<dt>Claims (declared)</dt><dd>{esc(', '.join(str(c) for c in p['claims']))}</dd>")
+    P.append("<h2>Entry details</h2><dl class=facts>" + "".join(facts) + "</dl>")
+    P.append(_close(rel))
     return "\n".join(P)
 
 
@@ -776,6 +844,15 @@ def task_page(board, name):
                     "independent rounds. Time, &epsilon;<sub>r</sub>, Q and peak memory are reported, never ranked."))
              + "</div>")
     P.append(regime_tables(board, name, rel))
+    pending_here = [p for p in (board.get("pending") or [])
+                    if any(str(t).split("@", 1)[0] == name for t in (p.get("task_ids") or []))]
+    if pending_here:
+        links = ", ".join(
+            f"<a href='{entry_href(p['submission_id'], rel)}'>{esc(p['submission_id'])}</a> "
+            f"({esc(p.get('stage') or p.get('state') or 'pending')})"
+            for p in pending_here
+        )
+        P.append(f"<p class=note><b>Pending official evaluation:</b> {links}. No official LFR or validity verdict yet.</p>")
     P.append(time_chart(board, name))
     P.append(_close(rel))
     return "\n".join(P)

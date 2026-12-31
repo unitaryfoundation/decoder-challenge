@@ -243,7 +243,23 @@ def last_rescore(rescore, record):
     return {"date": rescore.get("date"), "run_url": rescore.get("run_url"), "passed": r["passed"]}
 
 
-def load_board(root=ROOT, rescore=None):
+def _load_pending(root, pending, entries):
+    """Load pending entries from ``pending`` (or ``board/pending.json``), hiding any that already have a result."""
+    path = pathlib.Path(pending) if pending else root / "board" / "pending.json"
+    raw = _json(path, {})
+    items = raw.get("entries", []) if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        sid = item.get("submission_id")
+        if not isinstance(sid, str) or not sid or sid in entries:
+            continue
+        out.append(item)
+    return out
+
+
+def load_board(root=ROOT, rescore=None, pending=None):
     root = pathlib.Path(root)
     rescore = _json(pathlib.Path(rescore), {}) if rescore else {}
     suite = json.loads((root / "suite" / "suite.json").read_text())
@@ -287,9 +303,10 @@ def load_board(root=ROOT, rescore=None):
     main_run = _json(root / "freeze" / "main_run.json", {})
     main_run = main_run if isinstance(main_run, dict) else {}
     freeze_params = _json(root / "freeze" / "params.json", {})
+    pending_entries = _load_pending(root, pending, entries)
     return {"suite": suite, "tasks": tasks, "entries": entries, "order": order, "leaders": leaders,
             "updated": updated, "attempts": attempts, "main_run": main_run, "freeze_params": freeze_params,
-            "status": "frozen" if suite.get("frozen") else "draft"}
+            "pending": pending_entries, "status": "frozen" if suite.get("frozen") else "draft"}
 
 
 def shared_record(board, env, task):
