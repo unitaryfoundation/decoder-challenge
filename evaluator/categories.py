@@ -72,9 +72,12 @@ def tasks_of(names):
 def check_names(tasks):
     """Refuse a model whose id is not `<track>.<code>[-<variant>]-<basis>-p<rate>`, or two that share a name and a basis.
 
-    Two such tasks would share one record, one budget and one attempt count."""
+    Two such tasks would share one record, one budget and one attempt count. Reported-only tasks are not checked: they
+    are never ranked, and evaluator/reported.py has a rule of its own for their names."""
     seen = {}
     for t in tasks:
+        if t.get("role") == "reported":
+            continue
         name = t["id"].rsplit("-", 2)[0]
         plain, end = f"{t['track']}.{t['code']}", f"-{t['basis'].lower()}-p{t['p']}"
         if t["id"] != name + end or not re.fullmatch(re.escape(plain) + "(-[a-z0-9]+)*", name):

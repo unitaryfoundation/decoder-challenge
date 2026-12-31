@@ -60,7 +60,7 @@
     "verify/run_pr_checks.py": "d13e6e520935835643f5d5e0108814e71caaffb4b7c750b296361b5000d3f7c5",
     "verify/suite_drift_report.py": "9c1281b17410252f3f6ad971349b38eb2165c5d23fda4913587c07e78ce0c1f1",
     "verify/weights_format.py": "af32d66a7d25b870d48d6c0a8f3049733bb5af5afce319131f6b4fcda39875ed",
-    "evaluator/categories.py": "e02afb716a5fe914aacfec1dd96671ec66c162a0f980faef1116e4960e1d6e22",
+    "evaluator/categories.py": "efb29d88ed0ccebbdde1848b098e296a7a0e5f5bbbc325768ab6c663a560f6d7",
     "evaluator/early_stop.py": "0ab726a77ce0e42a879289edf42b722a37dfad3d777bdc7ae7a191aa5c315f70",
     "evaluator/evaluate.py": "768c1d8c69ad2868b397116fc29c55b940c7486aec7debd50a029f36c4d68ae2",
     "evaluator/held_out.py": "15d78577f87f3f1b2a4b262ffac2071d4a8ea632e01df172397ae673560eebe3",
