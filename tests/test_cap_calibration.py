@@ -11,6 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "evaluator"))
 sys.path.insert(0, str(ROOT / "runner"))
 import evaluate  # noqa: E402
+import initial_leaders  # noqa: E402
 
 TASK = "qldpc-memory.72-12-6"
 TIDS = [f"{TASK}-x-p0.004", f"{TASK}-z-p0.004"]
@@ -34,6 +35,11 @@ class FakeRunner:
             wall += meta[f"{b}_compile_seconds"] + meta[f"{b}_decode_seconds"]
         return {"preds": {b: np.zeros((len(d), 1), bool) for b, d in dets.items()}, "error": None,
                 "wall_seconds": wall, "peak_memory_bytes": 1, "self_reported": meta}
+
+
+@pytest.fixture(autouse=True)
+def initial_records(monkeypatch):
+    monkeypatch.setattr(evaluate, "leader_for", initial_leaders.leader_for)
 
 
 @pytest.fixture(autouse=True)

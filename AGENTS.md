@@ -90,3 +90,7 @@ Never merge a pull request, push to `main` or change repository settings. A main
 ## Citing
 
 Use the name "Decoder Challenge", follow [`CITATION.cff`](CITATION.cff), name the commit or date you read the board at, and cite an entry by its `submissions/<id>/` path. Say so when a result you cite is labelled draft: it was judged before the freeze. Never invent a paper, DOI, version or author list.
+
+## Fieldnotes
+
+Negative results, failed literature reimplementations and off-board pilot runs can be recorded in `fieldnotes/YYYY-MM-DD-<slug>.md` (at most 32 KiB, published on the board under `fieldnotes.html` as unverified author text; see [`CONTRIBUTING.md`](CONTRIBUTING.md)).

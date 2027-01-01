@@ -394,6 +394,7 @@ def page_footer(rel=""):
         f'<a href="{rel}leaderboard.csv">leaderboard.csv</a>'
         f'<a href="{rel}feed.xml">RSS</a>'
         f'<a href="{rel}references.html">References</a>'
+        f'<a href="{rel}fieldnotes.html">Fieldnotes</a>'
         "</nav></div>"
         + challenges_block() +
         "<div class=footbar>&copy; 2026 &middot; Built by "

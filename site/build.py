@@ -19,6 +19,7 @@ sys.path.insert(0, str(HERE))
 
 import site_assets  # noqa: E402
 import site_exports  # noqa: E402
+import site_fieldnotes  # noqa: E402
 import site_fonts  # noqa: E402
 import site_og_image  # noqa: E402
 import site_pages  # noqa: E402
@@ -55,6 +56,10 @@ def build(out, root=ROOT, rescore=None, pending=None, fonts=False):
     write(out, "faq.html", site_pages.faq_page(board), pages)
     write(out, "glossary.html", site_pages.glossary_page(board), pages)
     write(out, "references.html", site_refs.references_page(status, root), pages)
+    notes = site_fieldnotes.load_fieldnotes(root)
+    write(out, "fieldnotes.html", site_fieldnotes.fieldnotes_index_page(board, notes), pages)
+    for note in notes:
+        write(out, note["href"], site_fieldnotes.fieldnote_detail_page(board, note), pages)
     write(out, "404.html", site_pages.not_found_page(status), pages)
     for name in board["tasks"]:
         write(out, f"tasks/{name}.html", site_pages.task_page(board, name), pages)

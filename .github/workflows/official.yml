@@ -38,7 +38,8 @@ run-name: official ${{ inputs.submission_id }}
 #   decide-a   Holm over the four ranked tasks and the 5% bar: which tasks go on to seed B
 #   held-out   for a general entry from suite version 0.2: one job per code that prepare drew from the public
 #              held-out pool, with fresh shots, serial BP+LSD-0 as the reference and then the entry. Reported
-#              only: no verdict reads it, but final waits for it, so a lost job is rerun and never dropped
+#              only: no verdict reads it. final waits for these jobs to end, whatever their outcome: a lost
+#              one is shown as a gap
 #   reported   from suite version 0.2: one job per reported-only task (suite/reported.json) on the entry's
 #              tracks, a reference decoder and then the entry on the same fresh shots. No verdict reads it.
 #              final waits for these jobs to end, whatever their outcome: a lost one is shown as a gap
@@ -752,6 +753,22 @@ jobs:
       # trusted file that drifted on main fails here instead of being pinned with the result.
       - name: the trusted files on main match their pins
         run: python3 verify/check_validator_integrity.py --root .
+      # A result can be published with a held-out or reported-only job lost. Rerunning that job afterwards would
+      # change the archive, and the published result names the archive's SHA-256. official-baselines.yml counts a
+      # results pull request in any state as published, and so does this.
+      - name: this run has not published its result yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SID: ${{ inputs.submission_id }}
+        run: |
+          # A fork's pull request on a branch of that name is left out.
+          published=$(gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 100 --head "results/$SID-$GITHUB_RUN_ID" \
+            --json number,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | "#\(.number)"') \
+            || { echo "could not list the pull requests; failing closed"; exit 1; }
+          if [ -n "$published" ]; then
+            echo "this run already published its result in $published: its archive is left as it is"
+            exit 1
+          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ env.MINE }}candidate

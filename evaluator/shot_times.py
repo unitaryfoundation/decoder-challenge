@@ -16,7 +16,7 @@ evaluator measures the container's wall-clock from outside, and refuses times th
 import numpy as np
 
 BASES = ("x", "z")
-SHOTS_PER_BASIS = 500  # timed; 1,000 over both bases is what p99 needs, below
+SHOTS_PER_BASIS = 500  # timed in a task with two bases, twice as many with one: p99 needs 1,000 in all, below
 WARMUP = 5  # untimed shots before them in each basis: caches, lazy set-up, numba's compilation
 # Serial BP+LSD-0 took 0.4 to 0.5 s per qLDPC shot in its official run (0.85 s would be the nominal cap's), so 1,000
 # shots take it 7 to 15 minutes. A decoder near the cap, ten times slower, is timed on some 140 to 290 shots.
@@ -36,18 +36,18 @@ def budget(used_s):
     return int(max(0, min(BUDGET_S, JOB_S - GRACE_S - used_s)))
 
 
-def shots(dets):
-    """The first shots of a basis with a detection event, WARMUP + SHOTS_PER_BASIS of them at most. An empty
-    syndrome is left out: decoders answer it without decoding."""
-    return dets[np.flatnonzero(dets.any(axis=1))[:WARMUP + SHOTS_PER_BASIS]]
+def shots(dets, bases=2):
+    """The first shots of a basis with a detection event, WARMUP + SHOTS_PER_BASIS of them at most, or more when the
+    task has one of the `bases` alone. An empty syndrome is left out: decoders answer it without decoding."""
+    return dets[np.flatnonzero(dets.any(axis=1))[:WARMUP + SHOTS_PER_BASIS * len(BASES) // bases]]
 
 
-def batch(self_reported, shots):
-    """The decode time per shot of the run that held every shot, `shots` per basis, from the worker's own
+def batch(self_reported, shots, bases=BASES):
+    """The decode time per shot of the run that held every shot, `shots` in each of `bases`, from the worker's own
     timings: to read next to the figures. Its wall-clock would not do: for a fast decoder that is mostly the
     container's start. Empty where the submission left no usable timings."""
-    decode = [(self_reported or {}).get(f"{b}_decode_seconds", 0) for b in BASES]
-    return {"batch_seconds_per_shot": sum(decode) / (len(BASES) * shots)} if min(decode) > 0 else {}
+    decode = [(self_reported or {}).get(f"{b}_decode_seconds", 0) for b in bases]
+    return {"batch_seconds_per_shot": sum(decode) / (len(bases) * shots)} if min(decode) > 0 else {}
 
 
 def figures(times):

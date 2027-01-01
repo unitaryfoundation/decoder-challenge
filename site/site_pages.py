@@ -61,7 +61,7 @@ def run_link(url, text="run"):
     return f"<a href='{href}'>{text}</a>" if href else "-"
 
 
-def board_table(cols, rows, label, toggle=None):
+def board_table(cols, rows, label, toggle=None, ver_toggle=None, row_classes=None):
     """A board table in its horizontal-scroll wrapper, which ``label`` names for a screen reader and which
     takes keyboard focus, so that a table wider than the page can be scrolled without a mouse.
 
@@ -69,20 +69,28 @@ def board_table(cols, rows, label, toggle=None):
     carries its column's label as ``data-label`` for the narrow-screen card
     layout. ``rows`` is a list of cell-HTML lists; a plain string in it is a
     divider, one cell across the whole table. With ``toggle``, an id for the page, the columns whose class
-    has "sec" are hidden until the checkbox above the table is ticked. The stylesheet does it, with no script.
+    has "sec" are hidden until the checkbox above the table is ticked. With ``ver_toggle``, rows marked
+    "oldver" in ``row_classes`` are hidden until checked. The stylesheet does it, with no script.
     """
     cols = [(h, lab, f"'{c}'" if " " in c else c) for h, lab, c in cols]
     head_cells = "".join(f"<th{f' class={c}' if c else ''}>{h}</th>" for h, _, c in cols)
+    classes = row_classes if row_classes is not None else [""] * len(rows)
     body = "".join(f"<tr class=divider><td colspan={len(cols)}><div>{row}</div></td></tr>" if isinstance(row, str) else
-                   "<tr>" + "".join(f"<td data-label='{esc(lab)}'{f' class={c}' if c else ''}>{cell}</td>"
-                                    for (_, lab, c), cell in zip(cols, row)) + "</tr>" for row in rows)
+                   f"<tr{f' class={cls}' if cls else ''}>" + "".join(
+                       f"<td data-label='{esc(lab)}'{f' class={c}' if c else ''}>{cell}</td>"
+                       for (_, lab, c), cell in zip(cols, row)) + "</tr>"
+                   for row, cls in zip(rows, classes))
     box = ""
     if toggle:
         names = ", ".join(h.replace("<br>", " ") for h, _, c in cols if "sec" in c)
-        box = (f"<input type=checkbox class=coltoggle id={toggle}><label for={toggle}>Show more columns "
-               f"<span class=note>({names})</span></label>")
-    return (f"{box}<div class=boardwrap tabindex=0 role=region aria-label='{esc(label)}'><table class=board><thead><tr>{head_cells}</tr></thead>"
-            f"<tbody>{body}</tbody></table></div>")
+        box += (f"<input type=checkbox class=coltoggle id={toggle}><label for={toggle}>Show more columns "
+                f"<span class=note>({names})</span></label>")
+    if ver_toggle:
+        box += (f"<input type=checkbox class=vertoggle id={ver_toggle}><label for={ver_toggle}>"
+                "Also show results from earlier versions <span class=note>(unpaired across versions)</span></label>")
+    table = (f"{box}<div class=boardwrap tabindex=0 role=region aria-label='{esc(label)}'><table class=board><thead><tr>{head_cells}</tr></thead>"
+             f"<tbody>{body}</tbody></table></div>")
+    return f"<div class=tablescope>{table}</div>" if box else table
 
 
 def q_cell(q):
@@ -132,12 +140,21 @@ def attempts_of(e, task):
     return (e.get("attempts") or {}).get(task, 0)
 
 
+def row_version(e, task):
+    """The task version under which ``e`` was evaluated on ``task``, or None."""
+    per = (e.get("envelope") or {}).get("task_versions") or {}
+    return per.get(task) or e.get("task_version")
+
+
 def chips(e, task):
     out = []
     if e.get("baseline"):
         out.append("<span class='lvl baseline'>baseline</span>")
     if is_draft(e, task):
         out.append("<span class='lvl draft'>draft</span>")
+    ver = row_version(e, task)
+    if ver:
+        out.append(f"<span class='lvl version' title='Suite/task version'>{esc(ver)}</span>")
     if is_record(e, task):
         n = attempts_of(e, task)
         out.append(f"<span class='lvl significant_record'>significant record</span> "
@@ -249,9 +266,11 @@ def entry_row(e, result, task, rel="", record=None, scale=None):
     po = cl["pooled"]
     d = result.get("derived") or {}
     mem = "-" if not cl.get("peak_memory_bytes") else f"{cl['peak_memory_bytes'] / 2**20:,.0f}"
+    shards = cl.get("shards")
+    shard_note = f"<br><span class=note>{len(shards)} shard{'s' if len(shards) != 1 else ''}</span>" if shards else ""
     return [f"<a href='{entry_href(e['submission_id'], rel)}'>{esc(e['submission_id'])}</a>",
             chips(e, task), f"{lfr_pct(po['lfr'])}<br><span class=note>{interval(po)}</span>",
-            strip_cell(po, record, scale), f"{po['failures']:,} / <wbr>{po['shots']:,}",
+            strip_cell(po, record, scale), f"{po['failures']:,} / <wbr>{po['shots']:,}{shard_note}",
             per_basis(result), rate(d.get("per_round_failure_rate")), q_cell(d.get("memory_quop_proxy")),
             time_cell(result), mem, authors_compact([str(a) for a in e.get("authors", [])])]
 
@@ -316,6 +335,7 @@ def leader_line(board, task, regime, rel=""):
 
 def regime_tables(board, task, rel=""):
     P = []
+    current_ver = board["suite"]["version"].split("-")[0]
     for regime in REGIMES:
         records, unranked = table_rows(board, task, regime)
         P.append(f"<div class=regime>{regime_label(regime)}</div>")
@@ -331,12 +351,21 @@ def regime_tables(board, task, rel=""):
             record = task_result(held, task)["claimant"]["pooled"] if held and is_valid(held, task) else None
             pools = [r["claimant"]["pooled"] for _, r in records + unranked]
             scale = interval_scale([drawn_interval(po) for po in pools + ([record] if record else [])])
-            rows = [[entry_row(e, r, task, rel, record, scale) for e, r in group] for group in (records, unranked)]
+            rec_rows = [entry_row(e, r, task, rel, record, scale) for e, r in records]
+            unr_rows = [entry_row(e, r, task, rel, record, scale) for e, r in unranked]
+            rec_cls = ["" for _ in records]
+            unr_cls = ["oldver" if (v := row_version(e, task)) and v != current_ver else "" for e, _ in unranked]
+            has_old = any(unr_cls)
             unclaimed = [e for e, _ in unranked if says_unclaimed(e, task)]
             divider = (UNRANKED + (UNCLAIMED if unclaimed else "")
                        + (APART if any(record_apart(board, e, task) for e in unclaimed) else ""))
-            P.append(board_table(BOARD_COLS, rows[0] + ([divider] if unranked else []) + rows[1],
-                                 f"{regime_label(regime).capitalize()} entries", toggle=f"more-columns-{regime_label(regime)}"))
+            all_rows = rec_rows + ([divider] if unranked else []) + unr_rows
+            all_cls = rec_cls + ([""] if unranked else []) + unr_cls
+            reg_id = regime_label(regime)
+            P.append(board_table(BOARD_COLS, all_rows, f"{reg_id.capitalize()} entries",
+                                 toggle=f"more-columns-{reg_id}",
+                                 ver_toggle=f"earlier-versions-{reg_id}" if has_old else None,
+                                 row_classes=all_cls))
             P.append(strip_note(record is not None))
         else:
             P.append("<p class=note>No valid entries yet.</p>")
@@ -633,12 +662,15 @@ def stats_strip(board):
     records = [is_draft(e, t) for e in entries if not e.get("baseline")
                for t in (e["envelope"].get("tasks") or {}) if is_record(e, t)]
     per_category = categories.families(board["tasks"])
-    budgets = (" and ".join(f"{len(names)} ranked within {c} time" for c, names in per_category.items())
+    base_count = len(categories.tasks_of(board["tasks"]))
+    ranked_count = len(board["tasks"])
+    budgets = (f"{ranked_count} ranked tasks ("
+               + " and ".join(f"{len(names)} within {c} time" for c, names in per_category.items()) + ")"
                if has_categories(board) else "each run in both memory bases")
     drafts = f", {sum(records)} of them draft" if any(records) else ""
     old = sum(1 for e in entries if is_draft(e))
     old = f", {old} of them draft" if old else ""
-    cards = [(len(categories.tasks_of(board["tasks"])), "tasks", budgets),
+    cards = [(base_count, "codes" if has_categories(board) else "tasks", budgets),
              (len(entries), "official results", f"{len(entries) - baselines} submitted, {baselines} pinned baseline{'s' if baselines != 1 else ''}{old}"),
              (len(records), "significant records",
               f"<a href='significant-records.html'>every record</a>{drafts}" if records else
@@ -689,8 +721,8 @@ def home_page(board):
             P.append("<div class=taskcard>"
                      f"<h3><a href='{task_href(name)}'>{code_name(t['code'])} at p = {esc(t['p'])}"
                      f"{category_label(board, name)}</a></h3>"
-                     f"<p>{esc(CODE_TEXT.get(t['code'], ''))} {esc(t['code'].split('-')[2])} rounds, X and Z "
-                     "memory.</p>"
+                     f"<p>{esc(CODE_TEXT.get(t['code'], ''))} {esc(t['code'].split('-')[2])} rounds, "
+                     f"{' and '.join(sorted(t['bases']))} memory{'' if len(t['bases']) > 1 else ' only'}.</p>"
                      "<dl class=facts>" + "".join(lead_rows) +
                      f"<dt>Valid entries</dt><dd>{split(n_valid)}</dd>"
                      f"<dt>Significant records</dt><dd>{split(n_sig)}</dd>"
@@ -705,24 +737,36 @@ def home_page(board):
     baselines = []
     for sid in board["order"]:
         e = board["entries"][sid]
-        gate = known_answer_gate(e) if e.get("baseline") else None
-        if gate and isinstance(gate.get("bases"), dict):
+        if not e.get("baseline"):
+            continue
+        gate = known_answer_gate(e)
+        if not gate:
+            continue
+        status_cell = ("<span class='lvl valid'>passed</span>" if gate.get("passed")
+                       else "<span class='lvl invalid'>failed</span>")
+        if is_draft(e):
+            status_cell += " <span class='lvl draft'>draft</span>"
+        if isinstance(gate.get("bases"), dict):
             bases = gate["bases"]
             fx = (bases.get("x") or {}).get("fraction_correct") or {}
             fz = (bases.get("z") or {}).get("fraction_correct") or {}
-            status_cell = ("<span class='lvl valid'>passed</span>" if gate.get("passed")
-                           else "<span class='lvl invalid'>failed</span>")
-            if is_draft(e):
-                status_cell += " <span class='lvl draft'>draft</span>"
             baselines.append([f"<a href='{entry_href(sid)}'>{esc(sid)}</a>",
                               _pct(fx.get("no_flip")), _pct(fx.get("flip")),
                               _pct(fz.get("no_flip")), _pct(fz.get("flip")), status_cell])
+        else:
+            na = "<span class=note>n/a</span>"
+            tracks = ", ".join(sorted({t.split(".", 1)[0] for t in (gate.get("tasks") or {})}))
+            note = f" <span class=note>(color-only; {esc(tracks) or 'declared tasks'} gate)</span>"
+            baselines.append([f"<a href='{entry_href(sid)}'>{esc(sid)}</a>",
+                              na, na, na, na, status_cell + note])
     if baselines:
         P.append("<h2>Pinned baselines: single-fault gate</h2>"
                  "<p class=note>Pass rates on the [[25,1,5]] model of the single-fault gate in both groups "
                  "(faults that flip no observable, and faults that flip one or more), in both memory bases. "
-                 f"Every pinned baseline must clear {_pct(board['suite'].get('known_answer_bar', 0.98))} "
-                 "in both groups, on this model and on 50 faults per group of each qLDPC task it declares. From suite version "
+                 f"Surface and qLDPC baselines must clear {_pct(board['suite'].get('known_answer_bar', 0.98))} "
+                 "in both groups, on this model and on 50 faults per group of each qLDPC task they declare. "
+                 "Color-only entries are exempt from [[25,1,5]] and are checked on their declared color tasks "
+                 "and the out-of-suite color gate instead. From suite version "
                  "0.2 the tasks' groups are pooled, with at least 90% in each. An entry's "
                  "page shows its rates on the tasks, unless its result is older than that check.</p>")
         P.append(board_table([("Baseline", "Baseline", ""), ("X no-flip", "X no-flip", "num"),
@@ -1157,7 +1201,8 @@ def basis_facts(v):
     each = " &middot; ".join(f"{esc(b)} {_pct(x['reduction'])}{'' if x['holds'] else ' (too much worse)'}"
                              for b, x in sorted(pb["bases"].items()))
     return (f"<dt>Reduction per basis, seeds A+B</dt><dd>{each}; {'holds up' if pb['met'] else 'does not hold up'} in "
-            f"both bases (at most {pb['margin']:.0%} worse than the leader in each)</dd>")
+            + (f"both bases (at most {pb['margin']:.0%} worse than the leader in each)</dd>" if len(pb["bases"]) > 1 else
+               f"its only basis (at most {pb['margin']:.0%} worse than the leader)</dd>"))
 
 
 def record_row(r, shared, apart, stop=None, rel=""):
