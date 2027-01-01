@@ -22,6 +22,10 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.3.0 
 
 - One code can have more than one ranked task, such as at another rate or with other noise. The new task's name says what is different after the code, and two tasks with one name are refused. No existing name changes ([#397](https://github.com/unitaryfoundation/decoder-challenge/issues/397)).
 
+### Task pages
+
+- A task's card and page say what sets it apart from others on the same code: its noise, with every error rate, or the code's XZZX form. Tasks on one code link to each other. Until now every page called its noise uniform ([#400](https://github.com/unitaryfoundation/decoder-challenge/issues/400)).
+
 ### The logical-gates track
 
 - A new track, `logical-gates`, for a logical gate between two codes. A `general` entry on it is also tested on a transversal CNOT between two distance-7 surface codes, which is in no ranked task. Its tasks have no per-round failure rate and no quop proxy, because those describe a memory ([#399](https://github.com/unitaryfoundation/decoder-challenge/issues/399)).

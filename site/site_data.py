@@ -47,7 +47,68 @@ CODE_TEXT = {
     "104-30-8": "Pair-partition code with weight-8 checks.",
     "37-1-7": "Triangular 2D color code, superdense syndrome circuit.",
     "50-2-5": "Transversal CNOT between two distance-5 rotated surface codes.",
+    "30-4-6": "Bivariate bicycle code on a twisted torus.",
+    "108-12-6": "Chamon's code, which is not CSS: every check mixes X, Y and Z.",
+    "150-30-8": "Pair-partition code with weight-6 checks.",
 }
+
+# What a task's noise recipe (suite/build.py, noisy()) is called in its title, and what sets it apart. A recipe not
+# named here stops the build: no page may call it uniform noise.
+NOISE_NAMES = {"si1000": "SI1000 noise", "biased": "biased noise", "heralded_erasure": "erasure noise"}
+NOISE_TEXT = {
+    "si1000": "SI1000 noise, a model of superconducting hardware.",
+    "biased": "Biased noise: on gates and idle qubits, Z errors are together {bias:g} times as likely as all others.",
+    "heralded_erasure": "Erasure noise: {erasure_fraction:.0%} of a gate's error rate erases its qubits, each on its own, and the "
+                        "rest depolarizes them. An erasure sets a flag, which the decoder sees as a detector.",
+}
+RATE_NAMES = {"gate2": "two-qubit gates", "gate1": "one-qubit gates", "reset": "resets", "measure": "measurements",
+              "idle": "idle qubits"}
+# A generator that changes the form of the code its task is named after.
+FORMS = {"xzzx": ("XZZX", "In its XZZX form, where every inner check measures X on two qubits and Z on two.")}
+
+
+def form_of(t):
+    """The form's name and description if the task's generator gives its code another form, else two empty strings."""
+    return FORMS.get(str((t.get("source") or {}).get("generator", "")).split(":")[0], ("", ""))
+
+
+def task_title(t):
+    """The task in a heading: '[[72,12,6]] at p = 0.004', or '[[30,4,6]] with SI1000 noise at p = 0.0025'."""
+    n, k, d = t["code"].split("-")
+    form, noise = form_of(t)[0], t.get("noise")
+    return (f"{form} " if form else "") + f"[[{n},{k},{d}]]" + (f" with {NOISE_NAMES[noise['model']]}" if noise else "") + f" at p = {t['p']}"
+
+
+def variant_text(t):
+    """What sets the task apart from one on the same code with the ranked noise, or ''."""
+    noise = t.get("noise")
+    return " ".join(x for x in (form_of(t)[1], NOISE_TEXT[noise["model"]].format(**noise) if noise else "") if x)
+
+
+def noise_text(t):
+    """The task's noise in words, from the recipe its circuits are built with."""
+    noise, p = t.get("noise"), t["p"]
+    if not noise:
+        return f"uniform circuit-level noise: depolarizing errors and bit, phase and measurement flips, all at p = {p}"
+    rates = noise["rates"]
+    times = lambda x: "p" if x == 1 else f"{x:g}p"  # noqa: E731
+    some = [f"{what} {times(rates[k])}" for k, what in RATE_NAMES.items() if rates[k]]
+    if rates["idle_readout"]:
+        some.append(f"qubits that wait while others are measured or reset {times(rates['idle_readout'])}"
+                    + (" more" if rates["idle"] else ""))
+    none = [what for k, what in RATE_NAMES.items() if not rates[k]]
+    return (f"{NOISE_TEXT[noise['model']].format(**noise)} Error rates, with p = {p}: {', '.join(some)}."
+            + (f" None on {' or '.join(none)}." if none else ""))
+
+
+def same_code(tasks, name):
+    """The ranked names of the other tasks on this one's code and track, in its time category where they have one."""
+    own, found = categories.task_of(name), {}
+    for n, t in tasks.items():
+        if (t["track"], t["code"]) == (tasks[name]["track"], tasks[name]["code"]) and categories.task_of(n) != own:
+            if categories.task_of(n) not in found or categories.category_of(n) == categories.category_of(name):
+                found[categories.task_of(n)] = n
+    return list(found.values())
 
 
 # The display name of each pinned baseline, keyed as in suite.json's "baselines".
@@ -278,6 +339,7 @@ def load_board(root=ROOT, rescore=None, pending=None):
                 continue
             entry = tasks.setdefault(name, {"name": name, "track": t["track"], "code": t["code"], "p": t["p"],
                                             "role": t["role"], "bases": {}, "category": categories.category_of(name),
+                                            "noise": t.get("noise"), "source": t.get("source"),
                                             # A generated circuit has no page on the QEC Challenge.
                                             "on_qec_challenge": "source" not in t,
                                             # A gate has rounds on each side of it, as its generator's source says.
