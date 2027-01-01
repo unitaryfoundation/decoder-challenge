@@ -1,11 +1,377 @@
 {
- "about": "Ranked tasks waiting for the next suite version (issue #314). suite.json is frozen, so they are prepared here: `tasks`, `shots_per_basis`, `cap_seconds` and `time_categories` have suite.json's own form, and move there when the version switches. `baselines` names a proposed first record for each ranked name. Nothing here is in force. Models of the correctness gate that the next version adds wait here too, with the role `out_of_suite` and the list suite.json will name them in.",
+ "about": "Ranked tasks waiting for the next suite version (issue #314). suite.json is frozen, so they are prepared here: `tasks`, `shots_per_basis`, `cap_seconds` and `time_categories` have suite.json's own form, and move there when the version switches. `baselines` names a proposed first record for each ranked name. Nothing here is in force. Models of the correctness gate that the next version adds wait here too, with the role `out_of_suite` and the list suite.json will name them in. Where suite.json already has that list, the new one replaces it, and the old models leave suite.json.",
  "version": "0.3.0",
- "out_of_suite_gate_tasks": [
-  "logical-gates.98-2-7-x-p0.003",
-  "logical-gates.98-2-7-z-p0.003"
- ],
  "tasks": [
+  {
+   "id": "surface-memory.49-1-7-erasure-x-p0.02",
+   "track": "surface-memory",
+   "code": "49-1-7",
+   "basis": "X",
+   "p": 0.02,
+   "role": "scored",
+   "noise": {
+    "model": "heralded_erasure",
+    "erasure_fraction": 0.9,
+    "rates": {
+     "gate1": 0,
+     "gate2": 1,
+     "reset": 1,
+     "measure": 1,
+     "idle": 0,
+     "idle_readout": 0
+    }
+   },
+   "dem_options": {
+    "approximate_disjoint_errors": true
+   }
+  },
+  {
+   "id": "surface-memory.49-1-7-erasure-z-p0.02",
+   "track": "surface-memory",
+   "code": "49-1-7",
+   "basis": "Z",
+   "p": 0.02,
+   "role": "scored",
+   "noise": {
+    "model": "heralded_erasure",
+    "erasure_fraction": 0.9,
+    "rates": {
+     "gate1": 0,
+     "gate2": 1,
+     "reset": 1,
+     "measure": 1,
+     "idle": 0,
+     "idle_readout": 0
+    }
+   },
+   "dem_options": {
+    "approximate_disjoint_errors": true
+   }
+  },
+  {
+   "id": "surface-memory.49-1-7-xzzx-x-p0.007",
+   "track": "surface-memory",
+   "code": "49-1-7",
+   "basis": "X",
+   "p": 0.007,
+   "role": "scored",
+   "noise": {
+    "model": "biased",
+    "bias": 10,
+    "rates": {
+     "gate1": 1,
+     "gate2": 1,
+     "reset": 1,
+     "measure": 1,
+     "idle": 1,
+     "idle_readout": 0
+    }
+   },
+   "dem_options": {
+    "approximate_disjoint_errors": true
+   },
+   "source": {
+    "generator": "xzzx:memory_x",
+    "distance": 7,
+    "rounds": 7
+   }
+  },
+  {
+   "id": "surface-memory.49-1-7-xzzx-z-p0.007",
+   "track": "surface-memory",
+   "code": "49-1-7",
+   "basis": "Z",
+   "p": 0.007,
+   "role": "scored",
+   "noise": {
+    "model": "biased",
+    "bias": 10,
+    "rates": {
+     "gate1": 1,
+     "gate2": 1,
+     "reset": 1,
+     "measure": 1,
+     "idle": 1,
+     "idle_readout": 0
+    }
+   },
+   "dem_options": {
+    "approximate_disjoint_errors": true
+   },
+   "source": {
+    "generator": "xzzx:memory_z",
+    "distance": 7,
+    "rounds": 7
+   }
+  },
+  {
+   "id": "logical-gates.50-2-5-x-p0.003",
+   "track": "logical-gates",
+   "code": "50-2-5",
+   "basis": "X",
+   "p": 0.003,
+   "role": "scored",
+   "redundancy": 0,
+   "emlint": {
+    "circuit_role": "transversal_cnot"
+   },
+   "source": {
+    "generator": "transversal_cnot:surface_x",
+    "distance": 5,
+    "before": 5,
+    "after": 5
+   }
+  },
+  {
+   "id": "logical-gates.50-2-5-z-p0.003",
+   "track": "logical-gates",
+   "code": "50-2-5",
+   "basis": "Z",
+   "p": 0.003,
+   "role": "scored",
+   "redundancy": 0,
+   "emlint": {
+    "circuit_role": "transversal_cnot"
+   },
+   "source": {
+    "generator": "transversal_cnot:surface_z",
+    "distance": 5,
+    "before": 5,
+    "after": 5
+   }
+  },
+  {
+   "id": "qldpc-memory.30-4-6-si1000-x-p0.0025",
+   "track": "qldpc-memory",
+   "code": "30-4-6",
+   "basis": "X",
+   "p": 0.0025,
+   "role": "scored",
+   "noise": {
+    "model": "si1000",
+    "rates": {
+     "gate1": 0.1,
+     "gate2": 1,
+     "reset": 2,
+     "measure": 5,
+     "idle": 0.1,
+     "idle_readout": 2
+    }
+   }
+  },
+  {
+   "id": "qldpc-memory.30-4-6-si1000-z-p0.0025",
+   "track": "qldpc-memory",
+   "code": "30-4-6",
+   "basis": "Z",
+   "p": 0.0025,
+   "role": "scored",
+   "noise": {
+    "model": "si1000",
+    "rates": {
+     "gate1": 0.1,
+     "gate2": 1,
+     "reset": 2,
+     "measure": 5,
+     "idle": 0.1,
+     "idle_readout": 2
+    }
+   }
+  },
+  {
+   "id": "qldpc-memory.108-12-6-x-p0.0035",
+   "track": "qldpc-memory",
+   "code": "108-12-6",
+   "basis": "X",
+   "p": 0.0035,
+   "role": "scored",
+   "redundancy": 12,
+   "source": {
+    "generator": "chamon:memory_x",
+    "distance": 6,
+    "rounds": 6
+   },
+   "time_categories": [
+    "1x"
+   ]
+  },
+  {
+   "id": "qldpc-memory.108-12-6-z-p0.0035",
+   "track": "qldpc-memory",
+   "code": "108-12-6",
+   "basis": "Z",
+   "p": 0.0035,
+   "role": "scored",
+   "redundancy": 12,
+   "source": {
+    "generator": "chamon:memory_z",
+    "distance": 6,
+    "rounds": 6
+   },
+   "time_categories": [
+    "1x"
+   ]
+  },
+  {
+   "id": "qldpc-memory.48-4-7-biased-x-p0.003",
+   "track": "qldpc-memory",
+   "code": "48-4-7",
+   "basis": "X",
+   "p": 0.003,
+   "role": "scored",
+   "noise": {
+    "model": "biased",
+    "bias": 10,
+    "rates": {
+     "gate1": 1,
+     "gate2": 1,
+     "reset": 1,
+     "measure": 1,
+     "idle": 1,
+     "idle_readout": 0
+    }
+   },
+   "dem_options": {
+    "approximate_disjoint_errors": true
+   },
+   "only_basis": true
+  },
+  {
+   "id": "qldpc-memory.30-4-6-erasure-x-p0.01",
+   "track": "qldpc-memory",
+   "code": "30-4-6",
+   "basis": "X",
+   "p": 0.01,
+   "role": "scored",
+   "noise": {
+    "model": "heralded_erasure",
+    "erasure_fraction": 0.9,
+    "rates": {
+     "gate1": 0,
+     "gate2": 1,
+     "reset": 1,
+     "measure": 1,
+     "idle": 0,
+     "idle_readout": 0
+    }
+   },
+   "dem_options": {
+    "approximate_disjoint_errors": true
+   },
+   "time_categories": [
+    "1x"
+   ]
+  },
+  {
+   "id": "qldpc-memory.30-4-6-erasure-z-p0.01",
+   "track": "qldpc-memory",
+   "code": "30-4-6",
+   "basis": "Z",
+   "p": 0.01,
+   "role": "scored",
+   "noise": {
+    "model": "heralded_erasure",
+    "erasure_fraction": 0.9,
+    "rates": {
+     "gate1": 0,
+     "gate2": 1,
+     "reset": 1,
+     "measure": 1,
+     "idle": 0,
+     "idle_readout": 0
+    }
+   },
+   "dem_options": {
+    "approximate_disjoint_errors": true
+   },
+   "time_categories": [
+    "1x"
+   ]
+  },
+  {
+   "id": "qldpc-memory.150-30-8-x-p0.0025",
+   "track": "qldpc-memory",
+   "code": "150-30-8",
+   "basis": "X",
+   "p": 0.0025,
+   "role": "scored",
+   "redundancy": 0,
+   "time_categories": [
+    "1x"
+   ]
+  },
+  {
+   "id": "qldpc-memory.150-30-8-z-p0.0025",
+   "track": "qldpc-memory",
+   "code": "150-30-8",
+   "basis": "Z",
+   "p": 0.0025,
+   "role": "scored",
+   "redundancy": 0,
+   "time_categories": [
+    "1x"
+   ]
+  },
+  {
+   "id": "qldpc-memory.72-12-6-low-rate-x-p0.003",
+   "track": "qldpc-memory",
+   "code": "72-12-6",
+   "basis": "X",
+   "p": 0.003,
+   "role": "scored",
+   "time_categories": [
+    "1x"
+   ]
+  },
+  {
+   "id": "qldpc-memory.72-12-6-low-rate-z-p0.003",
+   "track": "qldpc-memory",
+   "code": "72-12-6",
+   "basis": "Z",
+   "p": 0.003,
+   "role": "scored",
+   "time_categories": [
+    "1x"
+   ]
+  },
+  {
+   "id": "surface-memory.49-1-7-low-rate-x-p0.0015",
+   "track": "surface-memory",
+   "code": "49-1-7",
+   "basis": "X",
+   "p": 0.0015,
+   "role": "scored",
+   "time_categories": [
+    "1x"
+   ]
+  },
+  {
+   "id": "surface-memory.49-1-7-low-rate-z-p0.0015",
+   "track": "surface-memory",
+   "code": "49-1-7",
+   "basis": "Z",
+   "p": 0.0015,
+   "role": "scored",
+   "time_categories": [
+    "1x"
+   ]
+  },
+  {
+   "id": "qldpc-memory.36-4-6-x-p0.003",
+   "track": "qldpc-memory",
+   "code": "36-4-6",
+   "basis": "X",
+   "p": 0.003,
+   "role": "out_of_suite"
+  },
+  {
+   "id": "qldpc-memory.36-4-6-z-p0.003",
+   "track": "qldpc-memory",
+   "code": "36-4-6",
+   "basis": "Z",
+   "p": 0.003,
+   "role": "out_of_suite"
+  },
   {
    "id": "logical-gates.98-2-7-x-p0.003",
    "track": "logical-gates",
@@ -41,13 +407,125 @@
    }
   }
  ],
- "shots_per_basis": {},
- "cap_seconds": {},
- "time_categories": {
-  "1x": {
-   "shots_per_basis": {},
-   "cap_seconds": {}
+ "out_of_suite_tasks": [
+  "qldpc-memory.36-4-6-x-p0.003",
+  "qldpc-memory.36-4-6-z-p0.003"
+ ],
+ "out_of_suite_gate_tasks": [
+  "logical-gates.98-2-7-x-p0.003",
+  "logical-gates.98-2-7-z-p0.003"
+ ],
+ "_budgets": "Shots per basis are what serial BP+LSD-0 decodes, every basis together, in 900 s for the 10x category and 6,000 s for 1x, rounded down to ten. _serial_seconds is its time for one shot of every basis in the worker container on GitHub's runners: the median and the slowest of the timing jobs of two runs (https://github.com/unitaryfoundation/decoder-challenge/actions/runs/52726794603 and https://github.com/unitaryfoundation/decoder-challenge/actions/runs/52830948884). qldpc-memory.72-12-6-low-rate gets 9,000 s on the slowest job instead, because 6,000 s on the median one would be more than that.",
+ "_serial_seconds": {
+  "surface-memory.49-1-7-erasure": {
+   "median": 0.3617,
+   "slowest": 0.4339,
+   "jobs": 5
+  },
+  "surface-memory.49-1-7-xzzx": {
+   "median": 0.116,
+   "slowest": 0.1437,
+   "jobs": 5
+  },
+  "logical-gates.50-2-5": {
+   "median": 0.1451,
+   "slowest": 0.1703,
+   "jobs": 5
+  },
+  "qldpc-memory.30-4-6-si1000": {
+   "median": 0.71,
+   "slowest": 0.9015,
+   "jobs": 10
+  },
+  "qldpc-memory.108-12-6": {
+   "median": 2.2157,
+   "slowest": 2.7651,
+   "jobs": 10
+  },
+  "qldpc-memory.48-4-7-biased": {
+   "median": 0.3601,
+   "slowest": 0.3945,
+   "jobs": 10
+  },
+  "qldpc-memory.30-4-6-erasure": {
+   "median": 2.8555,
+   "slowest": 2.9309,
+   "jobs": 10
+  },
+  "qldpc-memory.150-30-8": {
+   "median": 3.7847,
+   "slowest": 4.5561,
+   "jobs": 5
+  },
+  "qldpc-memory.72-12-6-low-rate": {
+   "median": 1.039,
+   "slowest": 1.5893,
+   "jobs": 5
+  },
+  "surface-memory.49-1-7-low-rate": {
+   "median": 0.0925,
+   "slowest": 0.0958,
+   "jobs": 5
   }
  },
- "baselines": {}
+ "shots_per_basis": {
+  "surface-memory.49-1-7-erasure": 2480,
+  "surface-memory.49-1-7-xzzx": 7750,
+  "logical-gates.50-2-5": 6200,
+  "qldpc-memory.30-4-6-si1000": 1260,
+  "qldpc-memory.48-4-7-biased": 2490
+ },
+ "cap_seconds": {
+  "surface-memory.49-1-7-erasure": 9000,
+  "surface-memory.49-1-7-xzzx": 9000,
+  "logical-gates.50-2-5": 9000,
+  "qldpc-memory.30-4-6-si1000": 9000,
+  "qldpc-memory.48-4-7-biased": 9000
+ },
+ "time_categories": {
+  "1x": {
+   "shots_per_basis": {
+    "surface-memory.49-1-7-erasure": 16580,
+    "surface-memory.49-1-7-xzzx": 51700,
+    "logical-gates.50-2-5": 41340,
+    "qldpc-memory.30-4-6-si1000": 8450,
+    "qldpc-memory.108-12-6": 2700,
+    "qldpc-memory.48-4-7-biased": 16660,
+    "qldpc-memory.30-4-6-erasure": 2100,
+    "qldpc-memory.150-30-8": 1580,
+    "qldpc-memory.72-12-6-low-rate": 5660,
+    "surface-memory.49-1-7-low-rate": 64840
+   },
+   "cap_seconds": {
+    "surface-memory.49-1-7-erasure": 9000,
+    "surface-memory.49-1-7-xzzx": 9000,
+    "logical-gates.50-2-5": 9000,
+    "qldpc-memory.30-4-6-si1000": 9000,
+    "qldpc-memory.108-12-6": 9000,
+    "qldpc-memory.48-4-7-biased": 9000,
+    "qldpc-memory.30-4-6-erasure": 9000,
+    "qldpc-memory.150-30-8": 9000,
+    "qldpc-memory.72-12-6-low-rate": 9000,
+    "surface-memory.49-1-7-low-rate": 9000
+   }
+  }
+ },
+ "_baselines": "The proposed first record of each ranked name, as a decoder of baselines/baselines.py: the one that failed least in local tests among those within the category's time on GitHub's runners (fieldnotes/2026-12-30-timing-v03-candidates.md and the four pilot notes of 2026-12-29). They become the `<name>|initial` entries of board/leaders.json.",
+ "baselines": {
+  "surface-memory.49-1-7-erasure": "ebp_pymatching",
+  "surface-memory.49-1-7-xzzx": "ebp_pymatching",
+  "logical-gates.50-2-5": "relay_n20_g010_sf",
+  "qldpc-memory.30-4-6-si1000": "relaybp",
+  "qldpc-memory.48-4-7-biased": "relaybp",
+  "surface-memory.49-1-7-erasure.1x": "ebp_pymatching",
+  "surface-memory.49-1-7-xzzx.1x": "ebp_pymatching",
+  "logical-gates.50-2-5.1x": "bplsd",
+  "qldpc-memory.30-4-6-si1000.1x": "relay_nconv5",
+  "qldpc-memory.108-12-6.1x": "relay_n3_g035_bb",
+  "qldpc-memory.48-4-7-biased.1x": "relay_nconv5",
+  "qldpc-memory.30-4-6-erasure.1x": "relay_nconv5",
+  "qldpc-memory.150-30-8.1x": "relay_n1_g035_sf",
+  "qldpc-memory.72-12-6-low-rate.1x": "relay_nconv5",
+  "surface-memory.49-1-7-low-rate.1x": "ebp_pymatching"
+ }
 }

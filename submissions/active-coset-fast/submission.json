@@ -1,0 +1,42 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.2.0",
+ "track_id": "all",
+ "task_ids": [
+  "qldpc-memory.72-12-6.1x@0.2.0",
+  "qldpc-memory.48-4-7.1x@0.2.0",
+  "qldpc-memory.102-8-6.1x@0.2.0",
+  "qldpc-memory.130-14-6.1x@0.2.0",
+  "qldpc-memory.90-4-9.1x@0.2.0",
+  "qldpc-memory.104-30-8.1x@0.2.0",
+  "color-memory.37-1-7.1x@0.2.0"
+ ],
+ "claims": [
+  "qldpc-memory.72-12-6.1x",
+  "qldpc-memory.48-4-7.1x",
+  "qldpc-memory.102-8-6.1x",
+  "qldpc-memory.130-14-6.1x",
+  "qldpc-memory.90-4-9.1x",
+  "qldpc-memory.104-30-8.1x",
+  "color-memory.37-1-7.1x"
+ ],
+ "submission_id": "active-coset-fast",
+ "authors": [
+  "@CYBELYSIA"
+ ],
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "description": "Damped extrinsic belief propagation ranks the mechanisms. Restricted relay proposals seed a bounded sum of distinct corrections by logical class.",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "b154717ed561f820853376478920561fdb388f94d018c0c50790d778ae8d3528"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/copull-ai/proofs",
+  "source_revision": "f05cbda35cb4fe36b57d6e908aa7b0447ea32719",
+  "agent_model": "GPT-6.3",
+  "agent_harness": "OpenAI coding assistant"
+ }
+}

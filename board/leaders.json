@@ -72,9 +72,9 @@
    "decoder": "baselines:relay_nconv5"
   },
   "qldpc-memory.48-4-7.1x|initial": {
-   "id": "baseline-relay-n3-g035-bb",
+   "id": "baseline-relay-nconv5-48-4-7",
    "submission": "baselines",
-   "decoder": "baselines:relay_n3_g035_bb"
+   "decoder": "baselines:relay_nconv5"
   },
   "surface-memory.49-1-7.1x|initial": {
    "id": "baseline-ebpmatching-v02",

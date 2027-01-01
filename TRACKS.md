@@ -79,6 +79,7 @@ These models are never ranked. They decide whether an entry is valid.
 | Smoke | 20 shots of `qldpc-memory.72-12-6-z-p0.004`, or of `surface-memory.49-1-7-z-p0.002` for an entry on the surface track only; an `instance_specific` entry that declares neither, or an entry on `color-memory` only, gets its first declared task | Correctly shaped output, the same output on the same shots, and permuted predictions when the shots are permuted. |
 | Out-of-suite surface code | a distance-3 unrotated surface code memory at p = 0.003, which no task contains | For a `general` entry only, unless it is on `color-memory` only: fewer failures than the all-zeros decoder. |
 | Out-of-suite qLDPC code | `[[30,4,6]]` twisted-torus bivariate bicycle code at p = 0.003, 6 rounds, both bases, not decomposed (`qldpc-memory.30-4-6-x-p0.003`, `qldpc-memory.30-4-6-z-p0.003`; 360 detectors, 4 observables; 7,740 / 7,740 mechanisms in X / Z), which no ranked task contains | For a `general` entry on `qldpc-memory` only: the same 98% on 50 faults per group and basis; from v0.2, 98% over the four groups and 90% in each. |
+| Out-of-suite qLDPC code, from v0.3 | `[[36,4,6]]` two-block group-algebra code at p = 0.003, 6 rounds, both bases, not decomposed (`qldpc-memory.36-4-6-x-p0.003`, `qldpc-memory.36-4-6-z-p0.003`; 432 detectors, 4 observables; 8,964 / 8,964 mechanisms in X / Z), which no ranked task contains | Replaces `[[30,4,6]]`, which then has ranked tasks with other noise, with the same bar. |
 | Out-of-suite color code, from v0.2 | `[[19,1,5]]` triangular 2D color code at p = 0.003, 5 rounds, both bases, not decomposed (`color-memory.19-1-5-x-p0.003`, `color-memory.19-1-5-z-p0.003`; 90 detectors, 1 observable; 3,128 / 2,788 mechanisms in X / Z), which no ranked task contains | For a `general` entry on `color-memory`: 98% over the four groups of 50 faults and 90% in each. An entry on no other track skips the check on every fault of `[[25,1,5]]` and the surface code one. |
 | Out-of-suite transversal CNOT, from v0.3 | a transversal CNOT between two `[[49,1,7]]` rotated surface codes at p = 0.003, 3 rounds before the gate and 3 after, both bases, not decomposed (`logical-gates.98-2-7-x-p0.003`, `logical-gates.98-2-7-z-p0.003`; 576 detectors, 2 observables; 9,599 / 9,599 mechanisms in X / Z), which no ranked task contains | For a `general` entry on `logical-gates`: 98% over the four groups of 50 faults and 90% in each. |
 
@@ -126,7 +127,7 @@ Those v0.2 added, with the name of each setting in [`baselines/baselines.py`](ba
 | `color-memory.37-1-7` | Relay-BP | `relay_n10_g065_sf` |
 | `qldpc-memory.72-12-6.1x` | Relay-BP | `relay_nconv5` |
 | `qldpc-memory.56-6-7.1x` | Relay-BP | `relay_nconv5` |
-| `qldpc-memory.48-4-7.1x` | Relay-BP | `relay_n3_g035_bb` |
+| `qldpc-memory.48-4-7.1x` | Relay-BP | `relay_nconv5` |
 | `surface-memory.49-1-7.1x` | EBP+PyMatching | `ebp_pymatching` |
 | `qldpc-memory.102-8-6.1x` | Relay-BP | `relay_n1_g035_sf` |
 | `qldpc-memory.130-14-6.1x` | Relay-BP | `relay_n1_g010_bb` |

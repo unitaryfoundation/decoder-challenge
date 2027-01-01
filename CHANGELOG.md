@@ -8,6 +8,17 @@ A version is frozen by the commit that sets `frozen` in `suite/suite.json`, and 
 
 Not in force. These changes apply once `version` in `suite/suite.json` is 0.3.0 or later.
 
+### Ten new tasks
+
+Drafts in `suite/next.json`, with the budgets and first records proposed for them. The figures can still change before the switch ([#314](https://github.com/unitaryfoundation/decoder-challenge/issues/314)).
+
+- **In both time categories:** erasure noise on the `[[49,1,7]]` surface code, the XZZX surface code under biased noise, a transversal CNOT, SI1000 noise on `[[30,4,6]]`, and biased noise on `[[48,4,7]]`, in the X basis only.
+- **In the 1x category only:** erasure noise on `[[30,4,6]]`, the non-CSS code `[[108,12,6]]`, the code `[[150,30,8]]`, and lower error rates on `[[72,12,6]]` and the `[[49,1,7]]` surface code.
+
+### Correctness gate
+
+- A `general` entry on `qldpc-memory` passes the out-of-suite single-fault check on `[[36,4,6]]` instead of `[[30,4,6]]`, which has ranked tasks from this version on. The bar does not change ([#314](https://github.com/unitaryfoundation/decoder-challenge/issues/314)).
+
 ### Reported-only tasks and held-out codes
 
 - A reported-only task can be open to entries of more than one track. `transversal-cnot.50-2-5`, on the qLDPC track, is also decoded by `general` entries on the `surface-memory` track. Its model is not decomposed into edges, so a matching decoder that needs that is shown as DNF there, with no other effect ([#281](https://github.com/unitaryfoundation/decoder-challenge/issues/281)).
@@ -70,6 +81,7 @@ Frozen from the start: the commit that set this version kept `frozen` ([#218](ht
 
 - The determinism check also covers official shots: each task's first shard on seed A decodes a random tenth of its shots again in a fresh container, and every prediction must be the same as in the scored run. A difference makes the entry not valid, and so does a second decode that crashes or does not finish twice ([#229](https://github.com/unitaryfoundation/decoder-challenge/issues/229)).
 - A stronger baseline pinned on a task takes over the record only where a pinned baseline still holds it, never from a significant record ([#218](https://github.com/unitaryfoundation/decoder-challenge/issues/218)).
+- On `qldpc-memory.48-4-7.1x`, Relay-BP at `relay_nconv5` has taken over the first record from `relay_n3_g035_bb` under that rule. In their official runs it failed on 1.05% of its shots against 1.26%, at 0.86 times serial BP+LSD-0's time ([#381](https://github.com/unitaryfoundation/decoder-challenge/issues/381)).
 - Early stop: if an entry fails on seed A over 10% more often than the reigning record is known to, from the record's own official results, its claim on that task ends there. The record is not decoded, and the task enters the test with p = 1. An author's first three stopped claims per task and task version use no attempt, and each later one uses one. So an author can make up to six claims instead of three, and the chance of a false record per author is at most 3.0 × 10⁻³ instead of 1.5 × 10⁻³ ([#218](https://github.com/unitaryfoundation/decoder-challenge/issues/218)).
 
 ### Time categories
