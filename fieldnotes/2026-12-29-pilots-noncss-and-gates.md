@@ -116,7 +116,7 @@ correlated mode cannot read this task's error model.
 ## What I would do next
 
 `relay_n3_g035_bb` and `relay_nconv5` have since been [timed on GitHub's runners](2026-12-30-timing-v03-candidates.md#longer-searches-at-1x).
-The first is suggested as the 1x record: the second went over the time limit in two of five jobs.
+The first is suggested as the 1x record: the second takes 1.02 times as long as BP+LSD-0, too close to the limit of 1.05.
 
 Decide which track each task belongs to. These runs do not settle that. Both tasks have since been
 [timed on GitHub's runners](2026-12-30-timing-v03-candidates.md), and both fit their time limits.
