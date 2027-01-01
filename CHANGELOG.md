@@ -12,8 +12,8 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.3.0 
 
 Drafts in `suite/next.json`, with the budgets and first records proposed for them. The figures can still change before the switch ([#314](https://github.com/unitaryfoundation/decoder-challenge/issues/314)).
 
-- **In both time categories:** erasure noise on the `[[49,1,7]]` surface code, the XZZX surface code under biased noise, a transversal CNOT, SI1000 noise on `[[30,4,6]]`, the non-CSS code `[[108,12,6]]`, and biased noise on `[[48,4,7]]`, in the X basis only.
-- **In the 1x category only:** erasure noise on `[[30,4,6]]`, the code `[[150,30,8]]`, and lower error rates on `[[72,12,6]]` and the `[[49,1,7]]` surface code.
+- **In both time categories:** erasure noise on the `[[49,1,7]]` surface code, the XZZX surface code under biased noise, a transversal CNOT, SI1000 noise on `[[30,4,6]]`, and biased noise on `[[48,4,7]]`, in the X basis only.
+- **In the 1x category only:** erasure noise on `[[30,4,6]]`, the non-CSS code `[[108,12,6]]`, the code `[[150,30,8]]`, and lower error rates on `[[72,12,6]]` and the `[[49,1,7]]` surface code.
 
 ### Correctness gate
 
