@@ -1083,6 +1083,11 @@ def reported_section(results):
                           "Reported-only tasks"))
 
 
+# What an entry may declare as provenance.kind (schemas/submission.schema.json).
+KINDS = {"original": "the author's own method", "reimplementation": "implements a published method",
+         "extension": "changes a published method, or combines it with others"}
+
+
 def entry_page(board, sid):
     e = board["entries"][sid]
     env = e["envelope"]
@@ -1147,7 +1152,7 @@ def entry_page(board, sid):
     P.append(reported_section(env.get("reported")))
     dec = e.get("declared") or {}
     prov = dec.get("provenance") if isinstance(dec.get("provenance"), dict) else {}
-    P.append("<h2>Declared by the submitter</h2><dl class=facts>"
+    P.append("<h2>Declared by the submitter</h2><p class=note>Not checked by the evaluator.</p><dl class=facts>"
              f"<dt>Authors</dt><dd>{authors_html([str(a) for a in e.get('authors', [])])}</dd>"
              f"<dt>Decoder</dt><dd><code>{esc(e.get('decoder', '-'))}</code></dd>"
              f"<dt>Description</dt><dd>{esc(dec.get('description', '-'))}</dd>")
@@ -1161,6 +1166,16 @@ def entry_page(board, sid):
     for key, label in (("agent_model", "AI model"), ("agent_harness", "AI tool")):
         if isinstance(prov.get(key), str) and prov[key]:
             P.append(f"<dt>{label}</dt><dd>{esc(prov[key])}</dd>")
+    if isinstance(prov.get("kind"), str) and prov["kind"] in KINDS:
+        P.append(f"<dt>Kind of entry</dt><dd>{KINDS[prov['kind']]}</dd>")
+    paper = prov.get("paper")
+    if isinstance(paper, str) and paper:
+        try:
+            link = safe_url(paper, allow_relative=False) if paper.startswith("https://") else None
+        except ValueError:
+            link = None
+        P.append(f"<dt>Paper</dt><dd><a href='{link}' rel=nofollow>{esc(paper)}</a></dd>" if link else
+                 f"<dt>Paper</dt><dd>{esc(paper)} (not a web link)</dd>")
     P.append("</dl>")
     if e.get("note_md"):
         P.append("<h2>Notes from the authors</h2><p class=note>Written by the authors in "

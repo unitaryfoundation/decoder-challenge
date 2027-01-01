@@ -41,6 +41,8 @@
         },
         "agent_model": {"type": "string"},
         "agent_harness": {"type": "string"},
+        "paper": {"type": "string", "pattern": "^https://[A-Za-z0-9.-]+/[A-Za-z0-9._~/?#=&%+:;,()@-]{1,300}(?![\\s\\S])"},
+        "kind": {"enum": ["original", "reimplementation", "extension"]},
         "training_data": {"type": "array", "items": {"type": "string"}}
       },
       "additionalProperties": true
