@@ -85,12 +85,15 @@ erasure tasks ([noise models](2026-12-29-pilots-noise-models.md), [non-CSS](2026
 | --- | ---: | ---: | --- |
 | Biased, `[[48,4,7]]`, p = 0.003 | 0.46 (0.43 to 0.49) | 0.73 (0.60 to 0.75) | `relay_nconv5` |
 | SI1000, `[[30,4,6]]`, p = 0.0025 | 0.53 (0.52 to 0.60) | 0.83 (0.73 to 0.94) | `relay_nconv5` |
-| Erasure, `[[30,4,6]]`, p = 0.01 | 0.60 (0.49 to 0.69) | 0.90 (0.75 to 1.05) | `relay_n3_g035_bb` |
+| Erasure, `[[30,4,6]]`, p = 0.01 | 0.60 (0.49 to 0.69) | 0.90 (0.75 to 1.05) | `relay_nconv5` |
 | Non-CSS `[[108,12,6]]`, p = 0.0035 | 0.66 (0.59 to 0.94) | 0.93 (0.88 to 1.21) | `relay_n3_g035_bb` |
 
-`relay_nconv5` had slightly fewer failures than `relay_n3_g035_bb` in the local tests on all four tasks: 333 against 352, 67 against 73,
-25 against 28, and 25 against 28. Those gaps are small enough to be chance. So it is suggested only where it stays well under the limit of
-1.05. On the erasure and non-CSS tasks its slowest job was at or over that limit, and the shorter search is the safer record.
+The limit of 1.05 applies to an entry's total time over all its shards, so one slow job does not fail it. Over the five jobs together,
+`relay_nconv5` takes 0.70 times as long as BP+LSD-0 on the biased task, 0.83 on SI1000, 0.88 on erasure and 1.02 on the non-CSS code.
+On the first three it keeps well under the limit. On the non-CSS code it is too close, so the shorter search is suggested there.
+
+`relay_nconv5` also had slightly fewer failures than `relay_n3_g035_bb` in the local tests on all four tasks: 333 against 352, 67 against
+73, 25 against 28, and 25 against 28. Those gaps are small enough to be chance.
 
 ## What I would not rank yet
 
