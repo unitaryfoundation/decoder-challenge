@@ -121,12 +121,15 @@ def test_a_retired_task_leaves_new_runs_and_keeps_its_definition_and_pins():
     for version in ("0.3.0", "0.10.0", "1.0.0"):
         assert reported.for_run(tracks, "general", [], version) == ["uneven-rates.49-1-7", "low-rate.25-1-5"]
     # A re-score of an old result looks up each of its models here (evaluate.py, _check_archive).
-    pinned = reported.manifest()
+    pinned, looked_up = reported.manifest(), set()
     for path in (ROOT / "board" / "results").glob("*.json"):
         for name, r in (json.loads(path.read_text())["envelope"].get("reported") or {}).items():
             assert name in every
-            for model in (m for pair in r["models"].values() for m in pair.values()):
-                assert pinned[model["id"]]["dem_sha256"] == model["dem_sha256"], (path.name, model["id"])
+            for pair in r["models"].values():
+                for model, key in ((pair["sampled_from"], "circuit_sha256"), (pair["decoded_with"], "dem_sha256")):
+                    assert pinned[model["id"]][key] == model[key], (path.name, model["id"])
+                    looked_up.add(name)
+    assert {e["name"] for e in LIVE["tasks"] if "retired_from" in e} <= looked_up
 
 
 def test_the_decode_takes_the_budget_of_the_suite_version(tiny, monkeypatch):
