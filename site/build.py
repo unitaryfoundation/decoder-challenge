@@ -65,6 +65,7 @@ def build(out, root=ROOT, rescore=None, pending=None, fonts=False):
         write(out, f"tasks/{name}.html", site_pages.task_page(board, name), pages)
     for sid in board["entries"]:
         write(out, f"entries/{sid}.html", site_pages.entry_page(board, sid), pages)
+        write(out, f"badges/{sid}.json", site_exports.badge_json(board, sid), pages)
     for p in board.get("pending") or []:
         sid = p["submission_id"]
         write(out, f"entries/{sid}.html", site_pages.pending_entry_page(board, p), pages)
@@ -74,7 +75,7 @@ def build(out, root=ROOT, rescore=None, pending=None, fonts=False):
     write(out, "feed.xml", site_exports.feed_xml(board), pages)
     write(out, "robots.txt", site_exports.robots_txt(), pages)
     write(out, "llms.txt", site_exports.llms_txt(board), pages)
-    write(out, "sitemap.xml", site_exports.sitemap_xml(pages, site_exports.page_dates(board)), [])
+    write(out, "sitemap.xml", site_exports.sitemap_xml([*pages, "feed.xml"], site_exports.page_dates(board)), [])
     # GitHub Pages must serve files as they are, including names with dots.
     (out / ".nojekyll").write_text("")
     return board

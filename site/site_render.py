@@ -169,6 +169,7 @@ def head(title, rel="", page_properties=None, path=None, description=None):
             discovery_meta(title, path, description or SITE_DESCRIPTION) if path is not None else "",
             share_image_meta(),
             f'<link rel=icon type="image/svg+xml" href="{rel}favicon.svg">',
+            f'<link rel="alternate" type="application/rss+xml" title="{SITE_NAME} official results" href="{SITE_URL}/feed.xml">',
             f'<link rel=stylesheet href="{rel}style.css">',
             plausible_snippet(page_properties),
             '</head><body><a class=skip href="#main">Skip to content</a>',
@@ -391,6 +392,7 @@ def page_footer(rel=""):
         f'<a href="{rel}faq.html">FAQ</a>'
         f'<a href="{rel}leaderboard.json">leaderboard.json</a>'
         f'<a href="{rel}leaderboard.csv">leaderboard.csv</a>'
+        f'<a href="{rel}feed.xml">RSS</a>'
         f'<a href="{rel}references.html">References</a>'
         f'<a href="{rel}fieldnotes.html">Fieldnotes</a>'
         "</nav></div>"
