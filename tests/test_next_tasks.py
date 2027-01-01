@@ -29,6 +29,8 @@ def switched():
         for key in ("shots_per_basis", "cap_seconds"):
             to[key].update(new[key])
     s.update({k: v for k, v in NEXT.items() if k.startswith("out_of_suite")})
+    gate = {i for k, v in s.items() if k.startswith("out_of_suite") for i in v}
+    s["tasks"] = [t for t in s["tasks"] if t["role"] != "out_of_suite" or t["id"] in gate]
     return s
 
 
@@ -54,6 +56,23 @@ def test_every_ranked_name_has_a_budget_a_cap_and_a_first_record_and_nothing_els
     for category, source in (("10x", NEXT), ("1x", NEXT["time_categories"]["1x"])):
         tasks = {categories.task_of(n) for n in NEW if categories.category_of(n) == category}
         assert set(source["shots_per_basis"]) == set(source["cap_seconds"]) == tasks
+
+
+def test_no_out_of_suite_code_is_ranked_or_held_out():
+    """Or an entry made for the ranked codes alone could pass its check. A decoder can tell a model by its size, so that
+    must be a new one too."""
+    s, sizes = switched(), {}
+    for f in ("tasks/MANIFEST.json", "NEXT_MANIFEST.json", "HELD_OUT_MANIFEST.json"):
+        sizes.update({i: (m["detectors"], m["observables"]) for i, m in
+                      json.loads((ROOT / "suite" / f).read_text())["tasks"].items()})
+    gate = [t for t in s["tasks"] if t["role"] == "out_of_suite"]
+    ranked = [t for t in s["tasks"] if t["role"] in ("scored", "reference")]
+    held_out = {c["code"] for c in json.loads((ROOT / "suite" / "held_out.json").read_text())["codes"]}
+    assert {t["id"] for t in gate} == {i for k, v in s.items() if k.startswith("out_of_suite") for i in v}
+    assert not {t["code"] for t in gate} & ({t["code"] for t in ranked} | held_out)
+    known = {t["id"] for t in gate}
+    assert not {sizes[i] for i in known} & {size for i, size in sizes.items() if i in {t["id"] for t in ranked} or
+                                            i.split(".", 1)[1].rsplit("-", 2)[0] in held_out}
 
 
 @pytest.mark.parametrize("name", NEW)

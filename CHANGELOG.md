@@ -15,6 +15,10 @@ Drafts in `suite/next.json`, with the budgets and first records proposed for the
 - **In both time categories:** erasure noise on the `[[49,1,7]]` surface code, the XZZX surface code under biased noise, a transversal CNOT, SI1000 noise on `[[30,4,6]]`, the non-CSS code `[[108,12,6]]`, and biased noise on `[[48,4,7]]`, in the X basis only.
 - **In the 1x category only:** erasure noise on `[[30,4,6]]`, the code `[[150,30,8]]`, and lower error rates on `[[72,12,6]]` and the `[[49,1,7]]` surface code.
 
+### Correctness gate
+
+- A `general` entry on `qldpc-memory` passes the out-of-suite single-fault check on `[[36,4,6]]` instead of `[[30,4,6]]`, which has ranked tasks from this version on. The bar does not change ([#314](https://github.com/unitaryfoundation/decoder-challenge/issues/314)).
+
 ### Reported-only tasks and held-out codes
 
 - A reported-only task can be open to entries of more than one track. `transversal-cnot.50-2-5`, on the qLDPC track, is also decoded by `general` entries on the `surface-memory` track. Its model is not decomposed into edges, so a matching decoder that needs that is shown as DNF there, with no other effect ([#281](https://github.com/unitaryfoundation/decoder-challenge/issues/281)).
