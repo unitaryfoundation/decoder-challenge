@@ -85,7 +85,8 @@ def leaderboard_rows(board, *, include_rescore=False):
             ci = po.get("wilson95") or [None, None]
             per = {_basis(t): b for t, b in (cl.get("bases") or {}).items()}
             row = {
-                "task": task, "task_version": e.get("task_version"),
+                "task": task,
+                "task_version": (e["envelope"].get("task_versions") or {}).get(task) or e.get("task_version"),
                 "label": result_label(e, task) or default_label,
                 "submission_id": sid, "training_regime": e["training_regime"],
                 "baseline": bool(e.get("baseline")), "valid": is_valid(e, task),

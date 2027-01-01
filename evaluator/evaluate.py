@@ -216,15 +216,8 @@ def environment(image):
 
 
 def task_version(name, s=None):
-    """A ranked task's version: its own `version` in suite.json when set, otherwise the suite's.
-
-    RULES.md counts attempts per task and task version, and a later change to one task becomes a new
-    version of that task alone, so its attempt counts reset and no other task's do."""
-    s, name = s or suite(), categories.task_of(name)
-    own = {t["version"] for t in s["tasks"] if t["id"].rsplit("-", 2)[0] == name and t.get("version")}
-    if len(own) > 1:
-        raise SystemExit(f"{name}: its two bases carry different versions in suite.json")
-    return own.pop() if own else s["version"]
+    """A ranked task's version (evaluator/categories.py)."""
+    return categories.task_version(s or suite(), name)
 
 
 def task_pair(name):

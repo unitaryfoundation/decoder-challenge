@@ -108,7 +108,8 @@ def test_what_is_tuned_and_timed_is_the_task_of_the_suite(color):
         for code, p in cells:
             for basis in "XZ":
                 t = scout.task(code, basis, p)
-                assert {**t, "role": "scored"} == tasks[t["id"]]
+                ranked = {k: v for k, v in tasks[t["id"]].items() if k != "version"}  # it says nothing of the circuit
+                assert {**t, "role": "scored"} == ranked
     assert scout.plan("confirm") == []  # until the scout stage has picked
 
 

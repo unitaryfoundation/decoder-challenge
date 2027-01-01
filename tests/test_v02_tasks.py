@@ -22,7 +22,9 @@ V01 = json.loads((ROOT / "tests" / "data" / "suite-0.1.0.json").read_text())
 MANIFEST = ROOT / "suite" / "tasks" / "MANIFEST.json"
 PINNED = json.loads(MANIFEST.read_text())
 KEPT = set(V01["shots_per_basis"])  # the v0.1 tasks
-ADDED = [t for t in SUITE["tasks"] if t not in V01["tasks"]]
+# Without their version, which says under which suite version a task was last changed, and nothing of its circuits.
+TASKS = [{k: v for k, v in t.items() if k != "version"} for t in SUITE["tasks"]]
+ADDED = [t for t in TASKS if t not in V01["tasks"]]
 RANKED = [t for t in ADDED if t["role"] == "scored"]
 NAMES = {t["id"].rsplit("-", 2)[0] for t in RANKED}
 COLOR = "color-memory.37-1-7"
@@ -32,12 +34,17 @@ FIRST = {k.removesuffix("|initial"): v["decoder"].removeprefix("baselines:") for
 
 def test_nothing_of_v0_1_changed():
     """A v0.1 task keeps its circuits, its 10x budget and cap, and its first record."""
-    assert SUITE["tasks"][:len(V01["tasks"])] == V01["tasks"] and SUITE["frozen"] and SUITE["source"] == V01["source"]
+    assert TASKS[:len(V01["tasks"])] == V01["tasks"] and SUITE["frozen"] and SUITE["source"] == V01["source"]
     for k in ("shots_per_basis", "cap_seconds"):
         assert {n: SUITE[k][n] for n in KEPT} == V01[k]
     before = json.loads((ROOT / "tests" / "data" / "leaders-0.1.0.json").read_text())["leaders"]
     # The same decoders, under the ids of their v0.2 entries.
     assert {k: LEADERS[k] for k in before} == {k: {**v, "id": v["id"] + "-v02"} for k, v in before.items()}
+
+
+def test_every_ranked_task_states_its_version_and_no_other_does():
+    for t in SUITE["tasks"]:
+        assert t.get("version") == ("0.2.0" if t["role"] in ("scored", "reference") else None), t["id"]
 
 
 def test_the_manifest_pins_exactly_the_tasks_from_the_suites_source():
