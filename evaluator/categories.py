@@ -83,10 +83,11 @@ def check_names(tasks):
         if t["id"] != name + end or not re.fullmatch(re.escape(plain) + "(-[a-z0-9]+)*", name):
             raise SystemExit(f"{t['id']}: a task's id must be {plain}{end}, or {plain}-<variant>{end} with a variant of "
                              "lowercase letters, digits and hyphens")
-        other = seen.setdefault((name, t["basis"]), t["id"])
-        if other != t["id"]:
+        other = seen.get((name, t["basis"]))
+        if other:
             raise SystemExit(f"{t['id']} and {other} would both be named {name}: add a variant to the id of the new one, "
                              f"such as {name}-<variant>{end}")
+        seen[name, t["basis"]] = t["id"]
 
 
 def ranked(suite):

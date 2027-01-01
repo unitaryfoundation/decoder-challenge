@@ -486,9 +486,11 @@ def test_a_variant_of_a_ranked_code_is_a_task_of_its_own(monkeypatch):
         assert not {t["id"] for t in evaluate.task_pair(name)} & {t["id"] for v in VARIANTS for t in variant(*v)}
 
 
-@pytest.mark.parametrize("track, code, p", [("qldpc-memory", "72-12-6", 0.003), ("qldpc-memory", "30-4-6", 0.0025)])
+@pytest.mark.parametrize("track, code, p", [("qldpc-memory", "72-12-6", 0.003), ("qldpc-memory", "30-4-6", 0.0025),
+                                            ("qldpc-memory", "72-12-6", 0.004)])
 def test_two_tasks_with_one_name_are_refused(track, code, p):
-    """The first has a ranked task already, the second a gate model."""
+    """The first has a ranked task already, the second a gate model. The third has the ranked task's own rate, as a task
+    with other noise could, so even its ids are taken."""
     s = json.loads((ROOT / "suite" / "suite.json").read_text())
     s["tasks"] += variant(track, code, "", p)
     with pytest.raises(SystemExit, match="would both be named"):
