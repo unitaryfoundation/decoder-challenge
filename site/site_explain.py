@@ -165,7 +165,8 @@ def glossary(board):
         ("lfr", "Block LFR", "The block logical failure rate: the fraction of shots in which any logical observable is "
          "predicted wrongly.", "It is pooled over the X and Z memory bases, and it is the only ranked number. Lower is better."),
         ("basis", "Basis", "Whether the memory experiment protects the logical X or the logical Z operators.",
-         "Every task runs in both, with the same number of shots in each."),
+         "Every task runs in both, with the same number of shots in each." if all(len(t["bases"]) > 1 for t in board["tasks"].values())
+         else "A task runs in both, with the same number of shots in each, unless its page says it has one."),
         ("shard", "Shard", "One of the independent jobs that share the shots of a task.",
          f"A claimed task is decoded in {suite.get('shards', 1)} shards on each of seeds A and B, each with fresh shots, and a seed's counts are pooled."),
         ("regime", "Regime", "Whether a decoder is general, or was tuned or trained on these tasks (instance-specific).",

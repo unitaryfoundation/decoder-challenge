@@ -14,6 +14,10 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.3.0 
 - Two slow reported-only tasks get three times the shots, and the reference decoder 30 minutes for them instead of 10: 600 shots per basis on `noncss-memory.108-12-6` and 1,350 on `si1000.30-4-6` ([#296](https://github.com/unitaryfoundation/decoder-challenge/issues/296)).
 - Each held-out `qldpc-memory` code has a shot budget of its own, sized to its speed: 100 to 1,000 shots per basis instead of 200 for all, about 550 on average. The time limits do not change ([#296](https://github.com/unitaryfoundation/decoder-challenge/issues/296)).
 
+### Tasks with one basis
+
+- A ranked task can have one memory basis instead of two, for noise under which the other basis hardly ever fails. Its failure rate is over the shots of that basis, and the single-shot times take 1,000 of them. No existing task changes ([#398](https://github.com/unitaryfoundation/decoder-challenge/issues/398)).
+
 ### Task names
 
 - One code can have more than one ranked task, such as at another rate or with other noise. The new task's name says what is different after the code, and two tasks with one name are refused. No existing name changes ([#397](https://github.com/unitaryfoundation/decoder-challenge/issues/397)).

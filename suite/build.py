@@ -329,7 +329,7 @@ def source_circuit(task, board, commit):
 
 # Every key a task may have. The last ones are optional: see the module docstring.
 TASK_KEYS = {"id", "track", "code", "basis", "p", "role", "redundancy", "noise", "source", "dem_options", "emlint",
-             "time_categories"}  # the last is the evaluator's (evaluator/categories.py), not the builder's
+             "time_categories", "only_basis"}  # the last two are the evaluator's (evaluator/categories.py), not the builder's
 OVERRIDES = {"circuit_role", "profile", "extra_checks"}
 
 
