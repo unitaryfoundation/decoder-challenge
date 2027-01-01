@@ -22,6 +22,10 @@ Not in force. These changes apply once `version` in `suite/suite.json` is 0.3.0 
 
 - One code can have more than one ranked task, such as at another rate or with other noise. The new task's name says what is different after the code, and two tasks with one name are refused. No existing name changes ([#397](https://github.com/unitaryfoundation/decoder-challenge/issues/397)).
 
+### The logical-gates track
+
+- A new track, `logical-gates`, for a logical gate between two codes. A `general` entry on it is also tested on a transversal CNOT between two distance-7 surface codes, which is in no ranked task. Its tasks have no per-round failure rate and no quop proxy, because those describe a memory ([#399](https://github.com/unitaryfoundation/decoder-challenge/issues/399)).
+
 ### Time categories
 
 - On a 1x budget under 650 shots per basis, the calibration decodes at least 100 shots per basis instead of 300, so that a slower code fits in one job. No task of version 0.2 has so small a 1x budget, and the 10x cap does not change ([#296](https://github.com/unitaryfoundation/decoder-challenge/issues/296)).

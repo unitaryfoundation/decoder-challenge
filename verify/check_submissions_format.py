@@ -60,7 +60,8 @@ ENVELOPE_FILE = "submission.json"
 CHALLENGE_ID = "qec.decoder"
 RESULTS = os.path.join(ROOT, "board", "results")  # the trusted checkout's, never the submitted tree's
 REGIMES = ("general", "instance_specific")
-TRACKS = ("qldpc-memory", "surface-memory", "color-memory")  # color-memory has tasks from suite version 0.2
+TRACKS = ("qldpc-memory", "surface-memory", "color-memory",  # color-memory has tasks from suite version 0.2
+          "logical-gates")  # and logical-gates from 0.3
 ALL_TRACKS = "all"
 MAX_ENVELOPE_BYTES = 256 * 1024
 MAX_MODULE_BYTES = 1_000_000

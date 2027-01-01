@@ -1,7 +1,46 @@
 {
- "about": "Ranked tasks waiting for the next suite version (issue #314). suite.json is frozen, so they are prepared here: `tasks`, `shots_per_basis`, `cap_seconds` and `time_categories` have suite.json's own form, and move there when the version switches. `baselines` names a proposed first record for each ranked name. Nothing here is in force.",
+ "about": "Ranked tasks waiting for the next suite version (issue #314). suite.json is frozen, so they are prepared here: `tasks`, `shots_per_basis`, `cap_seconds` and `time_categories` have suite.json's own form, and move there when the version switches. `baselines` names a proposed first record for each ranked name. Nothing here is in force. Models of the correctness gate that the next version adds wait here too, with the role `out_of_suite` and the list suite.json will name them in.",
  "version": "0.3.0",
- "tasks": [],
+ "out_of_suite_gate_tasks": [
+  "logical-gates.98-2-7-x-p0.003",
+  "logical-gates.98-2-7-z-p0.003"
+ ],
+ "tasks": [
+  {
+   "id": "logical-gates.98-2-7-x-p0.003",
+   "track": "logical-gates",
+   "code": "98-2-7",
+   "basis": "X",
+   "p": 0.003,
+   "role": "out_of_suite",
+   "source": {
+    "generator": "transversal_cnot:surface_x",
+    "distance": 7,
+    "before": 3,
+    "after": 3
+   },
+   "emlint": {
+    "circuit_role": "transversal_cnot"
+   }
+  },
+  {
+   "id": "logical-gates.98-2-7-z-p0.003",
+   "track": "logical-gates",
+   "code": "98-2-7",
+   "basis": "Z",
+   "p": 0.003,
+   "role": "out_of_suite",
+   "source": {
+    "generator": "transversal_cnot:surface_z",
+    "distance": 7,
+    "before": 3,
+    "after": 3
+   },
+   "emlint": {
+    "circuit_role": "transversal_cnot"
+   }
+  }
+ ],
  "shots_per_basis": {},
  "cap_seconds": {},
  "time_categories": {
