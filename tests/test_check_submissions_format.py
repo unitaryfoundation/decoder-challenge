@@ -7,6 +7,7 @@
 import hashlib
 import io
 import json
+import pathlib
 import subprocess
 
 import numpy as np
@@ -121,11 +122,25 @@ def test_a_module_that_does_not_parse_is_refused_without_running_it(tmp_path):
     assert any("decoder.py does not parse" in p for p in found)
 
 
-def test_an_imported_or_star_imported_attribute_is_accepted(tmp_path):
+def test_the_decoder_may_be_imported_by_name_but_not_by_a_star(tmp_path):
     reexport = b"from ._impl import Fast as MyDecoder\n"
     assert problems(tmp_path / "a", env=envelope(module=reexport), files={"decoder.py": reexport}) == []
     star = b"from _impl import *\n"
-    assert problems(tmp_path / "b", env=envelope(module=star), files={"decoder.py": star}) == []
+    found = problems(tmp_path / "b", env=envelope(module=star), files={"decoder.py": star})
+    assert found == ["decoder.py binds no top-level 'MyDecoder' by name (a star import does not count)"]
+    both = star + b"MyDecoder = Fast\n"
+    assert problems(tmp_path / "c", env=envelope(module=both), files={"decoder.py": both}) == []
+
+
+def test_a_helper_module_is_parsed_and_read_like_the_decoder_module(tmp_path):
+    files = {"decoder.py": MODULE, "a.py": b"def (:\n", "b.py": b"X = 1\nexec('X = 2')\n"}
+    found = problems(tmp_path, files=files)
+    assert [p.split(":")[0] for p in found] == ["a.py does not parse", "b.py line 2 calls exec()"], found
+
+
+def test_every_merged_submission_passes():
+    dirs = sorted(d for d in pathlib.Path(F.ROOT, "submissions").iterdir() if d.is_dir())
+    assert dirs and {d.name: why for d in dirs if (why := F.check_dir(str(d), F.ranked_tasks()))} == {}
 
 
 def test_weights_over_ten_megabytes_in_total_are_refused(tmp_path):

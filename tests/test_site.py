@@ -310,6 +310,8 @@ def test_entry_page_shows_measured_derived_and_both_seeds(tmp_path):
     assert "<dt>Seed B, reigning record</dt><dd>1.50% (30 / 2,000)</dd>" in entry
     assert "<dt>Seed B p-value</dt><dd>3.40e-03</dd>" in entry and "<dd>significant record</dd>" in entry
     assert "href='https://example.org/r'>this official run</a>" in entry
+    # The rules people check at review are named with the declared facts, never as a ticked check.
+    assert entry.index("Declared by the submitter") < entry.index("People check these rules when they review")
 
 
 def test_entry_page_shows_the_per_basis_condition_only_where_it_was_judged(tmp_path):

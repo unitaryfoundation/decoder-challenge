@@ -1162,6 +1162,9 @@ def entry_page(board, sid):
         if isinstance(prov.get(key), str) and prov[key]:
             P.append(f"<dt>{label}</dt><dd>{esc(prov[key])}</dd>")
     P.append("</dl>")
+    P.append("<p class=note>People check these rules when they review the pull request, not the evaluator: any neural "
+             "network is readable in the entry's Python, weight files hold only parameters and lookup tables, and the "
+             "declared training regime fits the method.</p>")
     if e.get("note_md"):
         P.append("<h2>Notes from the authors</h2><p class=note>Written by the authors in "
                  f"<a href='{REPO}/notes/{esc(sid)}.md'>notes/{esc(sid)}.md</a>; not checked by the evaluator."
