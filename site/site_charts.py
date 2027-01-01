@@ -5,7 +5,7 @@
 #     initial reigning record and steps only at non-draft significant records, every entry is a dot, and each pinned
 #     baseline's LFR is a dashed reference line with labels kept apart; a zero LFR sits on the axis floor; round-rate ticks
 #     with a finer fallback and the range's ends labelled when they still give fewer than two; the chart of LFR
-#     against decoding time and the interval strips are this board's own
+#     against decoding time, its Pareto frontier and the interval strips are this board's own
 """Small inline SVG charts: a task's reigning record after each result, LFR against decoding time, and a table row's interval.
 
 The record chart's line starts at the initial reigning record and steps only at a significant
@@ -195,25 +195,37 @@ def interval_strip(rate, interval, band, scale, label):
 
 
 TIME_PAD_R = 24
-CAP_MULTIPLE = 10  # RULES.md, "Time cap". Serial BP+LSD-0's own time, at 1, is where the 1x category ends
 MAX_LABELS = 8
 CHAR_W = 6.5  # px, a generous width for one character of a dot's name
 
 
-def time_svg(points, label):
+def pareto_frontier(points):
+    """The points that no other one matches or beats on both time and LFR, from fastest to slowest.
+
+    `points` are those of `time_svg`. Of several points with the same time and LFR, the first is kept."""
+    front = []
+    for p in sorted(points, key=lambda p: p[2:]):
+        if not front or p[3] < front[-1][3]:
+            front.append(p)
+    return front
+
+
+def time_svg(points, label, cap=None):
     """An SVG of pooled LFR against decoding time, or "" when there is no point to draw.
 
     `points` lists (name, kind, time as a multiple of serial BP+LSD-0, pooled LFR); `kind` is "baseline",
     "general" or "instance_specific" and sets the dot's style. Both axes are logarithmic, and the time
-    axis always reaches from 1 to the cap. Every dot has its figures as a tooltip. Up to MAX_LABELS dots
-    are all named; above that, only those that no other dot beats on both time and LFR.
+    axis always shows 1 and, when it is given, the time cap `cap`. Every dot has its figures as a tooltip.
+    Up to MAX_LABELS dots are all named; above that, only those that no other dot beats on both time and
+    LFR. With two dots or more, a stepped line through `pareto_frontier` marks the edge of the area where
+    some dot is at least as fast and fails at most as often.
     """
     points = [(str(s), kind, float(m), float(v)) for s, kind, m, v in points if _finite(v) and _finite(m) and m > 0]
     if not points:
         return ""
     w = WIDTH - PAD_L - TIME_PAD_R
     lo = math.log10(min(1, *(m for _, _, m, _ in points))) - 0.12
-    hi = math.log10(max(CAP_MULTIPLE, *(m for _, _, m, _ in points))) + 0.04
+    hi = math.log10(max(cap or 1, *(m for _, _, m, _ in points))) + 0.04
 
     def sx(m):
         return PAD_L + w * (math.log10(m) - lo) / (hi - lo)
@@ -223,9 +235,15 @@ def time_svg(points, label):
     out = _open_svg(label) + axis
     for m in _ticks(lo, hi):
         out.append(f"<text x={sx(m):.1f} y={HEIGHT - 12} text-anchor=middle>{m:g}&times;</text>")
-    for m, text, gap, anchor in ((1, "serial BP+LSD-0", 5, "start"), (CAP_MULTIPLE, "time cap", -5, "end")):
+    # The name of the line at 1 goes on its left where it fits there, clear of the cap's.
+    beside = (-5, "end") if sx(1) - PAD_L > CHAR_W * len("serial BP+LSD-0") + 5 else (5, "start")
+    for m, text, (gap, anchor) in ((1, "serial BP+LSD-0", beside), *([(cap, "time cap", (-5, "end"))] if cap else [])):
         out.append(f"<line class=base x1={sx(m):.1f} y1={PAD_T} x2={sx(m):.1f} y2={bottom} />"
                    f"<text class=basel x={sx(m) + gap:.1f} y={PAD_T + 8} text-anchor={anchor}>{text}</text>")
+    if len(points) > 1:
+        front = pareto_frontier(points)
+        steps = "".join(f" H{sx(m):.1f} V{sy(v):.1f}" for _, _, m, v in front)
+        out.append(f'<path class=front d="M{sx(front[0][2]):.1f},{PAD_T}{steps} H{PAD_L + w}" />')
     for name, kind, m, v in points:
         out.append(f'<circle class="pt {kind}" cx={sx(m):.1f} cy={sy(v):.1f} r=4.5>'
                    f"<title>{html.escape(name)}: LFR {_rate(v)}, {m:.3g}&times; serial BP+LSD-0</title></circle>")

@@ -330,7 +330,7 @@ def feed_xml(board):
 def page_dates(board):
     """{page: the day of the last result it shows}, for the pages whose content follows the results."""
     dates = {f"entries/{sid}.html": e.get("result_date") for sid, e in board["entries"].items()}
-    dates.update(dict.fromkeys(("index.html", "significant-records.html", "attempts.html"), board["updated"]))
+    dates.update(dict.fromkeys(("index.html", "significant-records.html", "compare.html", "attempts.html"), board["updated"]))
     for task in board["tasks"]:
         dates[f"tasks/{task}.html"] = max((e["result_date"] for e in board["entries"].values() if e.get("result_date")
                                            and task in (e["envelope"].get("tasks") or {})), default=None)
@@ -355,6 +355,7 @@ def llms_txt(board):
              f"- Leaderboard data: {SITE_URL}/leaderboard.json (includes `reported_only` and `held_out`) and {SITE_URL}/leaderboard.csv (ranked table)",
              f"- RSS feed: {SITE_URL}/feed.xml",
              f"- Per-entry badge JSON (shields.io endpoint): {SITE_URL}/badges/<submission_id>.json",
+             f"- Entries of one task side by side: {SITE_URL}/compare.html",
              f"- Rules: {SITE_URL}/rules.html",
              f"- Fieldnotes: {SITE_URL}/fieldnotes.html",
              f"- Source and submissions: {REPO_ROOT}", "", "## Tasks", ""]

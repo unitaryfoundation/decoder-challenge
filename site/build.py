@@ -18,6 +18,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import site_assets  # noqa: E402
+import site_compare  # noqa: E402
 import site_exports  # noqa: E402
 import site_fieldnotes  # noqa: E402
 import site_fonts  # noqa: E402
@@ -52,6 +53,7 @@ def build(out, root=ROOT, rescore=None, pending=None, fonts=False):
     write(out, "index.html", site_pages.home_page(board), pages)
     write(out, "rules.html", site_pages.rules_page(board), pages)
     write(out, "significant-records.html", site_pages.significant_records_page(board), pages)
+    write(out, "compare.html", site_compare.compare_page(board), pages)
     write(out, "attempts.html", site_pages.attempts_page(board), pages)
     write(out, "faq.html", site_pages.faq_page(board), pages)
     write(out, "glossary.html", site_pages.glossary_page(board), pages)
