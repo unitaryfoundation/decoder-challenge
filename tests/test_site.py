@@ -600,6 +600,26 @@ def test_multi_author_attempt_count_is_max_per_author(tmp_path):
     assert rows["a1"] == 1 and rows["b1"] == 1 and rows["ab2"] == 2
 
 
+def test_the_attempts_page_shows_what_each_author_has_left(tmp_path):
+    root = tree(tmp_path)
+    version = site_data.categories.task_version(json.loads((root / "suite" / "suite.json").read_text()), SURF)
+
+    def row(sid, authors, **extra):
+        return {"submission_id": sid, "task_version": version, "label": "official", "authors": authors, "claims": [SURF],
+                "training_regime": "general", "significant_records": [], "run_url": "https://example.org/r", **extra}
+
+    (root / "board" / "attempts.json").write_text(json.dumps({"attempts": [
+        row("a1", ["@Alice"]), row("a2", ["@alice", "@bob"]), row("a3", ["@bob"], stopped_early=[SURF]),
+        row("c1", ["@carol"], label="draft"), row("d1", ["@dave"], task_version="0.0.1"),
+        row("e1", ["@erin"], uses_attempt=False)]}))
+    build.build(tmp_path / "out", root=root)
+    left = site_pages.attempts_left(site_data.load_board(root))
+    # Alice's two spellings are one author. Drafts, other task versions and free reruns count for nothing.
+    assert left == [("@Alice", SURF, 1, 3), ("@bob", SURF, 2, 2)]
+    page = read(tmp_path, "attempts.html").split("id=left", 1)[1]
+    assert "1 of 3" in page and "2 of 3" in page and "@carol" not in page
+
+
 def test_single_fault_gate_pass_rates_are_published_on_board(tmp_path):
     root = tree(tmp_path)
     gate = {
