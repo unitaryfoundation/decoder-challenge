@@ -119,3 +119,7 @@ Changes to the challenge itself (the evaluator, the runner, the suite, the basel
 Cite the challenge as [`CITATION.cff`](CITATION.cff) gives, and name the commit or date you read the board at, since the board changes with every merged pull request. Cite an entry by its `submissions/<id>/` path. Say so when a result you cite is labelled draft.
 
 Licensed under the [Apache License 2.0](LICENSE).
+
+## Fieldnotes
+
+Negative results, failed literature reimplementations and off-board pilot runs live in [`fieldnotes/`](fieldnotes/) and are published on the board under `fieldnotes.html`. They are author text, never evaluated or verified by the official evaluator; see [`CONTRIBUTING.md`](CONTRIBUTING.md) for the format.

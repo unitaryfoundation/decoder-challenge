@@ -162,6 +162,7 @@ rate, the number of failures, and the time relative to BP+LSD-0:
 
 ## What I would do next
 
-Time `relay_n3_g035_bb` and `relay_nconv5` on GitHub's runners, on the biased, SI1000 and qLDPC erasure tasks.
+`relay_n3_g035_bb` and `relay_nconv5` have since been [timed on GitHub's runners](2026-12-30-timing-v03-candidates.md#longer-searches-at-1x) on the
+biased, SI1000 and qLDPC erasure tasks. The first is suggested on the erasure task, the second on the other two.
 
 The tasks have since been [timed on GitHub's runners](2026-12-30-timing-v03-candidates.md). All fit their time limits.

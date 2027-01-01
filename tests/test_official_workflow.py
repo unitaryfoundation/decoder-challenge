@@ -619,9 +619,9 @@ def test_contributing_documents_the_maintainers_approval_of_a_results_pull_reque
 
 # The prepare job's guards, run through bash as the runner runs them, with a fake gh.
 
-def step_script(marker):
-    """The `run: |` block of the prepare step whose `- name:` or `- id:` line is ``marker``."""
-    lines = job("prepare").splitlines()
+def step_script(marker, of="prepare"):
+    """The `run: |` block of the step of job ``of`` whose `- name:` or `- id:` line is ``marker``."""
+    lines = job(of).splitlines()
     start = next(i for i, line in enumerate(lines) if line.strip() == marker)
     run = next(i for i in range(start, len(lines)) if lines[i].strip() == "run: |")
     indent = len(lines[run + 1]) - len(lines[run + 1].lstrip())
@@ -696,6 +696,44 @@ def test_any_run_waits_for_an_open_result_of_its_own_id(tmp_path, claims):
     assert code == 0, out
     code, out, _ = run_guard(tmp_path, claims, [*near, _results_pr(82, "my-decoder")])
     assert code == 1 and "#82 results/my-decoder-123" in out and "#80" not in out and "#81" not in out
+
+
+PUBLISHED_STEP = "- name: this run has not published its result yet"
+
+
+def run_published_guard(tmp_path, prs, fail=False):
+    (tmp_path / "bin").mkdir()
+    gh = tmp_path / "bin" / "gh"
+    gh.write_text(FAKE_GH)
+    gh.chmod(0o755)
+    env = dict(os.environ, PATH=f"{tmp_path / 'bin'}:{os.environ['PATH']}", GH_TOKEN="t", GITHUB_REPOSITORY="o/r",
+               GITHUB_RUN_ID="123", SID="my-decoder", FAKE_PRS=json.dumps(prs), FAKE_LOG=str(tmp_path / "gh.log"),
+               FAKE_FAIL="1" if fail else "")
+    p = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step_script(PUBLISHED_STEP, "publish")], env=env,
+                       cwd=tmp_path, capture_output=True, text=True)
+    return p.returncode, p.stdout, (tmp_path / "gh.log").read_text()
+
+
+@needs_jq
+@pytest.mark.parametrize("fork, refused", [(False, True), (True, False)])
+def test_publish_stops_when_this_run_has_a_results_pull_request(tmp_path, fork, refused):
+    code, out, log = run_published_guard(tmp_path, [{"number": 82, "isCrossRepository": fork}])
+    assert code == refused and ("#82" in out) == refused, out
+    assert "--head results/my-decoder-123 " in log and "--state all" in log
+
+
+@needs_jq
+def test_publish_goes_on_when_this_run_has_no_results_pull_request(tmp_path):
+    # Also a rerun after publish itself failed: the archive may be there, but no result names it yet.
+    code, out, _ = run_published_guard(tmp_path, [])
+    assert code == 0, out
+
+
+def test_the_published_guard_fails_closed_and_runs_before_the_archive_is_replaced(tmp_path):
+    code, out, _ = run_published_guard(tmp_path, [], fail=True)
+    assert code == 1 and "failing closed" in out
+    publish = job("publish")
+    assert publish.index(PUBLISHED_STEP) < publish.index("official.py archive") < publish.index("gh release upload")
 
 
 def _group(unclaimed, sid):

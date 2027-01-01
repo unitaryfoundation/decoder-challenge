@@ -1,21 +1,90 @@
 {
  "_comment": "The reigning record of each (task, training_regime). It starts as the task's best pinned baseline (the 'initial' entry) and changes only when a significant record is accepted. The initial entries are the baselines the confirm stage of the baseline-strength check pinned on each task, and the freeze of version 0.1.0 kept them. Version 0.2.0 added those of its new tasks and of the 1x time category, picked by tuning runs (CHANGELOG.md, 0.2.0).",
  "leaders": {
-  "qldpc-memory.72-12-6|initial": {"id": "baseline-relaybp-v02", "submission": "baselines", "decoder": "baselines:relaybp"},
-  "qldpc-memory.56-6-7|initial": {"id": "baseline-relaybp-v02", "submission": "baselines", "decoder": "baselines:relaybp"},
-  "qldpc-memory.48-4-7|initial": {"id": "baseline-relaybp-v02", "submission": "baselines", "decoder": "baselines:relaybp"},
-  "surface-memory.49-1-7|initial": {"id": "baseline-ebpmatching-v02", "submission": "baselines", "decoder": "baselines:ebp_pymatching"},
-  "qldpc-memory.102-8-6|initial": {"id": "baseline-relay-n30-g010-sf", "submission": "baselines", "decoder": "baselines:relay_n30_g010_sf"},
-  "qldpc-memory.130-14-6|initial": {"id": "baseline-relaybp-v02", "submission": "baselines", "decoder": "baselines:relaybp"},
-  "qldpc-memory.102-8-6.1x|initial": {"id": "baseline-relay-n1-g035-sf", "submission": "baselines", "decoder": "baselines:relay_n1_g035_sf"},
-  "qldpc-memory.130-14-6.1x|initial": {"id": "baseline-relay-n1-g010-bb", "submission": "baselines", "decoder": "baselines:relay_n1_g010_bb"},
-  "qldpc-memory.90-4-9.1x|initial": {"id": "baseline-relay-n1-g035-sf", "submission": "baselines", "decoder": "baselines:relay_n1_g035_sf"},
-  "qldpc-memory.104-30-8.1x|initial": {"id": "baseline-relay-n1-g035-sf", "submission": "baselines", "decoder": "baselines:relay_n1_g035_sf"},
-  "color-memory.37-1-7|initial": {"id": "baseline-relay-n10-g065-sf", "submission": "baselines", "decoder": "baselines:relay_n10_g065_sf"},
-  "color-memory.37-1-7.1x|initial": {"id": "baseline-vibelsd-l32-m1", "submission": "baselines", "decoder": "baselines:vibelsd_l32_m1"},
-  "qldpc-memory.72-12-6.1x|initial": {"id": "baseline-relay-nconv5", "submission": "baselines", "decoder": "baselines:relay_nconv5"},
-  "qldpc-memory.56-6-7.1x|initial": {"id": "baseline-relay-nconv5", "submission": "baselines", "decoder": "baselines:relay_nconv5"},
-  "qldpc-memory.48-4-7.1x|initial": {"id": "baseline-relay-n3-g035-bb", "submission": "baselines", "decoder": "baselines:relay_n3_g035_bb"},
-  "surface-memory.49-1-7.1x|initial": {"id": "baseline-ebpmatching-v02", "submission": "baselines", "decoder": "baselines:ebp_pymatching"}
+  "qldpc-memory.72-12-6|initial": {
+   "id": "baseline-relaybp-v02",
+   "submission": "baselines",
+   "decoder": "baselines:relaybp"
+  },
+  "qldpc-memory.56-6-7|initial": {
+   "id": "baseline-relaybp-v02",
+   "submission": "baselines",
+   "decoder": "baselines:relaybp"
+  },
+  "qldpc-memory.48-4-7|initial": {
+   "id": "baseline-relaybp-v02",
+   "submission": "baselines",
+   "decoder": "baselines:relaybp"
+  },
+  "surface-memory.49-1-7|initial": {
+   "id": "baseline-ebpmatching-v02",
+   "submission": "baselines",
+   "decoder": "baselines:ebp_pymatching"
+  },
+  "qldpc-memory.102-8-6|initial": {
+   "id": "baseline-relay-n30-g010-sf",
+   "submission": "baselines",
+   "decoder": "baselines:relay_n30_g010_sf"
+  },
+  "qldpc-memory.130-14-6|initial": {
+   "id": "baseline-relaybp-v02",
+   "submission": "baselines",
+   "decoder": "baselines:relaybp"
+  },
+  "qldpc-memory.102-8-6.1x|initial": {
+   "id": "baseline-relay-n1-g035-sf",
+   "submission": "baselines",
+   "decoder": "baselines:relay_n1_g035_sf"
+  },
+  "qldpc-memory.130-14-6.1x|initial": {
+   "id": "baseline-relay-n1-g010-bb",
+   "submission": "baselines",
+   "decoder": "baselines:relay_n1_g010_bb"
+  },
+  "qldpc-memory.90-4-9.1x|initial": {
+   "id": "baseline-relay-n1-g035-sf",
+   "submission": "baselines",
+   "decoder": "baselines:relay_n1_g035_sf"
+  },
+  "qldpc-memory.104-30-8.1x|initial": {
+   "id": "baseline-relay-n1-g035-sf",
+   "submission": "baselines",
+   "decoder": "baselines:relay_n1_g035_sf"
+  },
+  "color-memory.37-1-7|initial": {
+   "id": "baseline-relay-n10-g065-sf",
+   "submission": "baselines",
+   "decoder": "baselines:relay_n10_g065_sf"
+  },
+  "color-memory.37-1-7.1x|initial": {
+   "id": "baseline-vibelsd-l32-m1",
+   "submission": "baselines",
+   "decoder": "baselines:vibelsd_l32_m1"
+  },
+  "qldpc-memory.72-12-6.1x|initial": {
+   "id": "baseline-relay-nconv5",
+   "submission": "baselines",
+   "decoder": "baselines:relay_nconv5"
+  },
+  "qldpc-memory.56-6-7.1x|initial": {
+   "id": "baseline-relay-nconv5",
+   "submission": "baselines",
+   "decoder": "baselines:relay_nconv5"
+  },
+  "qldpc-memory.48-4-7.1x|initial": {
+   "id": "baseline-relay-n3-g035-bb",
+   "submission": "baselines",
+   "decoder": "baselines:relay_n3_g035_bb"
+  },
+  "surface-memory.49-1-7.1x|initial": {
+   "id": "baseline-ebpmatching-v02",
+   "submission": "baselines",
+   "decoder": "baselines:ebp_pymatching"
+  },
+  "qldpc-memory.72-12-6|instance_specific": {
+   "id": "sprocket-routed-vote",
+   "submission": "submissions/sprocket-routed-vote",
+   "decoder": "decoder:decoder"
+  }
  }
 }
