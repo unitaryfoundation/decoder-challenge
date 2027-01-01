@@ -190,7 +190,10 @@
     "generator": "chamon:memory_x",
     "distance": 6,
     "rounds": 6
-   }
+   },
+   "time_categories": [
+    "1x"
+   ]
   },
   {
    "id": "qldpc-memory.108-12-6-z-p0.0035",
@@ -204,7 +207,10 @@
     "generator": "chamon:memory_z",
     "distance": 6,
     "rounds": 6
-   }
+   },
+   "time_categories": [
+    "1x"
+   ]
   },
   {
    "id": "qldpc-memory.48-4-7-biased-x-p0.003",
@@ -394,68 +400,66 @@
   "surface-memory.49-1-7-erasure": {
    "median": 0.3617,
    "slowest": 0.4339,
-   "jobs": 10
+   "jobs": 5
   },
   "surface-memory.49-1-7-xzzx": {
    "median": 0.116,
    "slowest": 0.1437,
-   "jobs": 10
+   "jobs": 5
   },
   "logical-gates.50-2-5": {
    "median": 0.1451,
    "slowest": 0.1703,
-   "jobs": 10
+   "jobs": 5
   },
   "qldpc-memory.30-4-6-si1000": {
-   "median": 0.7963,
+   "median": 0.71,
    "slowest": 0.9015,
-   "jobs": 15
+   "jobs": 10
   },
   "qldpc-memory.108-12-6": {
-   "median": 2.2202,
+   "median": 2.2157,
    "slowest": 2.7651,
-   "jobs": 15
+   "jobs": 10
   },
   "qldpc-memory.48-4-7-biased": {
-   "median": 0.357,
+   "median": 0.3601,
    "slowest": 0.3945,
-   "jobs": 15
+   "jobs": 10
   },
   "qldpc-memory.30-4-6-erasure": {
-   "median": 2.8633,
+   "median": 2.8555,
    "slowest": 2.9309,
-   "jobs": 15
+   "jobs": 10
   },
   "qldpc-memory.150-30-8": {
    "median": 3.7847,
    "slowest": 4.5561,
-   "jobs": 10
+   "jobs": 5
   },
   "qldpc-memory.72-12-6-low-rate": {
    "median": 1.039,
    "slowest": 1.5893,
-   "jobs": 10
+   "jobs": 5
   },
   "surface-memory.49-1-7-low-rate": {
    "median": 0.0925,
    "slowest": 0.0958,
-   "jobs": 10
+   "jobs": 5
   }
  },
  "shots_per_basis": {
   "surface-memory.49-1-7-erasure": 2480,
   "surface-memory.49-1-7-xzzx": 7750,
   "logical-gates.50-2-5": 6200,
-  "qldpc-memory.30-4-6-si1000": 1130,
-  "qldpc-memory.108-12-6": 400,
-  "qldpc-memory.48-4-7-biased": 2520
+  "qldpc-memory.30-4-6-si1000": 1260,
+  "qldpc-memory.48-4-7-biased": 2490
  },
  "cap_seconds": {
   "surface-memory.49-1-7-erasure": 9000,
   "surface-memory.49-1-7-xzzx": 9000,
   "logical-gates.50-2-5": 9000,
   "qldpc-memory.30-4-6-si1000": 9000,
-  "qldpc-memory.108-12-6": 9000,
   "qldpc-memory.48-4-7-biased": 9000
  },
  "time_categories": {
@@ -464,10 +468,10 @@
     "surface-memory.49-1-7-erasure": 16580,
     "surface-memory.49-1-7-xzzx": 51700,
     "logical-gates.50-2-5": 41340,
-    "qldpc-memory.30-4-6-si1000": 7530,
+    "qldpc-memory.30-4-6-si1000": 8450,
     "qldpc-memory.108-12-6": 2700,
-    "qldpc-memory.48-4-7-biased": 16800,
-    "qldpc-memory.30-4-6-erasure": 2090,
+    "qldpc-memory.48-4-7-biased": 16660,
+    "qldpc-memory.30-4-6-erasure": 2100,
     "qldpc-memory.150-30-8": 1580,
     "qldpc-memory.72-12-6-low-rate": 5660,
     "surface-memory.49-1-7-low-rate": 64840
@@ -492,7 +496,6 @@
   "surface-memory.49-1-7-xzzx": "ebp_pymatching",
   "logical-gates.50-2-5": "relay_n20_g010_sf",
   "qldpc-memory.30-4-6-si1000": "relaybp",
-  "qldpc-memory.108-12-6": "relay_n30_g010_sf",
   "qldpc-memory.48-4-7-biased": "relaybp",
   "surface-memory.49-1-7-erasure.1x": "ebp_pymatching",
   "surface-memory.49-1-7-xzzx.1x": "ebp_pymatching",

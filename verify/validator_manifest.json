@@ -104,7 +104,7 @@
     "suite/chamon.py": "f8ebb1604ff7368589f5ffadce62b52712d1e2f114de7be3e2bd502784f273e9",
     "suite/color_code.py": "f306bad9ff3841c66fa5b0dd1c0b45fbda025f7a2bdcddac2b5dcb19fe2785b0",
     "suite/held_out.json": "fff2d685c2fdcff22b9aff304678c956452ad33a10c1cddec28caf82a0b1397b",
-    "suite/next.json": "b391dcf6149d2b4e983ca13db69ea10e9c7216919c24d93306c56387912399de",
+    "suite/next.json": "fc59094435c825c3d5154f4913ada0430a25af094333bc3389907b338344f771",
     "suite/reported.json": "90e8d69f1110e11f5b23a61ece997a960e4abe941afe413fbf78d7e429664bdc",
     "suite/transversal_cnot.py": "a8459689215657bd929279ceea15bc567c900cfb6935813266334fc3aaca64f1",
     "suite/xzzx.py": "00c268bdd04cb2fac28d17077fdf4aa30ff98e7167f89c4e4bbf3aa66e2a9994",
