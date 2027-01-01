@@ -1,9 +1,10 @@
 """Compare two local draft decodes of the same shots: `cli/decoder.py bench` runs this in .venv.
 
-    .venv/bin/python -P cli/paired.py --claimant <dir> --opponent <dir>
+    .venv/bin/python -P cli/paired.py --claimant <dir> ... --opponent <dir> ...
 
 Each directory is one evaluator/evaluate.py task output: result.json, and under arrays/ the packed failure
-mask of each basis. Prints one JSON document: each decoder's failures, rate and 95% Wilson interval, and the
+mask of each basis. Give one directory per seed, in the same order for both decoders: all seeds are pooled, and
+each is also listed on its own. Prints one JSON document: each decoder's failures, rate and 95% Wilson interval, and the
 paired wins, losses, exact test, relative reduction and discordance ratio, pooled and per basis. The
 statistics are evaluator/stats.py's, except the interval of the relative reduction, which no rule uses.
 """
@@ -55,21 +56,34 @@ def compare(c, o):
 
     return {"shots": len(c), "claimant": rate(cf), "opponent": rate(of), "wins": wins, "losses": losses,
             "both_fail": int((c & o).sum()), "p_value": stats.mcnemar_one_sided(wins, losses),
+            "p_value_worse": stats.mcnemar_one_sided(losses, wins),
             "reduction": stats.relative_reduction(cf, of), "reduction_ci95": reduction_interval(wins, losses, cf, of),
             "discordance_ratio": (wins + losses) / of if of else None}
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--claimant", required=True)
-    ap.add_argument("--opponent", required=True)
+    ap.add_argument("--claimant", required=True, nargs="+")
+    ap.add_argument("--opponent", required=True, nargs="+")
     args = ap.parse_args(argv)
-    (crec, c), (orec, o) = load(args.claimant), load(args.opponent)
-    if crec["arrays"] != orec["arrays"] or not c or set(c) != set(o):
-        raise SystemExit("the two runs did not decode the same shots")
-    tids = sorted(c)
-    print(json.dumps({"pooled": compare(*(np.concatenate([m[t] for t in tids]) for m in (c, o))),
-                      "bases": {t.split("-")[-2].upper(): compare(c[t], o[t]) for t in tids}}))
+    if len(args.claimant) != len(args.opponent):
+        raise SystemExit("give as many --claimant directories as --opponent ones")
+    runs, seen = [], []
+    for cdir, odir in zip(args.claimant, args.opponent):
+        (crec, c), (orec, o) = load(cdir), load(odir)
+        if crec["arrays"] != orec["arrays"] or not c or set(c) != set(o) or runs and set(c) != set(runs[0][0]):
+            raise SystemExit("the two runs did not decode the same shots")
+        if crec["arrays"] in seen:
+            raise SystemExit("two seeds have the same shots, which would count them twice")
+        seen.append(crec["arrays"])
+        runs.append((c, o))
+    tids = sorted(runs[0][0])
+
+    def pool(runs, tids):
+        return compare(*(np.concatenate([run[side][t] for run in runs for t in tids]) for side in (0, 1)))
+
+    print(json.dumps({"pooled": pool(runs, tids), "bases": {t.split("-")[-2].upper(): pool(runs, [t]) for t in tids},
+                      "seeds": [pool([run], tids) for run in runs]}))
     return 0
 
 
