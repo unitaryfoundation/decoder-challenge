@@ -501,7 +501,7 @@ def evidence_level(entry, task):
         return None
     if not env["checks"].get("passed"):
         return "structurally_valid"
-    if not (env["valid_tasks"].get(task) and cl["pooled"].get("shots") == 2 * shots):
+    if not (env["valid_tasks"].get(task) and cl["pooled"].get("shots") == len(cl.get("bases") or "XZ") * shots):
         return "correctness_checked"
     if not (env["verdicts"].get(task) or {}).get("significant_record"):
         return "statistically_validated"

@@ -7,6 +7,9 @@ name is: `task_ids` and `claims` of a submission, the plan, the job matrix, the 
 the attempt ledger and board/leaders.json. So each category has its own record and its own attempts with no field
 of its own, and every name written under v0.1 still means what it did.
 
+A task has an X and a Z model, and its rate pools the two. A task that one basis says nothing about, such as strongly
+Z-biased noise, where the Z memory hardly fails, can have a single model, with `"only_basis": true`.
+
 suite/suite.json sets the budgets, per task and category:
 
     shots_per_basis, cap_seconds   {task: ...} of the 10x category, as in v0.1
@@ -66,16 +69,28 @@ def tasks_of(names):
 
 def ranked(suite):
     """Every ranked name of the suite: its tasks in the 10x category, then in the 1x one, in suite order."""
-    listed = {}
+    listed, models = {}, {}
     for t in suite["tasks"]:
         if t["role"] in ("scored", "reference"):
             task, own = t["id"].rsplit("-", 2)[0], t.get("time_categories", list(CATEGORIES))
             if listed.setdefault(task, own) != own or not own or set(own) - set(CATEGORIES):
                 raise SystemExit(f"{task}: time_categories must be the same in both bases, and name some of "
                                  f"{list(CATEGORIES)}")
+            models.setdefault(task, []).append(t)
+    for own in models.values():
+        check_bases(own)
     if not in_force(suite["version"]):
         return list(listed)
     return [name_in(task, c) for c in CATEGORIES for task, own in listed.items() if c in own]
+
+
+def check_bases(tasks):
+    """Refuse a task whose models are not one X and one Z, or the one of a task that says it has `only_basis`.
+
+    So a forgotten model is an error, and never a task ranked on half its shots. `tasks` are the models of one task."""
+    found, only = sorted(t["basis"] for t in tasks), {t.get("only_basis", False) for t in tasks}
+    if not (only == {False} and found == ["X", "Z"] or only == {True} and found in (["X"], ["Z"])):
+        raise SystemExit(f"{[t['id'] for t in tasks]}: a task needs an X and a Z model, or one model with \"only_basis\": true")
 
 
 def families(names):
