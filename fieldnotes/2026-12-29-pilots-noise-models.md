@@ -160,6 +160,24 @@ rate, the number of failures, and the time relative to BP+LSD-0:
 - **The laptop does not settle the time.** `relay_nconv1` was timed at 0.14 to 0.22 on GitHub's runners for these tasks, close to the laptop's
   figures. On `[[72,12,6]]`, `relay_nconv5` took 0.57 on the laptop and 0.26 there. The longer searches need the same timing before one is chosen.
 
+## The slowest searches at 10x
+
+The v0.3 draft names `relaybp` as the first 10x record on SI1000 and biased noise, but the runs above only compare it with much
+shorter searches. In the review of [#429](https://github.com/unitaryfoundation/decoder-challenge/pull/429), @vprusso asked for
+`relay_n30_g010_sf` too. Both look for 30 solutions. I ran the two on the same new shots, at the rates of the draft tasks. Each
+cell gives the failure rate with its 95% interval, the number of failures, and the time relative to BP+LSD-0:
+
+| Decoder | SI1000 `[[30,4,6]]`, 2,400 shots | Biased `[[48,4,7]]`, 4,000 shots in X |
+| --- | ---: | ---: |
+| Relay-BP, pinned baseline (`relaybp`) | 4.2% (3.5% to 5.1%), 101, 3.7 | 5.6% (4.9% to 6.3%), 223, 3.8 |
+| Relay-BP, 30 solutions (`relay_n30_g010_sf`) | 4.4% (3.6% to 5.3%), 105, 2.2 | 5.8% (5.1% to 6.5%), 230, 2.1 |
+| BP+LSD-0 | 12.2% (10.9% to 13.5%), 292, 1 | 11.6% (10.7% to 12.7%), 465, 1 |
+
+- **The two cannot be told apart.** On SI1000, `relaybp` alone failed on 29 shots and `relay_n30_g010_sf` alone on 33 (p = 0.70).
+  On biased noise it was 42 and 49 (p = 0.53). A small difference could still be hidden.
+- **`relaybp` can stay the first 10x record on both tasks.** Nothing here favours the other one.
+- **`relay_n30_g010_sf` is faster**, by about 40% on a busy laptop. Both are well within the 10x limit, and time is not ranked.
+
 ## What I would do next
 
 `relay_n3_g035_bb` and `relay_nconv5` have since been [timed on GitHub's runners](2026-12-30-timing-v03-candidates.md#longer-searches-at-1x) on the
