@@ -49,7 +49,7 @@ def alone(errs, checks, observable):
 
 
 @pytest.mark.parametrize("basis", ["X", "Z"])
-@pytest.mark.parametrize("d, before, after", [(3, 3, 3), (3, 1, 2), (5, 5, 5)])
+@pytest.mark.parametrize("d, before, after", [(3, 3, 3), (3, 1, 2), (5, 5, 5), (7, 3, 3)])
 def test_the_circuit_distance_is_the_code_distance(basis, d, before, after):
     """Exact, although the model has hyperedges. A logical error flips observable 0 or 1. Seen through the checks
     of that observable's own block, in the basis read out, every error flips at most two detectors, and stim's

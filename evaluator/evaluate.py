@@ -401,9 +401,11 @@ def calibrate_cap(run, tids, dets, shots, nominal, multiplier=CAP_MULTIPLIER):
 
 
 # (track, name of the check, suite.json's list of its models): the undecomposed code in no task that a `general`
-# entry on the track is tested on. color-memory has tasks from suite version 0.2.
+# entry on the track is tested on. color-memory has tasks from suite version 0.2, and logical-gates from 0.3. The gate's
+# model is larger than its task: on a distance-3 CNOT serial BP+LSD-0 itself gets under 98% of single faults right.
 OUT_OF_SUITE = (("qldpc-memory", "out_of_suite_qldpc", "out_of_suite_tasks"),
-                ("color-memory", "out_of_suite_color", "out_of_suite_color_tasks"))
+                ("color-memory", "out_of_suite_color", "out_of_suite_color_tasks"),
+                ("logical-gates", "out_of_suite_gate", "out_of_suite_gate_tasks"))
 
 
 def unseen_model():
@@ -589,7 +591,7 @@ def cmd_checks(args):
         rec["checks"]["smoke"] = smoke
 
         # 3. For general entries, the public out-of-suite smoke checks: a small decomposed surface code, and on
-        # the qldpc-memory and color-memory tracks the single-fault gate on an undecomposed code in no task.
+        # every other track the single-fault gate on an undecomposed model in no task.
         if args.regime == "general" and surface_checks(tasks):
             c, dem = unseen_model()
             dd, oo = c.compile_detector_sampler(seed=args.check_seed).sample(
@@ -1661,7 +1663,8 @@ def cmd_adjudicate(args):
         late = None if cl["dnf"] else categories.time_check(task, cl)
         if late:
             entry["time"] = late
-        if cl.get("pooled"):
+        # Both derived figures are a memory's: a rate per round, and how many rounds it lasts. A gate has neither.
+        if cl.get("pooled") and not task.startswith("logical-gates."):
             t = task_pair(task)[0]
             man = json.loads((TASKS / "MANIFEST.json").read_text())["tasks"][t["id"]]
             k = man["observables"]

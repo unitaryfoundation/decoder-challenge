@@ -82,6 +82,8 @@ LINT = {
     "qldpc-memory": {"profile": "strict-dem", "extra_checks": ["observable_independence", "detector_redundancy"]},
     # A color code's model has errors with more than two detectors too. Its tasks name their own redundancy.
     "color-memory": {"profile": "strict-dem", "extra_checks": ["observable_independence", "detector_redundancy"]},
+    # So has a gate between two surface codes: an error can flip detectors of both. Its tasks name their circuit role.
+    "logical-gates": {"profile": "strict-dem", "extra_checks": ["observable_independence", "detector_redundancy"]},
     # graphlike adds mechanism_arity: at most two detectors per component, which matching decoders need.
     "surface-memory": {"profile": "graphlike", "extra_checks": ["null_mechanism"]},
 }
