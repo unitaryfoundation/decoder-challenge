@@ -143,14 +143,12 @@ def test_the_live_task_is_built_from_the_generator_and_passes_every_check(basis,
     assert set(lint["circuit"].values()) == set(lint["dem"].values()) == {"pass"}
 
 
-def test_general_entries_of_the_qldpc_track_and_from_v0_3_of_the_surface_track_decode_the_live_task():
-    for version in ("0.2.0", "0.3.0"):
-        assert NAME in reported.for_run(["qldpc-memory"], "general", [], version)
-        assert (NAME in reported.for_run(["surface-memory"], "general", [], version)) is (version == "0.3.0")
-        assert reported.for_run(["qldpc-memory", "surface-memory"], "general", [], version).count(NAME) == 1
-        assert NAME not in reported.for_run(["color-memory"], "general", [], version)
+def test_only_general_entries_of_the_qldpc_track_decode_the_live_task():
+    assert reported.for_run(["qldpc-memory", "surface-memory"], "general", [], "0.2.0").count(NAME) == 1
+    for track in ("surface-memory", "color-memory"):
+        assert NAME not in reported.for_run([track], "general", [], "0.2.0")
     declared = [t["id"].rsplit("-", 2)[0] for t in json.loads(reported.SUITE.read_text())["tasks"]]
-    assert NAME not in reported.for_run(["qldpc-memory", "surface-memory"], "instance_specific", declared, "0.3.0")
+    assert NAME not in reported.for_run(["qldpc-memory", "surface-memory"], "instance_specific", declared, "0.2.0")
 
 
 @pytest.mark.parametrize("d, before, after", [(4, 4, 4), (1, 1, 1), (5, 0, 5), (5, 5, 0)])

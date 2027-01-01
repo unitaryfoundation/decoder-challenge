@@ -20,6 +20,9 @@ A task of the file:
     reference_cap_seconds   optional: the reference's time limit on this task, instead of the file's own
     budgets          optional: {"0.3": {"shots_per_basis": ..., "reference_cap_seconds": ...}}, what replaces the
                      task's own from that suite version on. Either may be left out
+    retired_from     optional: the suite version, such as "0.3", from which official runs no longer decode the task,
+                     because it has become a ranked one. It stays here and in the manifest: old results are
+                     re-scored against its models
     sampling         optional: {"p": ..., "noise": ..., "dem_options": ...}. The shots then come from the same
                      circuit under this noise, and the decoder still gets the model of the task's own. Only p is
                      required. noise and dem_options are not taken from the task: left out, they are the defaults.
@@ -44,7 +47,7 @@ REQUIRED = {"name", "about", "track", "code", "p", "shots_per_basis", "bases"}
 BUILD_KEYS = {"noise", "source", "redundancy", "dem_options", "emlint"}
 SAMPLING_KEYS = {"p", "noise", "dem_options"}
 BUDGET_KEYS = {"shots_per_basis", "reference_cap_seconds"}
-OPTIONAL = BUILD_KEYS | {"sampling", "more_tracks", "reference_cap_seconds", "budgets"}
+OPTIONAL = BUILD_KEYS | {"sampling", "more_tracks", "reference_cap_seconds", "budgets", "retired_from"}
 VERSION = re.compile(r"(\d+)\.(\d+)")
 
 
@@ -66,6 +69,8 @@ def check(entry, ranked=()):
     for version, own in entry.get("budgets", {}).items():
         if not VERSION.fullmatch(version) or not own or set(own) - BUDGET_KEYS:
             raise SystemExit(f"{name}: budgets maps a version such as \"0.3\" to some of {sorted(BUDGET_KEYS)}")
+    if "retired_from" in entry and not (isinstance(entry["retired_from"], str) and VERSION.fullmatch(entry["retired_from"])):
+        raise SystemExit(f"{name}: retired_from must be a suite version such as \"0.3\"")
     more = entry.get("more_tracks", {})
     if entry["track"] in more or not all(isinstance(v, str) and VERSION.fullmatch(v) for v in more.values()):
         raise SystemExit(f"{name}: more_tracks must give other tracks than its own, each with a version such as \"0.3\"")
@@ -124,11 +129,16 @@ def check_pair(name, nominal, sampled):
             raise SystemExit(f"{name}: shots with {sampled[key]} {key} cannot be decoded with a model of {nominal[key]}")
 
 
+def _reached(since, suite_version):
+    """Whether the suite version is at least ``since``, a version such as "0.3"."""
+    return tuple(map(int, VERSION.match(suite_version).groups())) >= tuple(map(int, since.split(".")))
+
+
 def tracks_of(entry, suite_version):
-    """The tracks whose entries decode the task under this suite version."""
-    now = tuple(map(int, VERSION.match(suite_version).groups()))
-    return {entry["track"]} | {t for t, since in entry.get("more_tracks", {}).items()
-                               if now >= tuple(map(int, since.split(".")))}
+    """The tracks whose entries decode the task under this suite version: none once it is retired."""
+    if "retired_from" in entry and _reached(entry["retired_from"], suite_version):
+        return set()
+    return {entry["track"]} | {t for t, since in entry.get("more_tracks", {}).items() if _reached(since, suite_version)}
 
 
 def for_run(tracks, regime, declared, suite_version, doc=None):

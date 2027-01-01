@@ -109,11 +109,24 @@ def test_a_budget_changes_only_from_the_version_it_names():
     for version, want in (("0.2.0", (300, 600)), ("0.3.0", (7, 600)), ("0.4.1", (7, 600)), ("0.10.0", (300, 9))):
         assert reported.budget(e, version, doc) == want  # the last version reached replaces the task's own keys
     assert reported.budget({**e, "reference_cap_seconds": 60}, "0.2.0", doc) == (300, 60)
-    # Under v0.2 every live task has the budget it was reviewed with.
+    # Every live task has the budget it was reviewed with.
     assert {n["name"]: reported.budget(n, "0.2.0", LIVE) for n in LIVE["tasks"]} == {
         n["name"]: (n["shots_per_basis"], 600) for n in LIVE["tasks"]}
-    changed = {n["name"]: reported.budget(n, "0.3.0", LIVE) for n in LIVE["tasks"] if "budgets" in n}
-    assert changed == {"noncss-memory.108-12-6": (600, 1800), "si1000.30-4-6": (1350, 1800)}
+
+
+def test_a_retired_task_leaves_new_runs_and_keeps_its_definition_and_pins():
+    tracks = sorted({t["id"].split(".")[0] for t in SUITE["tasks"]})
+    every = [e["name"] for e in LIVE["tasks"]]
+    assert reported.for_run(tracks, "general", [], "0.2.0") == every  # v0.2 runs are as before
+    for version in ("0.3.0", "0.10.0", "1.0.0"):
+        assert reported.for_run(tracks, "general", [], version) == ["uneven-rates.49-1-7", "low-rate.25-1-5"]
+    # A re-score of an old result looks up each of its models here (evaluate.py, _check_archive).
+    pinned = reported.manifest()
+    for path in (ROOT / "board" / "results").glob("*.json"):
+        for name, r in (json.loads(path.read_text())["envelope"].get("reported") or {}).items():
+            assert name in every
+            for model in (m for pair in r["models"].values() for m in pair.values()):
+                assert pinned[model["id"]]["dem_sha256"] == model["dem_sha256"], (path.name, model["id"])
 
 
 def test_the_decode_takes_the_budget_of_the_suite_version(tiny, monkeypatch):
@@ -143,6 +156,7 @@ def test_a_task_with_one_model_is_sampled_from_it_and_a_drifted_one_is_not():
     ({"sampling": {"noise": {}}}, "sampling needs p"), ({"sampling": {"p": 0.1, "source": {}}}, "may add only"),
     ({"budgets": {"0.3": {"p": 0.1}}}, "budgets maps"), ({"budgets": {"0.3.0": {"shots_per_basis": 1}}}, "budgets maps"),
     ({"budgets": {"0.3": {}}}, "budgets maps"),
+    ({"retired_from": "0.3.0"}, "retired_from must be"), ({"retired_from": 0.3}, "retired_from must be"),
     ({"more_tracks": {"surface-memory": "0.3"}}, "more_tracks must give"), ({"more_tracks": {"qldpc-memory": 0.3}}, "more_tracks must give")])
 def test_a_malformed_task_is_refused(tmp_path, monkeypatch, change, why):
     (tmp_path / "r.json").write_text(json.dumps({**LIVE, "tasks": [{**PLAIN, **change}]}))
