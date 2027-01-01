@@ -1,0 +1,36 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.2.0",
+ "track_id": "all",
+ "task_ids": [
+  "qldpc-memory.72-12-6@0.2.0",
+  "qldpc-memory.102-8-6@0.2.0",
+  "qldpc-memory.130-14-6@0.2.0",
+  "color-memory.37-1-7@0.2.0"
+ ],
+ "claims": [
+  "qldpc-memory.72-12-6",
+  "qldpc-memory.102-8-6",
+  "qldpc-memory.130-14-6",
+  "color-memory.37-1-7"
+ ],
+ "submission_id": "active-coset-lse",
+ "authors": [
+  "@CYBELYSIA"
+ ],
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "description": "Multiple restricted relay schedules propose explanations for one shared parity basis. Each selected correction contributes its original odds once to a logical class.",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "3bb07a99748a9541a0efb31f73fc3a08eee34a70de01051813810e6c3d984df5"
+ },
+ "provenance": {
+  "source_repository": "https://github.com/copull-ai/proofs",
+  "source_revision": "f05cbda35cb4fe36b57d6e908aa7b0447ea32719",
+  "agent_model": "GPT-6.3",
+  "agent_harness": "OpenAI coding assistant"
+ }
+}
