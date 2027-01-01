@@ -23,7 +23,7 @@ Every circuit is a memory experiment from [`unitaryfoundation/qldpc-challenge`](
 | --- | --- | ---: | ---: | --- | --- | --- | ---: | ---: |
 | `qldpc-memory` | `[[72,12,6]]` bivariate bicycle | 0.004 | 6 | ranked | Relay-BP, 2.21% | Relay-BP `relay_nconv5` | 530 | 4,250 |
 | `qldpc-memory` | `[[56,6,7]]` two-block group-algebra | 0.004 | 7 | ranked | Relay-BP, 0.68% | Relay-BP `relay_nconv5` | 670 | 4,430 |
-| `qldpc-memory` | `[[48,4,7]]` generalized bicycle, one flag | 0.0035 | 7 | ranked | Relay-BP, 0.89% | Relay-BP `relay_n3_g035_bb` | 1,070 | 7,000 |
+| `qldpc-memory` | `[[48,4,7]]` generalized bicycle, one flag | 0.0035 | 7 | ranked | Relay-BP, 0.89% | Relay-BP `relay_nconv5` | 1,070 | 7,000 |
 | `surface-memory` | `[[49,1,7]]` rotated surface code | 0.002 | 7 | ranked, reference | EBP+PyMatching, 0.35% | EBP+PyMatching | 9,400 | 60,300 |
 | `qldpc-memory` | `[[102,8,6]]` planar code with open boundaries | 0.0035 | 6 | ranked | Relay-BP `relay_n30_g010_sf` | Relay-BP `relay_n1_g035_sf` | 560 | 3,750 |
 | `qldpc-memory` | `[[130,14,6]]` lifted-product code | 0.003 | 6 | ranked | Relay-BP | Relay-BP `relay_n1_g010_bb` | 680 | 4,570 |
