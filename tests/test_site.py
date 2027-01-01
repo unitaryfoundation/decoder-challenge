@@ -2372,7 +2372,9 @@ def test_exports_feed_and_badges(tmp_path):
     assert "img.shields.io/endpoint?url=" in entry_html and "badges/e1.json" in entry_html
     assert "e1 (general): evaluated on 1 task(s), 1 significant record(s)." in entry_html
     task_html = read(tmp_path, f"tasks/{QL}.html")
-    assert "og:description" in task_html and "(qldpc-memory)." in task_html
+    shared = re.search(r'<meta property="?og:description"? content="([^"]*)"', task_html)
+    assert shared, "no og:description"
+    assert shared.group(1).endswith(" (qldpc-memory). Reigning general record: Relay-BP (baseline).")
 
     assert 'type="application/rss+xml"' in read(tmp_path, "index.html")
     assert "feed.xml" in read(tmp_path, "sitemap.xml")

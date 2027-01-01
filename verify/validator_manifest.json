@@ -94,7 +94,7 @@
     "site/site_limits.py": "02941c84dfbacce93df0dd184d31ce63eb8d1a13566542c39bb4d0285c8cd36c",
     "site/site_og_image.py": "42577b20533bb5566371cf463727dfa7dc8c04afc6fc3e7b1626d378c8897c13",
     "site/site_og_outlines.py": "1beffb3e44ae501ec522d54787f1b55d25797da60741d0e25cb4f66fd82d3c5e",
-    "site/site_pages.py": "f9385e77f98dfa337a453e9f32ffba4e364f4e7621b4f458353b043cef51fe15",
+    "site/site_pages.py": "b2fac258698763467ce1c59804ccc37ad88007379aba823ea6a04c22a466f6c3",
     "site/site_refs.py": "93ba1085f8f747396862c5b2da817f0ba60df7ebb74663c9ef22f7a472fca487",
     "site/site_render.py": "469ce09ed4dfa5c2ea64d7aee9c694a4c31c29e78260573792c27be0bd1b2927",
     "baselines/vibelsd.py": "a8168af4f728da907077262bb7750156c4433c952c33eec413ccfde4a3a9679d",
