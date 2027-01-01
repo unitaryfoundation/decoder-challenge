@@ -329,7 +329,7 @@ def draft_banner(status):
 
 
 NAV = (("index.html", "Board"), ("significant-records.html", "Significant records"),
-       ("attempts.html", "Attempt ledger"), ("rules.html", "Rules"), ("faq.html", "FAQ"),
+       ("compare.html", "Compare"), ("attempts.html", "Attempt ledger"), ("rules.html", "Rules"), ("faq.html", "FAQ"),
        ("glossary.html", "Glossary"), ("references.html", "References"))
 
 
