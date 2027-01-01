@@ -14,7 +14,8 @@ import math
 from site_charts import interval_scale, interval_strip, running_best_svg, time_svg
 from site_data import (CODE_TEXT, REGIMES, TRACK_TITLES, TRACKS, categories, claimed_no_record, draft_baseline, early_stop,
                        evidence_level, has_categories, record_apart, shared_record, stopped_early, in_regime, is_draft, is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
-                       replaces_instance_specific, siblings, table_rows, task_budget, task_result, time_multiple, valid_rows)
+                       noise_text, replaces_instance_specific, same_code, siblings, table_rows, task_budget, task_result, task_title, time_multiple,
+                       valid_rows, variant_text)
 from site_explain import Terms, check_mark, claim_flow, family_text, glossary, margin_in_force, primer, rule_flow, rule_steps
 from site_exports import bibtex, dataset_json
 from site_limits import BASIS_MARGIN, DISCORDANCE, FAMILY_ALPHA, POWER, alpha_a, expected_failures, leader_rate, limits, record_power
@@ -111,6 +112,11 @@ def code_link(t):
     if not t.get("on_qec_challenge"):
         return name
     return f"<a href='https://qecchallenge.com/codes/{esc(t['code'])}.html'>{name}</a> on the QEC Challenge"
+
+
+def about_task(t):
+    """The task's code in words, then what sets it apart from a task with the ranked noise."""
+    return f"{CODE_TEXT.get(t['code'], '')} {variant_text(t)}".strip()
 
 
 def rounds_text(t):
@@ -728,9 +734,9 @@ def home_page(board):
 
             lead_rows, not_leaders = leader_rows(board, name)
             P.append("<div class=taskcard>"
-                     f"<h3><a href='{task_href(name)}'>{code_name(t['code'])} at p = {esc(t['p'])}"
+                     f"<h3><a href='{task_href(name)}'>{esc(task_title(t))}"
                      f"{category_label(board, name)}</a></h3>"
-                     f"<p>{esc(CODE_TEXT.get(t['code'], ''))} {rounds_text(t)}.</p>"
+                     f"<p>{esc(about_task(t))} {rounds_text(t)}.</p>"
                      "<dl class=facts>" + "".join(lead_rows) +
                      f"<dt>Valid entries</dt><dd>{split(n_valid)}</dd>"
                      f"<dt>Significant records</dt><dd>{split(n_sig)}</dd>"
@@ -878,20 +884,24 @@ def task_page(board, name):
     rel = "../"
     terms = Terms(board, rel)
     ld_g = leader(board, name, "general")
-    desc = f"{code_name(t['code'])} at p = {t['p']} ({t['track']})."
+    desc = f"{task_title(t)} ({t['track']})."
     if ld_g:
         desc += f" Reigning general record: {ld_g}."
-    P = _shell(f"{code_name(t['code'])} at p = {t['p']}{category_label(board, name)}", f"tasks/{name}.html",
-               f"{esc(CODE_TEXT.get(t['code'], ''))} {esc(TRACKS[t['track']])}", board["status"], rel,
+    P = _shell(f"{task_title(t)}{category_label(board, name)}", f"tasks/{name}.html",
+               f"{esc(about_task(t))} {esc(TRACKS[t['track']])}", board["status"], rel,
                description=desc,
                crumbs=[(TRACK_TITLES[t["track"]], f"{rel}index.html#{t['track']}")])
     P.append("<main class=wrap id=main tabindex=-1><h2>Task</h2><dl class=facts>"
              f"<dt>Task id</dt><dd><code>{esc(name)}</code></dd>"
              f"<dt>Code</dt><dd>{code_link(t)}</dd>"
              f"<dt>Track</dt><dd>{esc(TRACK_TITLES[t['track']])} (<code>{esc(t['track'])}</code>)</dd>"
-             f"<dt>Noise</dt><dd>uniform circuit-level noise: depolarizing errors and bit, phase and measurement flips, all at p = {esc(t['p'])}</dd>"
+             f"<dt>Noise</dt><dd>{esc(noise_text(t))}</dd>"
              + (f"<dt>Rounds</dt><dd>{t['gate_rounds'][0]} before the gate and {t['gate_rounds'][1]} after</dd>" if t.get("gate_rounds")
                 else f"<dt>Rounds</dt><dd>{esc(t['code'].split('-')[2])} (the code distance)</dd>"))
+    if others := same_code(board["tasks"], name):
+        P.append("<dt>Same code</dt><dd>" + ", ".join(f"<a href='{task_href(n)[len('tasks/'):]}'>{esc(task_title(board['tasks'][n]))}"
+                                                      "</a>" for n in others)
+                 + f", {'each ' if len(others) > 1 else ''}with its own record</dd>")
     for basis, b in sorted(t["bases"].items()):
         P.append(f"<dt>{basis} {'basis' if t.get('gate_rounds') else 'memory'}</dt><dd><code>{esc(b['id'])}</code>"
                  + (f": {b['detectors']} detectors, {b['observables']} observables, {b['mechanisms']:,} mechanisms"
