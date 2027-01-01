@@ -9,6 +9,7 @@ Three tracks group the ranked tasks, and a correctness gate checks every entry b
 - **`qldpc-memory`:** curated qLDPC codes under circuit-level noise, the flagship ranked track. Seven tasks, two of them in the 1x time category only.
 - **`surface-memory`:** the `[[49,1,7]]` rotated surface code, a ranked reference. Its initial reigning record is EBP+PyMatching, which failed 23.0% less often than BeliefMatching on 1,320,000 held-out shots ([Baselines](#baselines)). It is ranked in both time categories, and its role in `suite/suite.json` is `reference`.
 - **`color-memory`:** the `[[37,1,7]]` triangular 2D color code, ranked in both time categories.
+- **`logical-gates`, from v0.3:** a logical gate between two codes, with rounds of error correction before and after it. Its first task is planned to be the transversal CNOT between two distance-5 surface codes ([#314](https://github.com/unitaryfoundation/decoder-challenge/issues/314)). The track has no task yet.
 
 A submission names one track in `track_id`, or `all`, and lists its tasks in `task_ids`.
 
@@ -79,6 +80,7 @@ These models are never ranked. They decide whether an entry is valid.
 | Out-of-suite surface code | a distance-3 unrotated surface code memory at p = 0.003, which no task contains | For a `general` entry only, unless it is on `color-memory` only: fewer failures than the all-zeros decoder. |
 | Out-of-suite qLDPC code | `[[30,4,6]]` twisted-torus bivariate bicycle code at p = 0.003, 6 rounds, both bases, not decomposed (`qldpc-memory.30-4-6-x-p0.003`, `qldpc-memory.30-4-6-z-p0.003`; 360 detectors, 4 observables; 7,740 / 7,740 mechanisms in X / Z), which no ranked task contains | For a `general` entry on `qldpc-memory` only: the same 98% on 50 faults per group and basis; from v0.2, 98% over the four groups and 90% in each. |
 | Out-of-suite color code, from v0.2 | `[[19,1,5]]` triangular 2D color code at p = 0.003, 5 rounds, both bases, not decomposed (`color-memory.19-1-5-x-p0.003`, `color-memory.19-1-5-z-p0.003`; 90 detectors, 1 observable; 3,128 / 2,788 mechanisms in X / Z), which no ranked task contains | For a `general` entry on `color-memory`: 98% over the four groups of 50 faults and 90% in each. An entry on no other track skips the check on every fault of `[[25,1,5]]` and the surface code one. |
+| Out-of-suite transversal CNOT, from v0.3 | a transversal CNOT between two `[[49,1,7]]` rotated surface codes at p = 0.003, 3 rounds before the gate and 3 after, both bases, not decomposed (`logical-gates.98-2-7-x-p0.003`, `logical-gates.98-2-7-z-p0.003`; 576 detectors, 2 observables; 9,599 / 9,599 mechanisms in X / Z), which no ranked task contains | For a `general` entry on `logical-gates`: 98% over the four groups of 50 faults and 90% in each. |
 
 [`evaluator/evaluate.py`](evaluator/evaluate.py) runs them in its `checks` command. The out-of-suite models and their shots are public, so passing shows that a decoder reads the model it is given, not that it works well on unseen codes.
 
