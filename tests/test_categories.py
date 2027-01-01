@@ -1,5 +1,6 @@
 """The time categories (evaluator/categories.py, RULES.md "Time categories"): in force from suite version 0.2 only."""
 
+import importlib.util
 import json
 import pathlib
 import shutil
@@ -507,3 +508,19 @@ def test_an_id_that_contradicts_its_task_is_refused(change):
 def test_the_tasks_of_the_next_version_have_free_names():
     tasks = [json.loads((ROOT / "suite" / f).read_text())["tasks"] for f in ("suite.json", "next.json")]
     categories.check_names(tasks[0] + tasks[1])
+
+
+def test_building_the_next_version_refuses_a_repeated_id_before_it_writes_a_file(tmp_path, monkeypatch):
+    """A second task on a code at the same rate, with other noise, has the same ids, so it would overwrite the circuit
+    files of the first: with one of them in the suite in force, or with both in the next version."""
+    spec = importlib.util.spec_from_file_location("suite_build_names", ROOT / "suite" / "build.py")
+    suite_build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(suite_build)
+    monkeypatch.setattr(suite_build, "HERE", tmp_path)
+    monkeypatch.setattr(suite_build, "build", lambda *a, **k: pytest.fail("built before the names were checked"))
+    task = variant("qldpc-memory", "72-12-6", "", 0.003)
+    for now, later in ((task, task), ([], task + task)):
+        (tmp_path / "suite.json").write_text(json.dumps({"tasks": now}))
+        (tmp_path / "next.json").write_text(json.dumps({"tasks": later}))
+        with pytest.raises(SystemExit, match="would both be named qldpc-memory.72-12-6"):
+            suite_build.main(["--board", str(tmp_path), "--next"])
