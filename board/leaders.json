@@ -82,8 +82,13 @@
    "decoder": "baselines:ebp_pymatching"
   },
   "qldpc-memory.72-12-6|instance_specific": {
-   "id": "sprocket-routed-vote",
-   "submission": "submissions/sprocket-routed-vote",
+   "id": "paired-fault-lists",
+   "submission": "submissions/paired-fault-lists",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.72-12-6.1x|instance_specific": {
+   "id": "paired-fault-lists",
+   "submission": "submissions/paired-fault-lists",
    "decoder": "decoder:decoder"
   }
  }
