@@ -28,10 +28,12 @@ TRACKS = {
                       "EBP+PyMatching, which failed 23.0% less often than BeliefMatching on 1,320,000 held-out shots.",
     "color-memory": "The triangular 2D color code. Its model is not decomposed, and its detectors carry coordinates "
                     "and colors, for decoders that use them.",
+    "logical-gates": "A logical gate between two codes, with rounds of error correction before and after it. Errors spread "
+                     "from one code to the other, so the two are decoded together.",
 }
 # The tracks' names on the pages; the ids stay in the exports and the submissions.
 TRACK_TITLES = {"qldpc-memory": "qLDPC memory", "surface-memory": "Surface-code memory",
-                "color-memory": "Color-code memory"}
+                "color-memory": "Color-code memory", "logical-gates": "Logical gates"}
 
 
 CODE_TEXT = {
@@ -44,6 +46,7 @@ CODE_TEXT = {
     "90-4-9": "Code with weight-5 checks.",
     "104-30-8": "Pair-partition code with weight-8 checks.",
     "37-1-7": "Triangular 2D color code, superdense syndrome circuit.",
+    "50-2-5": "Transversal CNOT between two distance-5 rotated surface codes.",
 }
 
 
@@ -276,7 +279,10 @@ def load_board(root=ROOT, rescore=None, pending=None):
             entry = tasks.setdefault(name, {"name": name, "track": t["track"], "code": t["code"], "p": t["p"],
                                             "role": t["role"], "bases": {}, "category": categories.category_of(name),
                                             # A generated circuit has no page on the QEC Challenge.
-                                            "on_qec_challenge": "source" not in t})
+                                            "on_qec_challenge": "source" not in t,
+                                            # A gate has rounds on each side of it, as its generator's source says.
+                                            "gate_rounds": [t["source"]["before"], t["source"]["after"]]
+                                            if t["track"] == "logical-gates" else None})
             entry["bases"][t["basis"]] = {"id": t["id"], **manifest.get(t["id"], {})}
     entries = {}
     for p in sorted((root / "board" / "results").glob("*.json")) if (root / "board" / "results").exists() else []:
@@ -501,7 +507,7 @@ def evidence_level(entry, task):
         return None
     if not env["checks"].get("passed"):
         return "structurally_valid"
-    if not (env["valid_tasks"].get(task) and cl["pooled"].get("shots") == 2 * shots):
+    if not (env["valid_tasks"].get(task) and cl["pooled"].get("shots") == len(cl.get("bases") or "XZ") * shots):
         return "correctness_checked"
     if not (env["verdicts"].get(task) or {}).get("significant_record"):
         return "statistically_validated"

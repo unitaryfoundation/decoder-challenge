@@ -42,6 +42,53 @@
    "protocol_reruns": [],
    "fresh_seed_pair": [],
    "uses_attempt": false
+  },
+  {
+   "submission_id": "sprocket-routed-vote",
+   "task_version": "0.2.0",
+   "task_versions": {
+    "qldpc-memory.72-12-6": "0.2.0"
+   },
+   "label": "official",
+   "authors": [
+    "@noegng"
+   ],
+   "claims": [
+    "qldpc-memory.72-12-6"
+   ],
+   "training_regime": "instance_specific",
+   "significant_records": [
+    "qldpc-memory.72-12-6"
+   ],
+   "run_url": "https://github.com/unitaryfoundation/decoder-challenge/actions/runs/52995267521",
+   "submission_tree_sha256": "db2647b179fc1026ae79cda78169d4208dd3b2e24105ce8685577b2f3ca2baf2",
+   "protocol_reruns": [],
+   "fresh_seed_pair": []
+  },
+  {
+   "submission_id": "paired-fault-lists",
+   "task_version": "0.2.0",
+   "task_versions": {
+    "qldpc-memory.72-12-6": "0.2.0",
+    "qldpc-memory.72-12-6.1x": "0.2.0"
+   },
+   "label": "official",
+   "authors": [
+    "@sriputumbaka"
+   ],
+   "claims": [
+    "qldpc-memory.72-12-6",
+    "qldpc-memory.72-12-6.1x"
+   ],
+   "training_regime": "instance_specific",
+   "significant_records": [
+    "qldpc-memory.72-12-6",
+    "qldpc-memory.72-12-6.1x"
+   ],
+   "run_url": "https://github.com/unitaryfoundation/decoder-challenge/actions/runs/53028185974",
+   "submission_tree_sha256": "e82ab0e165b3b7e518ec2f3405fd82b538e9decc7c6420c2652ac7cccfda1bba",
+   "protocol_reruns": [],
+   "fresh_seed_pair": []
   }
  ]
 }

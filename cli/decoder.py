@@ -1100,7 +1100,7 @@ def parser():
     p.add_argument("--author", action="append", required=True,
                    help="GitHub handle; repeat for co-authors. Include whoever opens the pull request")
     sel = p.add_mutually_exclusive_group()
-    sel.add_argument("--track", choices=("qldpc-memory", "surface-memory", "color-memory", "all"), default="qldpc-memory",
+    sel.add_argument("--track", choices=("qldpc-memory", "surface-memory", "color-memory", "logical-gates", "all"), default="qldpc-memory",
                      help="enter every ranked task of this track (default: qldpc-memory)")
     sel.add_argument("--task", action="append", help="a ranked task, <track>.<code>, or <track>.<code>.1x in the 1x time "
                      "category from suite version 0.2; repeat for more")

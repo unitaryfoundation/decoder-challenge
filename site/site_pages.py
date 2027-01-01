@@ -105,6 +105,15 @@ def code_link(t):
     return f"<a href='https://qecchallenge.com/codes/{esc(t['code'])}.html'>{name}</a> on the QEC Challenge"
 
 
+def rounds_text(t):
+    """The task's rounds and bases on its card: '6 rounds, X and Z memory', or a gate's rounds on each side."""
+    bases = " and ".join(sorted(t["bases"]))
+    if t.get("gate_rounds"):
+        before, after = t["gate_rounds"]
+        return f"{before} rounds before the gate and {after} after, {bases} bas{'es' if len(t['bases']) > 1 else 'is only'}"
+    return f"{esc(t['code'].split('-')[2])} rounds, {bases} memory{'' if len(t['bases']) > 1 else ' only'}"
+
+
 def task_href(task, rel=""):
     return f"{rel}tasks/{esc(task)}.html"
 
@@ -689,8 +698,7 @@ def home_page(board):
             P.append("<div class=taskcard>"
                      f"<h3><a href='{task_href(name)}'>{code_name(t['code'])} at p = {esc(t['p'])}"
                      f"{category_label(board, name)}</a></h3>"
-                     f"<p>{esc(CODE_TEXT.get(t['code'], ''))} {esc(t['code'].split('-')[2])} rounds, X and Z "
-                     "memory.</p>"
+                     f"<p>{esc(CODE_TEXT.get(t['code'], ''))} {rounds_text(t)}.</p>"
                      "<dl class=facts>" + "".join(lead_rows) +
                      f"<dt>Valid entries</dt><dd>{split(n_valid)}</dd>"
                      f"<dt>Significant records</dt><dd>{split(n_sig)}</dd>"
@@ -833,9 +841,10 @@ def task_page(board, name):
              f"<dt>Code</dt><dd>{code_link(t)}</dd>"
              f"<dt>Track</dt><dd>{esc(TRACK_TITLES[t['track']])} (<code>{esc(t['track'])}</code>)</dd>"
              f"<dt>Noise</dt><dd>uniform circuit-level noise: depolarizing errors and bit, phase and measurement flips, all at p = {esc(t['p'])}</dd>"
-             f"<dt>Rounds</dt><dd>{esc(t['code'].split('-')[2])} (the code distance)</dd>")
+             + (f"<dt>Rounds</dt><dd>{t['gate_rounds'][0]} before the gate and {t['gate_rounds'][1]} after</dd>" if t.get("gate_rounds")
+                else f"<dt>Rounds</dt><dd>{esc(t['code'].split('-')[2])} (the code distance)</dd>"))
     for basis, b in sorted(t["bases"].items()):
-        P.append(f"<dt>{basis} memory</dt><dd><code>{esc(b['id'])}</code>"
+        P.append(f"<dt>{basis} {'basis' if t.get('gate_rounds') else 'memory'}</dt><dd><code>{esc(b['id'])}</code>"
                  + (f": {b['detectors']} detectors, {b['observables']} observables, {b['mechanisms']:,} mechanisms"
                     if "mechanisms" in b else "") + "</dd>")
     P.append("".join(limit_rows(board, name) + [
@@ -871,7 +880,8 @@ def task_page(board, name):
 # The checks whose key in the envelope is not what they are called on the page.
 CHECK_NAMES = {"known_answer": "single faults", "unseen_model": "out-of-suite surface code",
                "out_of_suite_qldpc": "out-of-suite qLDPC code",
-               "out_of_suite_color": "out-of-suite color code", "redecode": "official shots decoded again"}
+               "out_of_suite_color": "out-of-suite color code",
+               "out_of_suite_gate": "out-of-suite transversal CNOT", "redecode": "official shots decoded again"}
 
 
 def _fault_rates(gate):
@@ -890,7 +900,7 @@ def _fault_rates(gate):
 
 def _check_rates(name, v):
     """The pass rates behind a check that decodes single faults, as HTML, or "" for any other check."""
-    if name not in ("known_answer", "out_of_suite_qldpc", "out_of_suite_color"):
+    if name not in ("known_answer", "out_of_suite_qldpc", "out_of_suite_color", "out_of_suite_gate"):
         return ""
     lines = []
     rates = _fault_rates(v)
@@ -1143,7 +1153,8 @@ def basis_facts(v):
     each = " &middot; ".join(f"{esc(b)} {_pct(x['reduction'])}{'' if x['holds'] else ' (too much worse)'}"
                              for b, x in sorted(pb["bases"].items()))
     return (f"<dt>Reduction per basis, seeds A+B</dt><dd>{each}; {'holds up' if pb['met'] else 'does not hold up'} in "
-            f"both bases (at most {pb['margin']:.0%} worse than the leader in each)</dd>")
+            + (f"both bases (at most {pb['margin']:.0%} worse than the leader in each)</dd>" if len(pb["bases"]) > 1 else
+               f"its only basis (at most {pb['margin']:.0%} worse than the leader)</dd>"))
 
 
 def record_row(r, shared, apart, stop=None, rel=""):
@@ -1250,7 +1261,7 @@ def result_facts(env, task, r, shared=None, apart=None, rel=""):
         if vi.get("per_basis") and vi["per_basis"] != v.get("per_basis"):
             F.append(basis_facts(vi).replace("<dt>Reduction per basis", "<dt>Instance-specific leader, reduction per basis"))
     return ("<div class=factgrid>" + fact_card("Accuracy", accuracy) + fact_card("Cost", cost)
-            + fact_card("Significance test", F) + fact_card("Derived", derived) + "</div>")
+            + fact_card("Significance test", F) + (fact_card("Derived", derived) if d or not r["claimant"].get("pooled") else "") + "</div>")
 
 
 def rules_page(board):

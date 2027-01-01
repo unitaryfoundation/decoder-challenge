@@ -149,10 +149,10 @@ def leader_rate(board, task, regime):
 
 def expected_failures(board, task, regime="general"):
     """The failures expected of the regime's reigning record on one seed of a claim, which pools every shard
-    of the task in both bases; or None when the budget or the record's rate is unknown."""
+    of the task in each of its bases; or None when the budget or the record's rate is unknown."""
     shots, _ = task_budget(board, task)
     lfr, _ = leader_rate(board, task, regime)
-    return 2 * shots * board["suite"].get("shards", 1) * lfr if shots and lfr else None
+    return len(board["tasks"][task]["bases"]) * shots * board["suite"].get("shards", 1) * lfr if shots and lfr else None
 
 
 def limits(board, task, regime="general"):
