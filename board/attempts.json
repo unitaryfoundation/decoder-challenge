@@ -89,6 +89,37 @@
    "submission_tree_sha256": "e82ab0e165b3b7e518ec2f3405fd82b538e9decc7c6420c2652ac7cccfda1bba",
    "protocol_reruns": [],
    "fresh_seed_pair": []
+  },
+  {
+   "submission_id": "pairlist-general",
+   "task_version": "0.2.0",
+   "task_versions": {
+    "qldpc-memory.102-8-6": "0.2.0",
+    "qldpc-memory.56-6-7": "0.2.0",
+    "qldpc-memory.102-8-6.1x": "0.2.0",
+    "qldpc-memory.56-6-7.1x": "0.2.0"
+   },
+   "label": "official",
+   "authors": [
+    "@sriputumbaka"
+   ],
+   "claims": [
+    "qldpc-memory.102-8-6",
+    "qldpc-memory.56-6-7",
+    "qldpc-memory.102-8-6.1x",
+    "qldpc-memory.56-6-7.1x"
+   ],
+   "training_regime": "general",
+   "significant_records": [
+    "qldpc-memory.56-6-7",
+    "qldpc-memory.102-8-6",
+    "qldpc-memory.56-6-7.1x",
+    "qldpc-memory.102-8-6.1x"
+   ],
+   "run_url": "https://github.com/unitaryfoundation/decoder-challenge/actions/runs/53153692396",
+   "submission_tree_sha256": "7e26c3a24cf45cdb8e7a9d8dff9e19acb7815b412b0e3d30207a8ce449bdd099",
+   "protocol_reruns": [],
+   "fresh_seed_pair": []
   }
  ]
 }
