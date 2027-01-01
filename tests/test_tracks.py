@@ -39,6 +39,7 @@ BUILD = ast.parse((ROOT / "suite" / "build.py").read_text())
 
 sys.path.insert(0, str(ROOT / "evaluator"))
 import categories  # noqa: E402
+import record_rule  # noqa: E402
 
 NAMES = categories.ranked(SUITE)  # one per time category
 RANKED = list(dict.fromkeys(t["id"].rsplit("-", 2)[0] for t in SUITE["tasks"] if t["role"] in ("scored", "reference")))
@@ -276,10 +277,11 @@ def test_the_readme_figures_outside_the_tables_match_their_sources():
     assert f"The nominal time cap is {nominal:,} s per task." in README
     assert f"the cap is {constant('CAP_MULTIPLIER')}× the wall-clock of serial BP+LSD-0" in README
     sizes = {c: len(n) for c, n in categories.families(NAMES).items()}
-    assert (f"family-wise α = {constant('FAMILY_ALPHA')} over the ranked tasks of its time category: {sizes['10x']} at 10x "
+    rule = record_rule.of(SUITE["version"])
+    assert (f"family-wise α = {rule.family_alpha} over the ranked tasks of its time category: {sizes['10x']} at 10x "
             f"and {sizes['1x']} at 1x. The relative LFR "
-            f"reduction is at least {constant('BAR'):.0%} on seed A") in README
-    assert f"rejects at one-sided α = {constant('REPLICATION_ALPHA')} on a second fresh seed" in README
+            f"reduction is at least {rule.bar:.0%} on seed A") in README
+    assert f"rejects at one-sided α = {rule.replication_alpha} on a second fresh seed" in README
     module, modules, weights = (constant(c, FORMAT_CHECK) / 1e6 for c in
                                 ("MAX_MODULE_BYTES", "MAX_MODULES_BYTES", "MAX_WEIGHTS_BYTES"))
     assert (f"the decoder's `.py` modules (each at most {module:g} MB, at most {modules:g} MB in total) and optional "
@@ -289,7 +291,7 @@ def test_the_readme_figures_outside_the_tables_match_their_sources():
 def test_the_tracks_figures_outside_the_tables_match_their_sources():
     assert len([t for t in RANKED if t.startswith("qldpc-memory.")]) == 7 and "Seven tasks, two of them in the 1x" in TRACKS
     assert [t for t in RANKED if t not in NAMES] == ["qldpc-memory.90-4-9", "qldpc-memory.104-30-8"]
-    assert f"against the {constant('BAR'):.0%} significance bar" in TRACKS
+    assert f"against the {record_rule.of("0.1.0").bar:.0%} significance bar" in TRACKS
     assert f"The board commits its circuits at p = {constant('P_REF', BUILD)}," in TRACKS
 
 

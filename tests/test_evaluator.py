@@ -321,7 +321,7 @@ def test_the_suite_has_a_budget_for_every_task_and_its_status_labels_envelopes(t
 def test_a_missing_instance_specific_decode_on_seed_a_is_recorded_and_stops_decide_a(tmp_path):
     # The is-a job failed or its artifact was lost: no -is result for a claimed task that needed one.
     masked(tmp_path, TASK, "A", {"claimant": CL, "leader": LD})
-    rows = evaluate.stage_a({"claims": [TASK]}, evaluate.load_results(tmp_path, "A"), leader="instance_specific")
+    rows = evaluate.stage_a({"claims": [TASK]}, evaluate.load_results(tmp_path, "A"), evaluate.record_rule.of("0.1.0"), leader="instance_specific")
     assert rows[TASK]["leader_missing"] and rows[TASK]["reason"] == evaluate.LEADER_IS_MISSING
     assert "wins" not in rows[TASK] and not rows[TASK]["to_seed_b"]
     with pytest.raises(SystemExit, match=f"is missing for {TASK} on seed A"):
@@ -790,5 +790,5 @@ def test_the_bases_of_a_sharded_task_are_pooled_over_its_shards(tmp_path, monkey
             d.mkdir()
             (d / "result.json").write_text(json.dumps(r))
     ra, rb = (evaluate.load_results(tmp_path, s, shards={TASK: 2})[TASK] for s in "AB")
-    v = evaluate.seed_b(ra, rb, margin=0.05)
+    v = evaluate.seed_b(ra, rb, evaluate.record_rule.of("0.2.0"))
     assert v["per_basis"]["bases"]["Z"]["claimant_failures"] == 4 * 265 and not v["significant_record"]

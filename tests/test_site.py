@@ -938,11 +938,11 @@ def test_the_detection_table_in_the_rules_matches_the_suite_and_the_confirm_runs
         expected = 2 * suite["shots_per_basis"][task] * suite["shards"] * best[task]["lfr"]
         assert int(failures.replace(",", "")) == round(expected)
         for shown, r in ((near, 0.3), (far, 1.0)):
-            assert float(shown) == pytest.approx(100 * site_limits.mde(expected, r, level), abs=0.0501)
+            assert float(shown) == pytest.approx(100 * site_limits.mde(expected, r, level, site_limits.record_rule.of("0.2.0")), abs=0.0501)
 
 
 def test_the_chance_of_a_record_never_exceeds_one():
-    assert all(site_limits.record_power(f, 1.0, 1.0, site_limits.ALPHA_A) <= 1 for f in (*range(20, 400, 7), 658, 2_000))
+    assert all(site_limits.record_power(f, 1.0, 1.0, 0.0025, rule) <= 1 for rule in site_limits.record_rule.RULES for f in (*range(20, 400, 7), 658, 2_000))
 
 
 def test_cards_and_task_pages_show_the_improvement_the_budget_can_detect(tmp_path):
@@ -2176,15 +2176,12 @@ def test_an_interval_strip_needs_a_rate_and_clips_to_its_axis():
 
 def test_the_rules_the_site_draws_are_the_evaluators():
     import evaluate
-    import stats
-    assert site_limits.FAMILY_ALPHA == evaluate.FAMILY_ALPHA and site_limits.ALPHA_B == evaluate.REPLICATION_ALPHA
-    assert site_limits.EFFECT_BAR == evaluate.BAR and site_limits.BASIS_MARGIN == stats.BASIS_MARGIN
     for version in ("0.1.0", "0.2.0", "0.3.1", "1.0.0"):
-        assert site_explain.margin_in_force(version) == stats.basis_margin(version), version
+        assert site_limits.rule_in_force({"suite": {"version": version}}) is evaluate.record_rule.of(version), version
 
 
-@pytest.mark.parametrize("version, steps", [("0.1.0", 3), ("0.2.0", 4)])
-def test_the_rules_page_draws_the_conditions_of_the_version_in_force(tmp_path, version, steps):
+@pytest.mark.parametrize("version, steps, level, bar", [("0.1.0", 3, "0.01", "5%"), ("0.2.0", 4, "0.01", "5%"), ("0.3.0", 4, "0.05", "3%")])
+def test_the_rules_page_draws_the_conditions_of_the_version_in_force(tmp_path, version, steps, level, bar):
     root = tree(tmp_path)
     p = root / "suite" / "suite.json"
     suite = json.loads(p.read_text())
@@ -2194,7 +2191,12 @@ def test_the_rules_page_draws_the_conditions_of_the_version_in_force(tmp_path, v
     page = read(tmp_path, "rules.html")
     flow = re.search(r"<ol class='flow rule' role=list>.*?</ol>", page, re.S)[0]
     assert flow.count("<span class=n ") == steps and ("Holds in each basis" in flow) == (steps == 4)
-    assert "&alpha; = 0.01" in flow and "&alpha; = 0.05" in flow and "by 5% or more" in flow
+    assert f"family-wise &alpha; = {level}," in flow and "rejects at &alpha; = 0.05." in flow and f"by {bar} or more" in flow
+    assert ("On seed A alone, and on" in flow) == (version != "0.3.0") and "seeds A and B pooled." in flow
+    assert ("<b>From suite version 0.3,</b> that level is 0.05, and the cut must be at least 3%" in page) == (version != "0.3.0")
+    faq = read(tmp_path, "faq.html")
+    assert f"held at {level} over" in faq and f"by at least {bar}, and then" in faq
+    assert ("37.5%" in faq) == (version != "0.3.0") == ("at most half of the time" not in faq)
     assert ("<b>From suite version 0.2,</b> one more step" in page) == (steps == 3)
     assert ("id=time-category" in read(tmp_path, "glossary.html")) == (steps == 4)
 
@@ -2208,8 +2210,9 @@ def test_the_site_states_the_limits_that_rules_md_states(tmp_path):
     limit, stop = f"{c['mean_limit']:g}", f"{c['multiplier']:g}"
     assert f"at most **{limit}**, on seed A alone and on seeds A and B pooled" in rules
     assert f"stopped at {stop}× serial BP+LSD-0's time" in rules
-    assert f"family-wise α = {site_explain.FAMILY_ALPHA:g}" in rules
-    assert f"family-wise &alpha; = {site_explain.FAMILY_ALPHA:g}" in page
+    level = site_limits.rule_in_force(site_data.load_board(root)).family_alpha
+    assert f"family-wise α = {level:g}" in rules
+    assert f"family-wise &alpha; = {level:g}" in page
     assert "on each of seeds A and B" in read(tmp_path, "glossary.html")
     assert re.search(rf"at most {re.escape(limit)} times serial BP\+LSD-0's in the same jobs, on seed A alone and on seeds A and B "
                      rf"together\. A single shard is stopped only at {re.escape(stop)} times", page)
@@ -2242,6 +2245,21 @@ def test_a_claims_steps_are_marked_from_its_envelope(tmp_path, row, verdict, mar
     assert "over 2 ranked tasks" in flow
     # The reason is in the diagram only when no step shows it.
     assert ("because &lt;so&gt;" in flow) == (not v["significant_record"] and "no" not in marks.split())
+
+
+@pytest.mark.parametrize("cut, both, marks", [(0.02, 0.04, "yes yes yes yes"), (0.08, 0.02, "yes no yes yes"), (0.02, None, "yes none none none")])
+def test_from_0_3_the_bar_is_marked_on_both_seeds_pooled_only(tmp_path, cut, both, marks):
+    root = tree(tmp_path)
+    v = {"significant_record": "no" not in marks and both is not None}
+    if both is not None:
+        v.update(p_seed_b=0.01, reduction_pooled=both, per_basis=BOTH)
+    add_entry(root, "e1", {QL: task_result(QL, pooled(12))}, extra_env={
+        "stage_a": {QL: {**SEED_A, "reduction": cut}}, "verdicts": {QL: v}, "family": [QL, SURF], "family_alpha": 0.05,
+        "bar": 0.03, "bar_on_seed_a": False, "replication_alpha": 0.05, "basis_margin": 0.05})
+    build.build(tmp_path / "out", root=root)
+    flow = re.search(r"<ol class='flow rule' role=list>.*?</ol>", read(tmp_path, "entries/e1.html"), re.S)[0]
+    assert " ".join(re.findall(r"<p class=outcome><span class='mk (\w+)'", flow)) == marks
+    assert "by 3% or more" in flow and "On seed A alone" not in flow and "&alpha; = 0.05, shared" in flow
 
 
 def test_an_entry_that_claimed_nothing_gets_no_steps(tmp_path):

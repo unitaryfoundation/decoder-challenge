@@ -40,7 +40,8 @@ def test_the_task_table_matches_the_suite():
 
 def test_the_figures_match_the_evaluator():
     words = {3: "three", 10: "ten"}
-    assert f"at least {evaluate.BAR:.0%}" in FIRST and f"The {evaluate.BAR:.0%} bar" in FIRST
+    bar = evaluate.record_rule.of("0.1.0").bar
+    assert f"at least {bar:.0%}" in FIRST and f"The {bar:.0%} bar" in FIRST
     assert f"{words[official.MAX_ATTEMPTS]} attempts per task and task version" in FIRST
     assert f"{words[evaluate.CAP_MULTIPLIER]} times serial BP+LSD-0" in FIRST
     assert f"at least {evaluate.CALIBRATION_MIN_SHOTS} shots per basis" in FIRST

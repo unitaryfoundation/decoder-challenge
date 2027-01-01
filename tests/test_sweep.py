@@ -346,7 +346,8 @@ def test_identical_decoders_have_zero_reduction():
     (0.20, [0.10, 0.30], None, "screen", "clears (untimed)"),
     (0.00, [-0.03, 0.03], None, "screen", "ruled out (untimed)"),
 ])
-def test_verdicts_separate_ruled_out_from_cannot_tell(red, ci, ratio, stage, want):
+def test_verdicts_separate_ruled_out_from_cannot_tell(monkeypatch, red, ci, ratio, stage, want):
+    monkeypatch.setattr(sweep, "BAR", 0.05)
     assert sweep.verdict({"reduction": red, "reduction_ci95": ci}, ratio, stage) == want
 
 
@@ -373,8 +374,26 @@ def counts(wins, losses, both=1000):
     ((2400, 2170, 2150), (2400, 2230, 4000), False),  # both tests reject, but the pooled cut is below 5%
 ])
 def test_the_record_rule_needs_all_three_conditions(a, b, met):
-    r = sweep.record_rule(counts(*a), counts(*b))
+    r = sweep.record_rule(counts(*a), counts(*b), sweep.rules.of("0.1.0"), 0.0025)
     assert r["met"] is met, (r["seed_a"]["p"], r["seed_a"]["reduction"], r["seed_b"]["p"], r["reduction_pooled"])
+
+
+@pytest.mark.parametrize("a, b, met", [
+    ((370, 308), (400, 300), True),  # seed A: 4.5% is enough, and so is p = 0.0095
+    ((2400, 2170, 2150), (2400, 2230, 4000), True),  # the pooled cut is 3.6%
+    ((2400, 2230, 4000), (2400, 2230, 4000), False),  # 2.7% pooled, though both tests reject
+    ((400, 345), (400, 300), False),  # seed A: p = 0.024
+    ((400, 300), (400, 370), False),
+])
+def test_from_0_3_the_bar_is_3_percent_and_on_both_halves_pooled_only(a, b, met):
+    r = sweep.record_rule(counts(*a), counts(*b), sweep.rules.of("0.3.0"), 0.0125, bases={"X": (1, 1)})
+    assert r["met"] is met, (r["seed_a"]["p"], r["seed_a"]["reduction"], r["seed_b"]["p"], r["reduction_pooled"])
+
+
+def test_the_confirm_level_follows_the_suite_version():
+    live = json.loads((sweep.common.ROOT / "suite" / "suite.json").read_text())
+    for version, level in (("0.1.0", 0.01 / 4), ("0.2.0", 0.01 / 4), ("0.3.0", 0.05 / 7)):
+        assert sweep.level_a(sweep.rules.of(version), dict(live, version=version)) == level
 
 
 @pytest.mark.parametrize("bases, margin, met", [
@@ -383,7 +402,7 @@ def test_the_record_rule_needs_all_three_conditions(a, b, met):
     ({"X": (800, 1100), "Z": (1200, 1100)}, None, True),  # before suite version 0.2
 ])
 def test_the_record_rule_also_reads_each_basis_from_0_2(bases, margin, met):
-    r = sweep.record_rule(counts(400, 300), counts(400, 300), bases=bases, margin=margin)
+    r = sweep.record_rule(counts(400, 300), counts(400, 300), sweep.rules.of("0.1.0" if margin is None else "0.2.0"), 0.0025, bases=bases)
     assert r["met"] is met and ("per_basis" in r) is (margin is not None)
 
 

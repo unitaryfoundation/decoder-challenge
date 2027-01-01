@@ -242,30 +242,34 @@ def test_pr_reports_the_preflight(repo, capsys):
     assert "| `qldpc-memory.56-6-7` | DNF |" in out["body"]
 
 
+V02 = site_limits.record_rule.of("0.2.0")
+V01_LEVEL = V02.family_alpha / 4  # one claimed task among the four of v0.1, whose levels and bars v0.2 keeps
+
+
 def test_mde_matches_the_rules():
     # RULES.md, "Shot budgets": about 6.3% at F = 5,300 r, whatever r is.
-    alpha = site_limits.ALPHA_A
+    alpha = 0.01 / 4
     for r in site_limits.DISCORDANCE:
-        assert site_limits.mde(5300 * r, r, alpha) == pytest.approx(0.063, abs=0.001)
-    assert site_limits.mde(1000, 0.3, alpha) < site_limits.mde(100, 0.3, alpha) < site_limits.mde(100, 1.0, alpha)
-    assert site_limits.mde(0, 0.3, alpha) is None and site_limits.mde(None, 1.0, alpha) is None
-    assert site_limits.mde(1, 1.0, alpha) is None  # no reduction up to 100% is detectable
+        assert site_limits.mde(5300 * r, r, alpha, V02) == pytest.approx(0.063, abs=0.001)
+    assert site_limits.mde(1000, 0.3, alpha, V02) < site_limits.mde(100, 0.3, alpha, V02) < site_limits.mde(100, 1.0, alpha, V02)
+    assert site_limits.mde(0, 0.3, alpha, V02) is None and site_limits.mde(None, 1.0, alpha, V02) is None
+    assert site_limits.mde(1, 1.0, alpha, V02) is None  # no reduction up to 100% is detectable
 
 
 @pytest.mark.parametrize("failures", [20, 50, 100, 200, 500, 2000])
 def test_mde_never_exceeds_r(failures):
     # The relative reduction is (wins - losses) / F <= r: an MDE above r cannot occur and is None.
     for r in site_limits.DISCORDANCE:
-        m = site_limits.mde(failures, r, site_limits.ALPHA_A)
+        m = site_limits.mde(failures, r, V01_LEVEL, V02)
         assert m is None or m <= r
-    assert site_limits.mde(35, 0.3, site_limits.ALPHA_A) is None and site_limits.mde(35, 1.0, site_limits.ALPHA_A) is not None
+    assert site_limits.mde(35, 0.3, V01_LEVEL, V02) is None and site_limits.mde(35, 1.0, V01_LEVEL, V02) is not None
 
 
 @pytest.mark.parametrize("failures, r", [(41, 0.3), (41, 1.0), (55, 0.3), (79, 1.0), (300, 0.3), (300, 1.0)])
 def test_mde_has_80_percent_power_under_the_evaluators_test(failures, r):
     # RULES.md, "Significant records", with its thresholds written out: p <= 0.01 / 4 and a cut of at
     # least 5% on seed A, p <= 0.05 on seed B, and a cut of at least 5% on both seeds together.
-    delta, seeds = site_limits.mde(failures, r, site_limits.ALPHA_A), 40_000
+    delta, seeds = site_limits.mde(failures, r, V01_LEVEL, V02), 40_000
     rng = np.random.default_rng(0)
     wins = rng.poisson(failures * (r + delta) / 2, (2, seeds))
     losses = rng.poisson(failures * (r - delta) / 2, (2, seeds))
@@ -278,8 +282,8 @@ def test_mde_has_80_percent_power_under_the_evaluators_test(failures, r):
 def test_the_exact_and_approximate_limits_meet():
     at = site_limits.EXACT_UP_TO
     for r in site_limits.DISCORDANCE:
-        assert site_limits.mde(at, r, site_limits.ALPHA_A) == pytest.approx(
-            site_limits.mde(at + 1, r, site_limits.ALPHA_A), rel=0.03)
+        assert site_limits.mde(at, r, V01_LEVEL, V02) == pytest.approx(
+            site_limits.mde(at + 1, r, V01_LEVEL, V02), rel=0.03)
 
 
 @pytest.mark.parametrize("failures", [150, 5_000, 50_000, 10**6, 10**7, 10**9])
@@ -289,29 +293,29 @@ def test_mde_and_record_power_at_large_failures(failures):
 
     alpha = 0.01 / 7
     r = 1.0
-    m = site_limits.mde(failures, r, alpha)
+    m = site_limits.mde(failures, r, alpha, V02)
     assert m is not None and 0.05 < m < r
     # Independent quadrature in standardized u-coordinates.
     sd = (r / failures) ** 0.5
-    za, zb = norm.ppf(1 - alpha), norm.ppf(1 - site_limits.ALPHA_B)
-    lo = max(za * sd, site_limits.EFFECT_BAR)
+    za, zb = norm.ppf(1 - alpha), norm.ppf(1 - V02.replication_alpha)
+    lo = max(za * sd, V02.bar)
 
     def ref_power(delta):
         u_lo = max(-12.0, (lo - delta) / sd)
         if u_lo >= 12.0:
             return 0.0
-        val, _ = quad(lambda u: norm.pdf(u) * (1 - norm.cdf((max(zb * sd, 2 * site_limits.EFFECT_BAR - (delta + sd * u)) - delta) / sd)),
+        val, _ = quad(lambda u: norm.pdf(u) * (1 - norm.cdf((max(zb * sd, 2 * V02.bar - (delta + sd * u)) - delta) / sd)),
                       u_lo, 12.0, epsabs=1e-9, epsrel=1e-9)
         return val
 
-    assert site_limits.record_power(failures, r, m, alpha) == pytest.approx(ref_power(m), abs=1e-5)
-    assert site_limits.record_power(failures, r, m, alpha) == pytest.approx(site_limits.POWER, abs=1e-4)
+    assert site_limits.record_power(failures, r, m, alpha, V02) == pytest.approx(ref_power(m), abs=1e-5)
+    assert site_limits.record_power(failures, r, m, alpha, V02) == pytest.approx(site_limits.POWER, abs=1e-4)
     # Monotone near MDE and strictly decreasing MDE with larger F.
     eps = min(0.01, sd)
-    assert site_limits.record_power(failures, r, m - eps, alpha) < site_limits.record_power(failures, r, m, alpha)
-    assert site_limits.record_power(failures, r, m + eps, alpha) > site_limits.record_power(failures, r, m, alpha)
+    assert site_limits.record_power(failures, r, m - eps, alpha, V02) < site_limits.record_power(failures, r, m, alpha, V02)
+    assert site_limits.record_power(failures, r, m + eps, alpha, V02) > site_limits.record_power(failures, r, m, alpha, V02)
     if failures >= 10**6:
-        assert site_limits.record_power(failures, r, 0.05, alpha) == pytest.approx(0.375, abs=1e-3)
+        assert site_limits.record_power(failures, r, 0.05, alpha, V02) == pytest.approx(0.375, abs=1e-3)
         assert m < 0.052
 
 

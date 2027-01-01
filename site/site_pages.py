@@ -13,12 +13,12 @@ import math
 
 from site_charts import interval_scale, interval_strip, running_best_svg, time_svg
 from site_data import (CODE_TEXT, REGIMES, TRACK_TITLES, TRACKS, categories, claimed_no_record, draft_baseline, early_stop,
-                       evidence_level, has_categories, record_apart, shared_record, stopped_early, in_regime, is_draft, is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
+                       evidence_level, has_categories, record_apart, record_rule, shared_record, stopped_early, in_regime, is_draft, is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
                        noise_text, replaces_instance_specific, same_code, siblings, table_rows, task_budget, task_result, task_title, time_multiple,
                        valid_rows, variant_text)
-from site_explain import Terms, check_mark, claim_flow, family_text, glossary, margin_in_force, primer, rule_flow, rule_steps
+from site_explain import Terms, check_mark, claim_flow, family_text, glossary, primer, rule_flow, rule_steps, small_cuts
 from site_exports import bibtex, dataset_json
-from site_limits import BASIS_MARGIN, DISCORDANCE, FAMILY_ALPHA, POWER, alpha_a, expected_failures, leader_rate, limits, record_power
+from site_limits import DISCORDANCE, POWER, alpha_a, expected_failures, leader_rate, limits, record_power, rule_in_force
 from site_render import REPO, REPO_ROOT, SITE_URL, authors_compact, authors_html, draft_banner, head, md_to_html, \
     json_for_html, page_footer, page_hero, safe_url
 
@@ -550,7 +550,7 @@ def detection_rows(board, name, chip, card):
     leader, otherwise one per regime. On a card, nothing when the budget or the leader's rate is unknown."""
     same = (leader(board, name, "general")[0] or {}).get("id") == \
         (leader(board, name, "instance_specific")[0] or {}).get("id")
-    alpha = alpha_a(board, name)
+    alpha, rule = alpha_a(board, name), rule_in_force(board)
     rows = []
     for regime in REGIMES[:1] if same else REGIMES:
         found = limits(board, name, regime)
@@ -564,8 +564,8 @@ def detection_rows(board, name, chip, card):
         if not card:
             failures = expected_failures(board, name, regime)
             if failures:
-                p5 = ", ".join(f"{record_power(failures, r, 0.05, alpha):.1%} (r = {r:g})" for r in DISCORDANCE)
-                p10 = ", ".join(f"{record_power(failures, r, 0.10, alpha):.1%} (r = {r:g})" for r in DISCORDANCE)
+                p5 = ", ".join(f"{record_power(failures, r, 0.05, alpha, rule):.1%} (r = {r:g})" for r in DISCORDANCE)
+                p10 = ", ".join(f"{record_power(failures, r, 0.10, alpha, rule):.1%} (r = {r:g})" for r in DISCORDANCE)
                 rows.append(f"<dt>Power at 5% / 10% cut{label}</dt>"
                             f"<dd>At expected leader failures F &asymp; {failures:,.0f} per seed: "
                             f"5% cut {p5}; 10% cut {p10}{chip}</dd>")
@@ -576,9 +576,7 @@ def detection_rows(board, name, chip, card):
                 "RULES.md</a>)</dd>"]
     rows.append("<dt>What that means</dt><dd>The relative cut in LFR that becomes a significant record with "
                 f"{POWER:.0%} probability at this shot budget, with a claim's shards pooled (the minimum detectable effect in <a href='{REPO}/RULES.md"
-                "#shot-budgets'>RULES.md</a>). Because seed A requires an observed cut of at least 5% (and A+B pooled also 5%), "
-                "a decoder whose true reduction is exactly 5% succeeds only about 37.5% of the time at any budget; MDE is the true "
-                "reduction needed for 80% probability. The two figures are for "
+                f"#shot-budgets'>RULES.md</a>). {small_cuts(rule)} The two figures are for "
                 f"{DISCORDANCE[0]:g} and {DISCORDANCE[1]:g} shots on which exactly one of the two decoders fails, per "
                 "failure of the leader. Two decoders that never fail on the same shot come close to 2, and need a larger "
                 "cut still. &ldquo;None&rdquo; means no improvement of that kind reaches it. For information "
@@ -1348,18 +1346,21 @@ def rules_page(board):
     P.append("<h2>Ranked</h2><p>" + terms.link("Block logical failure rate: the fraction of shots in which any logical observable "
              "is predicted wrongly, pooled over the X and Z memory bases, on the full declared shot set. "
              "<code>general</code> and <code>instance_specific</code> entries are ranked separately.") + "</p>")
-    margin = margin_in_force(board["suite"]["version"])
+    rule, later = rule_in_force(board), record_rule.RULES[-1]
+    margin = rule.basis_margin
     over = family_text(board["tasks"])
     stop = early_stop.MARGIN[0] / early_stop.MARGIN[1] - 1
     P.append("<h2 id=significant-record>Significant record</h2><p>" + terms.link("An entry that claims a record on a task is "
              "tested against the reigning record, on the same fresh shots. It must pass every step:") + "</p>"
-             + rule_flow(rule_steps(over, margin=margin), terms, "Significant record")
+             + rule_flow(rule_steps(over, rule), terms, "Significant record")
              + "<ul class=points>"
              + ("" if margin is not None else
-                f"<li><b>From suite version 0.2,</b> one more step: on seeds A and B pooled, the entry may fail at most {BASIS_MARGIN:.0%} more "
+                f"<li><b>From suite version 0.2,</b> one more step: on seeds A and B pooled, the entry may fail at most {record_rule.of('0.2.0').basis_margin:.0%} more "
                 "often than the reigning record in either memory basis.</li>")
-             + f"<li><b>The test:</b> one-sided, exact and paired. The error level of {FAMILY_ALPHA:g} is family-wise over {over}.</li>"
-             "<li><b>Only claimed tasks</b> are tested. Each author has at most three attempts per "
+             + f"<li><b>The test:</b> one-sided, exact and paired. The error level of {rule.family_alpha:g} is family-wise over {over}.</li>"
+             + (f"<li><b>From suite version {later.since[0]}.{later.since[1]},</b> that level is {later.family_alpha:g}, and the cut must be at least "
+                f"{later.bar:.0%}, on seeds A and B pooled only.</li>" if rule.since < later.since else "")
+             + "<li><b>Only claimed tasks</b> are tested. Each author has at most three attempts per "
              f"{'task and task version' if margin is None else 'task, time category and task version'}.</li>"
              "<li><b>A <code>general</code> record</b> also replaces the <code>instance_specific</code> leader if it passes "
              "the same rule against that leader on the same shots.</li>"
@@ -1493,16 +1494,15 @@ FAQ = [
      "Only through the packages in the shared image. Entries are pure Python, and submitted native code and custom "
      "images are not accepted. Anyone can ask for a public compiled package to be added, and approved ones can join "
      f"the image (<a href='{REPO}/RULES.md'>RULES.md</a>, \"Compiled packages\")."),
-    ("Why does a record need a significance test?",
+    ("Why does a record need a significance test?", lambda rule:
      "Each entry is scored on its own fresh shots, and the LFR of a few hundred or a few thousand shots varies by "
      "chance. A lower point estimate is therefore not enough to replace the reigning record. A significant record "
      "must beat the reigning record in a paired test on the same shots (seed A), with the family-wise error held at "
-     "0.01 over the ranked tasks of its time category, cut the LFR by at least 5%, and then replicate on a second set of fresh "
+     f"{rule.family_alpha:g} over the ranked tasks of its time category, cut the LFR by at least {rule.bar:.0%}, and then replicate on a second set of fresh "
      f"shots (seed B). <a href='rules.html'>Rules</a> gives the details."),
-    ("What does the minimum detectable effect mean?",
+    ("What does the minimum detectable effect mean?", lambda rule:
      "It is the smallest true reduction in LFR that becomes a significant record with 80% probability under the "
-     "full rule. Because seed A requires an observed reduction of at least 5% (and seeds A and B pooled also 5%), "
-     "a decoder whose true reduction is exactly 5% succeeds only about 37.5% of the time at any budget. It depends "
+     f"full rule. {small_cuts(rule)} It depends "
      "on the shot budget, which the time cap limits, and on how differently two decoders fail. It is for information "
      "and never changes a verdict. Where the cap cannot fit the full budget, the board states the reduction the "
      "frozen budget can detect."),
@@ -1577,6 +1577,7 @@ def faq_page(board):
         P.append(f"<h2 id={topic}>{title}</h2>")
         for q, a in FAQ:
             if FAQ_PLACES[q][0] == topic:
+                a = a(rule_in_force(board)) if callable(a) else a
                 # The id is inside the <details>: a browser opens a closed one to reach a link's target inside it.
                 P.append(f"<details class=faq><summary><h3>{esc(q)}</h3></summary><div id={FAQ_PLACES[q][1]}><p>{terms.link(a)}</p>"
                          f"<p class=note><a href='#{FAQ_PLACES[q][1]}'>Link to this answer</a></p></div></details>")

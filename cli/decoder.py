@@ -724,7 +724,7 @@ def unsandboxed_refusal(sid, opponents):
     return None
 
 
-def record_chance(pooled, failures, alpha):
+def record_chance(pooled, failures, alpha, rule):
     """The chance of a significant record if the true reduction were the one observed, and at both ends of its
     95% interval; or None when too few shots tell the two decoders apart. failures: the reigning record's,
     expected on one official seed."""
@@ -735,7 +735,7 @@ def record_chance(pooled, failures, alpha):
         return None
 
     def at(delta):
-        return record_power(failures, r, min(delta, r), alpha) if delta > 0 else 0.0
+        return record_power(failures, r, min(delta, r), alpha, rule) if delta > 0 else 0.0
 
     return {"low": at(ci[0]), "observed": at(pooled["reduction"]), "high": at(ci[1])}
 
@@ -757,7 +757,7 @@ def cmd_bench(args, out):
 
 def run_bench(args, out, work):
     import site_data
-    from site_limits import alpha_a, expected_failures
+    from site_limits import alpha_a, expected_failures, rule_in_force
 
     sid, sub = args.id, envelope(args.id)
     regime, s, board = sub["training_regime"], suite(), site_data.load_board(ROOT)
@@ -823,7 +823,8 @@ def run_bench(args, out, work):
             return fail(out, f"{task}: could not compare the two runs: {p.stderr.strip()[-500:]}", **summary)
         row.update(json.loads(p.stdout))
         if args.against == "leader":
-            row["record_chance"] = record_chance(row["pooled"], expected_failures(board, task, regime), alpha_a(board, task))
+            row["record_chance"] = record_chance(row["pooled"], expected_failures(board, task, regime), alpha_a(board, task),
+                                                 rule_in_force(board))
     summary["ok"] = ok
     if args.out:
         (work / "bench.json").write_text(json.dumps(summary, indent=1) + "\n")
@@ -882,9 +883,10 @@ def print_bench(out, sm):
 
 def targets_data():
     import site_data
-    from site_limits import DISCORDANCE, alpha_a, expected_failures, leader_rate, mde, record_power  # the board prints the same figures
+    from site_limits import DISCORDANCE, alpha_a, expected_failures, leader_rate, mde, record_power, rule_in_force  # the board prints the same figures
 
     board = site_data.load_board(ROOT)
+    rule = rule_in_force(board)
     rows = []
     for name, entry in board["tasks"].items():
         shots, cap = site_data.task_budget(board, name)
@@ -898,11 +900,11 @@ def targets_data():
             leaders[regime] = {
                 "id": (lead or {}).get("id"), "name": site_data.leader_name(lead), "initial": initial,
                 "lfr": lfr, "lfr_source": source, "expected_failures": round(failures, 1) if failures else None,
-                "mde": {f"r={r:g}": (round(m, 4) if (m := mde(failures, r, alpha)) is not None else None)
+                "mde": {f"r={r:g}": (round(m, 4) if (m := mde(failures, r, alpha, rule)) is not None else None)
                         for r in DISCORDANCE},
-                "power_5": {f"r={r:g}": (round(record_power(failures, r, 0.05, alpha), 4) if failures else None)
+                "power_5": {f"r={r:g}": (round(record_power(failures, r, 0.05, alpha, rule), 4) if failures else None)
                             for r in DISCORDANCE},
-                "power_10": {f"r={r:g}": (round(record_power(failures, r, 0.10, alpha), 4) if failures else None)
+                "power_10": {f"r={r:g}": (round(record_power(failures, r, 0.10, alpha, rule), 4) if failures else None)
                              for r in DISCORDANCE},
             }
         rows.append({"task": name, "track": entry["track"], "code": entry["code"], "p": entry["p"],

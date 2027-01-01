@@ -1,25 +1,21 @@
 """The statistics of the significance rule (RULES.md), with exact arithmetic where it matters.
+Its levels and bars are in record_rule.py.
 
 - wilson: a two-sided 95% Wilson interval for a failure rate;
 - clopper_pearson_upper: the one-sided 95% upper bound, used at zero failures;
 - mcnemar_one_sided: the exact one-sided paired test that the claimant fails
   less often than the leader on the same shots;
 - holm: Holm–Bonferroni over a fixed family, returning which tests reject;
-- basis_margin, basis_condition: from suite version 0.2, a record must also hold
+- basis_condition: from suite version 0.2, a record must also hold
   up in each memory basis (RULES.md, "Significant records");
 - derived: the per-round failure rate and the memory quop proxy, reported only.
 """
 
 import math
-import re
 
 from scipy.stats import beta, binom
 
 Z95 = 1.959963984540054
-# From suite version 0.2, a record's failures in each basis, on seeds A and B pooled, may be at most this
-# fraction above the leader's on the same shots.
-BASIS_MARGIN = 0.05
-BASIS_MARGIN_SINCE = (0, 2)
 
 
 def wilson(failures, shots, z=Z95):
@@ -71,13 +67,6 @@ def relative_reduction(claimant_failures, leader_failures):
     if leader_failures == 0:
         return None
     return 1 - claimant_failures / leader_failures
-
-
-def basis_margin(suite_version):
-    """The per-basis margin a record must meet under a suite version, or None before 0.2 (or for a string
-    that names no version), where the condition does not exist."""
-    m = re.match(r"(\d+)\.(\d+)\.", str(suite_version))
-    return BASIS_MARGIN if m and (int(m[1]), int(m[2])) >= BASIS_MARGIN_SINCE else None
 
 
 def basis_condition(claimant, leader, margin):
