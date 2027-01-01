@@ -21,8 +21,7 @@ Drafts in `suite/next.json`, with the budgets and first records proposed for the
 
 ### Reported-only tasks and held-out codes
 
-- A reported-only task can be open to entries of more than one track. `transversal-cnot.50-2-5`, on the qLDPC track, is also decoded by `general` entries on the `surface-memory` track. Its model is not decomposed into edges, so a matching decoder that needs that is shown as DNF there, with no other effect ([#281](https://github.com/unitaryfoundation/decoder-challenge/issues/281)).
-- Two slow reported-only tasks get three times the shots, and the reference decoder 30 minutes for them instead of 10: 600 shots per basis on `noncss-memory.108-12-6` and 1,350 on `si1000.30-4-6` ([#296](https://github.com/unitaryfoundation/decoder-challenge/issues/296)).
+- Official runs no longer decode five reported-only tasks, because the same codes and kinds of noise are now ranked: `erasure.49-1-7`, `transversal-cnot.50-2-5`, `noncss-memory.108-12-6`, `si1000.30-4-6` and `biased.48-4-7`. Four of them have exactly the circuits of their ranked task. The non-CSS code is ranked at p = 0.0035 and was reported at 0.003. Their definitions and pinned models stay, so v0.2 results can still be re-scored. `uneven-rates.49-1-7` and `low-rate.25-1-5` go on as before ([#402](https://github.com/unitaryfoundation/decoder-challenge/issues/402)).
 - Each held-out `qldpc-memory` code has a shot budget of its own, sized to its speed: 100 to 1,000 shots per basis instead of 200 for all, about 550 on average. The time limits do not change ([#296](https://github.com/unitaryfoundation/decoder-challenge/issues/296)).
 
 ### Tasks with one basis
