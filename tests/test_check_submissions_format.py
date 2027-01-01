@@ -107,6 +107,44 @@ def test_the_schema_is_checked_first(tmp_path):
     assert problems(tmp_path, env=env) == ["submission.json: $.provenance is required"]
 
 
+def with_provenance(**fields):
+    env = envelope()
+    env["provenance"].update(fields)
+    return env
+
+
+@pytest.mark.parametrize("fields", [
+    {"paper": "https://arxiv.org/abs/2506.01779", "kind": "reimplementation"},
+    {"paper": "https://doi.org/10.1016/j.aop.2010.11.002"},
+    {"kind": "original"},
+])
+def test_an_entry_may_name_its_paper_and_its_kind(tmp_path, fields):
+    assert problems(tmp_path, env=with_provenance(**fields)) == []
+
+
+@pytest.mark.parametrize("fields, needle", [
+    *(({"paper": p}, "$.provenance.paper") for p in (
+        "", "arXiv:2506.01779", "http://arxiv.org/abs/2506.01779", "javascript:alert(1)", "https://arxiv.org",
+        "https://arxiv.org@example.org/abs/1", "https://arxiv.org/abs/1\n", "https://arxiv.org/abs/1 2",
+        "https://arxiv.org/<b>", "https://arxiv.org/\"x", "https://arxiv.org/'x", "https://arxiv.org/" + "a" * 301,
+        ["https://arxiv.org/abs/2506.01779"])),
+    ({"kind": "baseline"}, "$.provenance.kind"),
+    ({"kind": ["original"]}, "$.provenance.kind"),
+])
+def test_a_paper_or_kind_of_another_form_is_refused(tmp_path, fields, needle):
+    found = problems(tmp_path, env=with_provenance(**fields))
+    assert len(found) == 1 and needle in found[0], found
+
+
+def test_every_merged_entry_is_still_valid():
+    """Merged entries cannot be edited, so no new rule may refuse one."""
+    root = pathlib.Path(__file__).resolve().parent.parent
+    dirs = sorted(p for p in (root / "submissions").iterdir() if (p / "submission.json").is_file())
+    schema = F.envelope_schema.load()
+    assert dirs and {d.name: bad for d in dirs
+                     if (bad := F.envelope_schema.errors(json.loads((d / "submission.json").read_text()), schema))} == {}
+
+
 def test_a_missing_decoder_module_is_refused(tmp_path):
     found = problems(tmp_path, files={"helpers.py": b"X = 1\n"})
     assert any("decoder names decoder.py, which is not in" in p for p in found)
