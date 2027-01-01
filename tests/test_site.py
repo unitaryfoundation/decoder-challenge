@@ -19,6 +19,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "site"))
 import build  # noqa: E402
+import initial_leaders  # noqa: E402
 import site_assets  # noqa: E402
 import site_data  # noqa: E402
 import site_explain  # noqa: E402
@@ -35,7 +36,7 @@ def tree(tmp, frozen=False):
     suite = json.loads((ROOT / "suite" / "suite.json").read_text())
     (tmp / "suite" / "suite.json").write_text(json.dumps(dict(suite, frozen=frozen)))
     (tmp / "board" / "results").mkdir(parents=True)
-    shutil.copy(ROOT / "board" / "leaders.json", tmp / "board" / "leaders.json")
+    (tmp / "board" / "leaders.json").write_text(initial_leaders.text())
     return tmp
 
 
@@ -2386,3 +2387,61 @@ def test_toggles_are_scoped_per_regime_table(tmp_path):
     assert "more-columns-instance-specific" in scopes[1] and "more-columns-general" not in scopes[1]
     assert scopes[0].count("class=vertoggle") == 1 and scopes[1].count("class=vertoggle") == 1
 
+
+def test_fieldnotes_published_with_banner_and_safe_tables(tmp_path):
+    root = tree(tmp_path)
+    fn_dir = root / "fieldnotes"
+    fn_dir.mkdir(exist_ok=True)
+    (fn_dir / "2026-12-30-demo-note.md").write_text(
+        '---\n'
+        'title: Demo fieldnote\n'
+        'author: "@alice"\n'
+        'kind: negative-result\n'
+        f'related_tasks: [{QL}, nonexistent.task]\n'
+        '---\n\n'
+        'Some prose.\n\n'
+        '| Decoder | Failures |\n'
+        '| --- | --- |\n'
+        '| `<script>alert(1)</script>` | 12 |\n'
+    )
+    build.build(tmp_path / "out", root=root)
+    idx = read(tmp_path, "fieldnotes.html")
+    assert "Research fieldnote" in idx
+    assert "Demo fieldnote" in idx
+    assert "fieldnotes/2026-12-30-demo-note.html" in idx
+    detail = read(tmp_path, "fieldnotes/2026-12-30-demo-note.html")
+    assert "Research fieldnote" in detail
+    assert "not evaluated or verified by the official evaluator" in detail
+    assert f"tasks/{QL}.html" in detail
+    assert "nonexistent.task" not in detail
+    assert "<table class=board>" in detail
+    assert "<script>alert(1)</script>" not in detail
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in detail
+    assert "fieldnotes.html" in read(tmp_path, "sitemap.xml")
+    assert "fieldnotes/2026-12-30-demo-note.html" in read(tmp_path, "sitemap.xml")
+    assert "fieldnotes.html" in read(tmp_path, "llms.txt")
+
+
+
+def test_fieldnotes_renderer_wraps_lines_resolves_links_and_handles_real_notes():
+    import site_fieldnotes
+    sample = (
+        "- **Bold item with\n"
+        "  `code` across lines** and a\n"
+        "  [sibling](2026-12-30-timing-v03-candidates.md) and\n"
+        "  [repo file](../board/leaders.json).\n"
+    )
+    rendered = site_fieldnotes.render_fieldnote_md(sample)
+    assert rendered.startswith("<ul><li>") and rendered.endswith("</li></ul>")
+    assert "<p>" not in rendered
+    assert "<b>Bold item with <code>code</code> across lines</b>" in rendered
+    assert 'href="2026-12-30-timing-v03-candidates.html"' in rendered
+    assert "/blob/main/board/leaders.json" in rendered
+
+    repo_root = pathlib.Path(__file__).resolve().parent.parent
+    notes = site_fieldnotes.load_fieldnotes(repo_root)
+    assert notes
+    for note in notes:
+        html_out = site_fieldnotes.render_fieldnote_md(note["body"])
+        assert "](" not in html_out, note["slug"]
+        assert "**" not in html_out, note["slug"]

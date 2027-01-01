@@ -64,7 +64,7 @@ The reported-only tasks are in `suite/reported.json`, with their own manifest, `
 
 The ranked tasks of the next version wait in `suite/next.json`, with their own manifest, `suite/NEXT_MANIFEST.json`. The file is empty right after a switch. `suite/build.py --next` rebuilds and checks them, with `--update` after a deliberate change. Its `tasks`, `shots_per_basis`, `cap_seconds` and `time_categories` have the form of those in `suite/suite.json`, and move there when the version switches. The budgets and caps are drafts, and `baselines` names a proposed first record for each task and time category. The candidates are tracked in [#314](https://github.com/unitaryfoundation/decoder-challenge/issues/314).
 
-The builder also takes optional keys on a task: another noise recipe, a generated circuit instead of one from qldpc-challenge, options for the detector error model, its own redundancy and its own `emlint` settings. The docstrings in `suite/build.py` describe them. Every entry of `tasks` in `suite/suite.json` is live, so do not add a candidate for a later version there.
+The builder also takes optional keys on a task: another noise recipe, a generated circuit instead of one from qldpc-challenge, options for the detector error model, its own redundancy and its own `emlint` settings. The docstrings in `suite/build.py` describe them. A task has an X and a Z model. One whose other basis says nothing, such as strongly Z-biased noise, can have a single model, with `"only_basis": true`. Without that key, a missing model is an error. Every entry of `tasks` in `suite/suite.json` is live, so do not add a candidate for a later version there.
 
 **Time categories, from suite version 0.2.** `shots_per_basis` and `cap_seconds` in `suite/suite.json` are the budgets of the 10x category. Those of the 1x category go under `time_categories`, which has no effect below 0.2:
 
@@ -201,7 +201,7 @@ GitHub-hosted runners are shared by every repository in the organization and are
 4. **Merge the submission** once the run's `prepare` job has passed. Updating its branch from `main` is fine from then on, since the result is bound to the contents of `submissions/<id>/` and not to the branch. An entry merged before its run can still be run, with the same command, until a new suite version comes into force. Other merges cannot change the scoring from then on either: every job that scores uses the commit of `main` that `prepare` picked. Only `publish` uses `main` as it is by then.
 5. **Merge the results pull request** the run opens. If `github-actions[bot]` opened it, close and reopen it first, as described below, so that its checks run.
 
-If a run fails, read the failed job before starting it again. A failure in `prepare` names what it refused; a runner or network error can be rerun with `gh run rerun <run id> --failed`. A rerun scores with the commit of `main` the run first picked, and `publish` refuses it if a reigning record it claims has moved since: start a new run then.
+If a run fails, read the failed job before starting it again. A failure in `prepare` names what it refused; a runner or network error can be rerun with `gh run rerun <run id> --failed`. A rerun scores with the commit of `main` the run first picked, and `publish` refuses it if a reigning record it claims has moved since: start a new run then. Once the run has opened its results pull request, do not rerun a lost held-out or reported-only job: the result shows it as a gap, and `publish` refuses to run again.
 
 ## Results and reigning records
 
@@ -240,6 +240,14 @@ python3 site/build.py --out "$(mktemp -d)"
 That build needs no network and uses system fonts. `--fonts` also downloads the web fonts pinned in `site/site_fonts.py` and serves them with the pages, as the deploy does. They are not committed, since the repository takes no binary files.
 
 `.github/workflows/site.yml` builds it on every push to `main` and deploys it to GitHub Pages. The built site is never committed. Add or update tests in `tests/test_site.py` for every change to the board.
+
+### Fieldnotes
+
+`fieldnotes/` holds short research notes (at most 32 KiB each): negative results, failed literature reimplementations, off-board pilot runs, and timing notes. Fieldnotes are published on the board under `fieldnotes.html` with a banner marking them as author text, never evaluated or verified by the official evaluator.
+
+- **Filename:** `fieldnotes/YYYY-MM-DD-<slug>.md` (lowercase hyphen slug).
+- **Frontmatter:** YAML block with `title`, `author` (as `"@handle"` matching the PR opener on new notes), and optional `date`, `kind` (`negative-result`, `pilot`, `timing`, `note`), and `related_tasks` (list of ranked task names from `suite/suite.json`).
+- **Corrections:** mark later numeric updates as dated corrections rather than silently replacing published figures, and link run URLs, commands, commits, or seeds when citing measurements.
 
 ## Pull request descriptions
 

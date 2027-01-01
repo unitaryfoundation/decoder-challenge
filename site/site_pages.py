@@ -721,8 +721,8 @@ def home_page(board):
             P.append("<div class=taskcard>"
                      f"<h3><a href='{task_href(name)}'>{code_name(t['code'])} at p = {esc(t['p'])}"
                      f"{category_label(board, name)}</a></h3>"
-                     f"<p>{esc(CODE_TEXT.get(t['code'], ''))} {esc(t['code'].split('-')[2])} rounds, X and Z "
-                     "memory.</p>"
+                     f"<p>{esc(CODE_TEXT.get(t['code'], ''))} {esc(t['code'].split('-')[2])} rounds, "
+                     f"{' and '.join(sorted(t['bases']))} memory{'' if len(t['bases']) > 1 else ' only'}.</p>"
                      "<dl class=facts>" + "".join(lead_rows) +
                      f"<dt>Valid entries</dt><dd>{split(n_valid)}</dd>"
                      f"<dt>Significant records</dt><dd>{split(n_sig)}</dd>"
@@ -1187,7 +1187,8 @@ def basis_facts(v):
     each = " &middot; ".join(f"{esc(b)} {_pct(x['reduction'])}{'' if x['holds'] else ' (too much worse)'}"
                              for b, x in sorted(pb["bases"].items()))
     return (f"<dt>Reduction per basis, seeds A+B</dt><dd>{each}; {'holds up' if pb['met'] else 'does not hold up'} in "
-            f"both bases (at most {pb['margin']:.0%} worse than the leader in each)</dd>")
+            + (f"both bases (at most {pb['margin']:.0%} worse than the leader in each)</dd>" if len(pb["bases"]) > 1 else
+               f"its only basis (at most {pb['margin']:.0%} worse than the leader)</dd>"))
 
 
 def record_row(r, shared, apart, stop=None, rel=""):

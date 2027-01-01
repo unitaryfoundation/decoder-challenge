@@ -14,7 +14,7 @@ A submission names one track in `track_id`, or `all`, and lists its tasks in `ta
 
 ## The tasks
 
-Every task is a memory experiment run in the X and the Z memory basis, with the shots split equally between them. The ranked number, the block logical failure rate (LFR), pools the two bases.
+Every task is a memory experiment run in the X and the Z memory basis, with the shots split equally between them. The ranked number, the block logical failure rate (LFR), pools the two bases. From v0.3 a task can have one basis alone. No task has yet.
 
 | Task | Code | Circuit | p | Rounds | Detectors | Observables | Mechanisms (X / Z) |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |

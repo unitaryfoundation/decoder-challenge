@@ -64,11 +64,8 @@ The figures assume ten tasks in a category. With twenty, each rises by at most t
 
 - **In both categories:** erasure on `[[49,1,7]]`, XZZX, the transversal CNOT, SI1000, the non-CSS code, and biased noise.
   A longer local test has since confirmed `relay_nconv1` over `relay_n1_g035_sf` on the biased task ([note](2026-12-29-pilots-noise-models.md)).
-- **The 1x records are not final.** `relay_nconv1` takes only 0.14 to 0.39 times as long as BP+LSD-0 on the biased, SI1000, non-CSS and
-  `[[30,4,6]]` erasure tasks. In local tests, longer searches (`relay_n3_g035_bb` and `relay_nconv5`) clearly fail less often on the first
-  two ([note](2026-12-29-pilots-noise-models.md)), and probably on the non-CSS code, where they may be too slow
-  ([note](2026-12-29-pilots-noncss-and-gates.md)). They still have to be timed on GitHub's runners. The improvements in the table
-  hardly change with them, except on the erasure task, where 6% to 7% becomes 6% to 11%.
+- **Four of the 1x records should be longer searches.** `relay_nconv1` leaves most of the time limit unused on these tasks, so a second
+  run timed two decoders that search longer: see below.
 - **At 1x only:** erasure on `[[30,4,6]]`, `[[150,30,8]]`, `[[72,12,6]]` at p = 0.003, and the `[[49,1,7]]` surface code at p = 0.0015.
 
 On four of these tasks the first record would be easy to name but not special: EBP+PyMatching already leads
@@ -76,6 +73,27 @@ the ordinary surface code, and BP+LSD-0 would hold the transversal CNOT at 1x.
 
 By my rough estimate, first records for all of this take about 170 machine-hours of official runs, 30 of them for the transversal
 CNOT at 1x, where the reference decoder is timed against itself. That leaves out the tasks v0.2 already ranks.
+
+## Longer searches at 1x
+
+In local tests, `relay_n3_g035_bb` and `relay_nconv5` fail less often than `relay_nconv1` on the biased, SI1000, non-CSS and `[[30,4,6]]`
+erasure tasks ([noise models](2026-12-29-pilots-noise-models.md), [non-CSS](2026-12-29-pilots-noncss-and-gates.md)). A
+[second run](https://github.com/unitaryfoundation/decoder-challenge/actions/runs/52830948884) timed both on GitHub's runners on
+30 December 2026, in 5.4 machine-hours. No job failed. Time is relative to serial BP+LSD-0, the median of five jobs and then the range.
+
+| Task | `relay_n3_g035_bb` | `relay_nconv5` | Suggested first 1x record |
+| --- | ---: | ---: | --- |
+| Biased, `[[48,4,7]]`, p = 0.003 | 0.46 (0.43 to 0.49) | 0.73 (0.60 to 0.75) | `relay_nconv5` |
+| SI1000, `[[30,4,6]]`, p = 0.0025 | 0.53 (0.52 to 0.60) | 0.83 (0.73 to 0.94) | `relay_nconv5` |
+| Erasure, `[[30,4,6]]`, p = 0.01 | 0.60 (0.49 to 0.69) | 0.90 (0.75 to 1.05) | `relay_nconv5` |
+| Non-CSS `[[108,12,6]]`, p = 0.0035 | 0.66 (0.59 to 0.94) | 0.93 (0.88 to 1.21) | `relay_n3_g035_bb` |
+
+The limit of 1.05 applies to an entry's total time over all its shards, so one slow job does not fail it. Over the five jobs together,
+`relay_nconv5` takes 0.70 times as long as BP+LSD-0 on the biased task, 0.83 on SI1000, 0.88 on erasure and 1.02 on the non-CSS code.
+On the first three it keeps well under the limit. On the non-CSS code it is too close, so the shorter search is suggested there.
+
+`relay_nconv5` also had slightly fewer failures than `relay_n3_g035_bb` in the local tests on all four tasks: 333 against 352, 67 against
+73, 25 against 28, and 25 against 28. Those gaps are small enough to be chance.
 
 ## What I would not rank yet
 

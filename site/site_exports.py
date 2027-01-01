@@ -213,6 +213,7 @@ def llms_txt(board):
              "experiments and ranked by block logical failure rate, pooled over both memory bases.", "",
              f"- Leaderboard data: {SITE_URL}/leaderboard.json and {SITE_URL}/leaderboard.csv",
              f"- Rules: {SITE_URL}/rules.html",
+             f"- Fieldnotes: {SITE_URL}/fieldnotes.html",
              f"- Source and submissions: {REPO_ROOT}", "", "## Tasks", ""]
     lines += [f"- {t}: {SITE_URL}/tasks/{t}.html" for t in board["tasks"]]
     return "\n".join(lines) + "\n"

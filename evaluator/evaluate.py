@@ -228,9 +228,11 @@ def task_version(name, s=None):
 
 
 def task_pair(name):
+    """The task's X and Z models, in that order, or the single one of a task with `only_basis`."""
     ts = [t for t in suite()["tasks"] if t["id"].rsplit("-", 2)[0] == categories.task_of(name)]
-    if sorted(t["basis"] for t in ts) != ["X", "Z"]:
-        raise SystemExit(f"{name}: expected an X and a Z task")
+    if not ts:
+        raise SystemExit(f"{name}: no such task in suite/suite.json")
+    categories.check_bases(ts)
     return sorted(ts, key=lambda t: t["basis"])
 
 
@@ -312,7 +314,7 @@ class Runner:
     def shot_times(self, submission, decoder, models, dets, budget_s=None):
         """The figures of `dets` decoded one shot at a time (evaluator/shot_times.py), or {"missing": why}."""
         budget_s = shot_times.BUDGET_S if budget_s is None else budget_s
-        dets = {b: shot_times.shots(a) for b, a in dets.items()}
+        dets = {b: shot_times.shots(a, len(dets)) for b, a in dets.items()}
         d, inp, out = self._inputs(models, dets)
         r = sandbox.run(timeout_s=budget_s + shot_times.GRACE_S, decoder=decoder, submission=submission,
                         inputs=inp, out=out, name=f"eval-{os.getpid()}-{self.n}", image=self.image,
@@ -435,14 +437,14 @@ def declared_tasks(args):
     return list(dict.fromkeys(tasks))
 
 
-def task_gate_cap(s, name, shots):
+def task_gate_cap(s, name, shots, bases=2):
     """The cap of a declared task's single-fault gate: GATE_CAP_S, or more where the task's own cap allows
-    more time per shot. `shots` is the gate's count over both bases. A decoder that is slow but inside the
+    more time per shot. `shots` is the gate's count over the task's `bases`. A decoder that is slow but inside the
     task's cap, at its ceiling, is therefore not stopped by the gate."""
     budget, nominal = categories.budget(s, name)
     if not budget or not nominal:
         return GATE_CAP_S
-    return max(GATE_CAP_S, nominal * CAP_CEILING * shots / (2 * budget))
+    return max(GATE_CAP_S, nominal * CAP_CEILING * shots / (bases * budget))
 
 
 def pool_faults(gates):
@@ -515,8 +517,9 @@ def known_answer_check(run, s, args, tasks):
             continue
         # A task declared in two time categories is one model: it is checked once, within the longer cap.
         names = [n for n in tasks if categories.task_of(n) == task]
-        own[task] = single_fault_gate(run, args, [t["id"] for t in task_pair(task)], s["known_answer_sample"],
-                                      lambda shots, names=names: max(task_gate_cap(s, n, shots) for n in names))
+        tids = [t["id"] for t in task_pair(task)]
+        own[task] = single_fault_gate(run, args, tids, s["known_answer_sample"],
+                                      lambda shots, names=names, k=len(tids): max(task_gate_cap(s, n, shots, k) for n in names))
     if own:
         gate["tasks"] = own
         failed = [t for t, g in own.items() if not g["passed"]]
@@ -543,11 +546,11 @@ def smoke_task(s, args, tasks):
     """The smoke check's model: the undecomposed [[72,12,6]], or the surface reference model for an entry on
     the surface track only (where matching decoders, which need a decomposed model, apply). An entry on
     `color-memory` only, and an `instance_specific` one that does not declare that code, get the Z basis of their
-    first declared task."""
+    first declared task, or its only basis."""
     tid = s["smoke_task"] if any(t.startswith("qldpc-memory.") for t in tasks) else s["surface_smoke_task"]
     own = args.regime == "instance_specific" or not surface_checks(tasks)
     if own and tid.rsplit("-", 2)[0] not in categories.tasks_of(tasks):
-        tid = next(t["id"] for t in task_pair(tasks[0]) if t["basis"] == "Z")
+        tid = task_pair(tasks[0])[-1]["id"]
     return tid
 
 
@@ -671,12 +674,12 @@ def redecode(run, entry, tids, dets, first, cap_s, used_s, seed):
         if r["preds"] is not None:
             break
         if last:
-            return {**rec, "reason": f"twice no predictions for {2 * k} shots it had decoded: {r['error']}"}
+            return {**rec, "reason": f"twice no predictions for {len(tids) * k} shots it had decoded: {r['error']}"}
         rec["rerun"] = r["error"]
     rec["differing"] = sum(int(np.any(r["preds"][b] != first["preds"][b][pick[t]], axis=1).sum())
                            for t in tids for b in [t.split("-")[-2]])
     if rec["differing"]:
-        return {**rec, "reason": f"{rec['differing']} of {2 * k} shots got another prediction"}
+        return {**rec, "reason": f"{rec['differing']} of {len(tids) * k} shots got another prediction"}
     return {**rec, "passed": True}
 
 
@@ -875,10 +878,9 @@ def cmd_task(args):
                     d["bases"][tid] = {"failures": int(m.sum()), "shots": shots, "mask_sha256": sha_array(packed)}
                     ms.append(m)
                 masks[role] = np.concatenate(ms)
-                f = int(masks[role].sum())
-                d["pooled"] = {"failures": f, "shots": 2 * shots, "lfr": f / (2 * shots),
-                               "wilson95": stats.wilson(f, 2 * shots),
-                               "cp_upper95": stats.clopper_pearson_upper(f, 2 * shots) if f == 0 else None}
+                f, n = int(masks[role].sum()), len(masks[role])
+                d["pooled"] = {"failures": f, "shots": n, "lfr": f / n, "wilson95": stats.wilson(f, n),
+                               "cp_upper95": stats.clopper_pearson_upper(f, n) if f == 0 else None}
             rec["decoders"][role] = d
             if role == "claimant" and role in masks and first_job and (args.redecode or official_extras):
                 redecode_seed = fresh_seed() if args.draft_seed is None else args.draft_seed
@@ -897,7 +899,7 @@ def cmd_task(args):
         cl = rec["decoders"]["claimant"]
         used = sum((x or {}).get("wall_seconds") or 0 for x in (cl, calibration, cl.get("redecode")))
         cl["shot_times"] = {**time_single_shots(args, claimant, tids, dets, shot_times.budget(used)),
-                            **shot_times.batch(cl["self_reported"], shots)}
+                            **shot_times.batch(cl["self_reported"], shots, [t.split("-")[-2] for t in tids])}
         write(out, "result.json", rec)
     if args.leader_is_only or args.leader_only:
         role = "leader_is" if args.leader_is_only else "leader"
@@ -1507,7 +1509,7 @@ def evidence_level(env, task):
       output contract for every shot within the cap (the preflight passed before the run started);
     - correctness_checked: also, the validity checks passed (``checks.passed``);
     - statistically_validated: also, it is a valid entry on the task (``valid_tasks``) and its pooled
-      result scored the full declared shot set, 2 x ``shots_per_basis``;
+      result scored the full declared shot set, ``shots_per_basis`` in each basis;
     - reproduced: also, it is a significant record, so it replicated on seed B.
 
     None when the result is below structurally_valid: DNF, a contract failure, or no stage-A result."""
@@ -1520,7 +1522,7 @@ def evidence_level(env, task):
         return level
     level = "correctness_checked"
     if not ((env.get("valid_tasks") or {}).get(task)
-            and cl["pooled"].get("shots") == 2 * (e.get("stage_a") or {}).get("shots_per_basis", -1)):
+            and cl["pooled"].get("shots") == len(cl.get("bases") or "XZ") * (e.get("stage_a") or {}).get("shots_per_basis", -1)):
         return level
     level = "statistically_validated"
     if not ((env.get("verdicts") or {}).get(task) or {}).get("significant_record"):
