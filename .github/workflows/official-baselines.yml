@@ -14,7 +14,8 @@ run-name: official baselines ${{ inputs.entries }}
 #   decode    official.yml up to decide-a, one baseline after another, so at most 20 of the run's shards decode at once,
 #             each in a job and a container of its own. A baseline that fails stops no other
 #   ready     once all of them have ended: the baselines whose decodes are complete
-#   publish   official.yml's final and publish for those: a result, an archive and a pull request each
+#   publish   official.yml's final and publish for those: a result, an archive and a pull request each. Then its extras:
+#             the held-out and reported-only results, in a second pull request each
 #
 # To finish a baseline that failed, rerun the failed jobs: ready then lists only what is not published yet.
 # The other results, seeds included, can be public by then. The baseline's code was fixed before the draw, and the

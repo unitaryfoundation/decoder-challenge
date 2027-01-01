@@ -21,7 +21,13 @@ runs on every pull request (verify/run_pr_checks.py) and on every push to main
    ``baselines`` module or exactly ``submissions/<id>`` with a matching
    ``id``, and in the second case that directory is on the tree (merge the
    submission's pull request before the results pull request that moves the
-   record) and has a bound result record.
+   record) and has a bound result record;
+4. every board/extras/<id>.json (the run's held-out codes and reported-only
+   tasks, published after its result) matches its own extras_sha256, and the
+   result it was measured with, if that one is on the tree: the same commit and
+   tree digest, and exactly the codes and tasks its envelope lists. It names the
+   result by envelope_sha256. Beside any other result, or none yet, the board
+   does not show it, so the two pull requests can merge in any order.
 
 A result counts as bound only when every check in 1 holds.
 
@@ -97,8 +103,43 @@ def envelope_problems(env, where):
     return out
 
 
+def extras_problems(root):
+    """Problems with the records under board/extras/ (4 in the module docstring)."""
+    out, d = [], os.path.join(root, "board", "extras")
+    for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        rel, sid = f"board/extras/{name}", name.removesuffix(".json")
+        try:
+            with open(os.path.join(d, name), encoding="utf-8") as f:
+                rec = json.load(f)
+            path = os.path.join(root, "board", "results", f"{sid}.json")
+            result = {}
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as f:
+                    result = json.load(f)
+        except (OSError, ValueError) as e:
+            out.append(f"{rel}: it or its result is not readable JSON ({e})")
+            continue
+        if not isinstance(rec, dict) or rec.get("submission_id") != sid:
+            out.append(f"{rel}: its submission_id does not match the file name")
+            continue
+        body = {k: v for k, v in rec.items() if k != "extras_sha256"}
+        want = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        if rec.get("extras_sha256") != want:
+            out.append(f"{rel}: extras_sha256 does not match its contents")
+        env = result.get("envelope") or {}
+        if not env or env.get("envelope_sha256") != rec.get("envelope_sha256"):
+            continue
+        for key in ("submission_commit", "submission_tree_sha256"):
+            if rec.get(key) != result.get(key):
+                out.append(f"{rel}: {key} differs from the one in board/results/{name}")
+        names = {k: sorted(rec[k]) for k in ("held_out", "reported") if k in rec}
+        if names != {k: sorted(v) for k, v in (env.get("extras") or {}).items()}:
+            out.append(f"{rel}: its codes and tasks are not the ones the result's envelope lists")
+    return out
+
+
 def problems(root):
-    out = []
+    out = extras_problems(root)
     results_dir = os.path.join(root, "board", "results")
     recorded = {}
     names = sorted(os.listdir(results_dir)) if os.path.isdir(results_dir) else []

@@ -26,6 +26,15 @@ def local_releases(tmp_path, monkeypatch):
     monkeypatch.setattr(R.time, "sleep", lambda s: None)
 
 
+def test_the_extras_of_a_result_are_re_scored_with_it(tmp_path, monkeypatch):
+    for d in ("results", "extras"):
+        (tmp_path / "board" / d).mkdir(parents=True)
+        (tmp_path / "board" / d / "t.json").write_text(json.dumps({"submission_id": "t", "of": d}))
+    monkeypatch.setattr(R, "check_run", lambda path, run, n: ["bad"] if run["of"] == "extras" else [])
+    got = R.check_record(tmp_path / "board" / "results" / "t.json")
+    assert got["problems"] == ["held-out codes and reported-only tasks: bad"] and not got["passed"]
+
+
 @pytest.fixture
 def board(run, tmp_path, capsys):  # noqa: F811
     """A board with one result, t, whose archive is published."""

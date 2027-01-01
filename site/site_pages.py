@@ -1095,6 +1095,10 @@ def entry_page(board, sid):
             P.append(f"<p>The arrays of the attempt's {rrun} are archived <a href='{ra_href}'>here</a> "
                      f"(SHA-256 <code>{esc(str(ra.get('sha256', '')))}</code>); "
                      f"<code>rescore --run {n}</code> recomputes that run from them.</p>")
+    xa = (e.get("extras") or {}).get("arrays_archive") or {}
+    if run_href(xa.get("url")):
+        P.append(f"<p>The arrays of its held-out codes and reported-only tasks are archived "
+                 f"<a href='{run_href(xa['url'])}'>here</a> (SHA-256 <code>{esc(str(xa.get('sha256', '')))}</code>).</p>")
     if e.get("rescore"):
         P.append(rescore_line(e["rescore"]))
     checks = env.get("checks") or {}

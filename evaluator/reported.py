@@ -167,3 +167,9 @@ def budget(entry, suite_version, doc=None):
 def unit(name):
     """The result directory of a reported-only task."""
     return f"reported.{name}"
+
+
+def load_extras(results, planned):
+    """The results of a run's held-out codes and reported-only tasks, from {"held_out": [...], "reported": [...]}."""
+    of = {"held_out": (held_out.unit, "code"), "reported": (unit, "name")}
+    return {kind: held_out.load_results(results, names, *of[kind]) for kind, names in planned.items()}
