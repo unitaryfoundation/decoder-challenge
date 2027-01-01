@@ -82,6 +82,9 @@ fits the 10x time category. They do not settle whether it fits 1x.
   counters saturate at 6, and an attempt lasts 768 cycles.
 - **Randomness:** each shot's random numbers are seeded from its own syndrome, so the order of the shots does not matter.
 - **Shots:** sampled with Stim from the task's circuits, seeds 21820261226 (X) and 21820261227 (Z), the first 500 of each.
+- **Code and data** (added later on 1 January 2027): [`scouting/ftfm/pilot.py`](../scouting/ftfm/pilot.py) prints these tables and
+  reruns the decoder. The shots are in [`scouting/ftfm/results.jsonl`](../scouting/ftfm/results.jsonl), because the same seed gives
+  other shots on another type of processor.
 
 **Check against the paper.** On the `[[144,12,12]]` code with bit-flip noise and perfect measurements, my version needed
 136 cycles on average at p = 0.06, where the paper reports about 140. At p = 0.02 it failed on 16 of 40,000 shots, or

@@ -15,6 +15,7 @@ for d in ("baselines", "evaluator", "runner"):
 import baselines  # noqa: E402
 import categories  # noqa: E402
 import early_stop  # noqa: E402
+import reported  # noqa: E402
 
 SUITE = json.loads((ROOT / "suite" / "suite.json").read_text())
 NEXT = json.loads((ROOT / "suite" / "next.json").read_text())
@@ -70,6 +71,16 @@ def test_every_ranked_name_has_a_budget_a_cap_and_a_first_record_and_nothing_els
     for category, source in (("10x", NEXT), ("1x", NEXT["time_categories"]["1x"])):
         tasks = {categories.task_of(n) for n in NEW if categories.category_of(n) == category}
         assert set(source["shots_per_basis"]) == set(source["cap_seconds"]) == tasks
+
+
+def test_no_model_is_both_ranked_and_reported():
+    """An official run would decode it twice: a reported-only task that becomes a ranked one is retired."""
+    tasks = ROOT / "suite"
+    ranked = {r["dem_sha256"] for f in ("NEXT_MANIFEST.json",) for r in json.loads((tasks / f).read_text())["tasks"].values()}
+    names = reported.for_run(sorted({t["track"] for t in switched()["tasks"]}), "general", [], NEXT["version"])
+    for e in map(reported.entry_of, names):
+        for _, sampled in reported.models(e):
+            assert reported.manifest()[sampled["id"]]["dem_sha256"] not in ranked, e["name"]
 
 
 def test_no_out_of_suite_code_is_ranked_or_held_out():
