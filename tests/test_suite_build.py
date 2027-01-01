@@ -313,7 +313,8 @@ def test_an_unknown_generator_or_key_is_refused():
 
 def test_no_task_of_v0_1_uses_an_optional_key():
     first = json.loads((ROOT / "tests" / "data" / "suite-0.1.0.json").read_text())["tasks"]
-    assert SUITE["tasks"][:len(first)] == first
+    # `version` is the evaluator's, not the builder's.
+    assert [{k: v for k, v in t.items() if k != "version"} for t in SUITE["tasks"][:len(first)]] == first
     for task in first:
         assert set(task) == {"id", "track", "code", "basis", "p", "role"}, task["id"]
 
