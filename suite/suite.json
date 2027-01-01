@@ -192,7 +192,8 @@
    "code": "72-12-6",
    "basis": "X",
    "p": 0.004,
-   "role": "scored"
+   "role": "scored",
+   "version": "0.2.0"
   },
   {
    "id": "qldpc-memory.72-12-6-z-p0.004",
@@ -200,7 +201,8 @@
    "code": "72-12-6",
    "basis": "Z",
    "p": 0.004,
-   "role": "scored"
+   "role": "scored",
+   "version": "0.2.0"
   },
   {
    "id": "qldpc-memory.56-6-7-x-p0.004",
@@ -208,7 +210,8 @@
    "code": "56-6-7",
    "basis": "X",
    "p": 0.004,
-   "role": "scored"
+   "role": "scored",
+   "version": "0.2.0"
   },
   {
    "id": "qldpc-memory.56-6-7-z-p0.004",
@@ -216,7 +219,8 @@
    "code": "56-6-7",
    "basis": "Z",
    "p": 0.004,
-   "role": "scored"
+   "role": "scored",
+   "version": "0.2.0"
   },
   {
    "id": "qldpc-memory.48-4-7-x-p0.0035",
@@ -224,7 +228,8 @@
    "code": "48-4-7",
    "basis": "X",
    "p": 0.0035,
-   "role": "scored"
+   "role": "scored",
+   "version": "0.2.0"
   },
   {
    "id": "qldpc-memory.48-4-7-z-p0.0035",
@@ -232,7 +237,8 @@
    "code": "48-4-7",
    "basis": "Z",
    "p": 0.0035,
-   "role": "scored"
+   "role": "scored",
+   "version": "0.2.0"
   },
   {
    "id": "surface-memory.49-1-7-x-p0.002",
@@ -240,7 +246,8 @@
    "code": "49-1-7",
    "basis": "X",
    "p": 0.002,
-   "role": "reference"
+   "role": "reference",
+   "version": "0.2.0"
   },
   {
    "id": "surface-memory.49-1-7-z-p0.002",
@@ -248,7 +255,8 @@
    "code": "49-1-7",
    "basis": "Z",
    "p": 0.002,
-   "role": "reference"
+   "role": "reference",
+   "version": "0.2.0"
   },
   {
    "id": "qldpc-memory.102-8-6-x-p0.0035",
@@ -257,6 +265,7 @@
    "basis": "X",
    "p": 0.0035,
    "role": "scored",
+   "version": "0.2.0",
    "redundancy": 0
   },
   {
@@ -266,6 +275,7 @@
    "basis": "Z",
    "p": 0.0035,
    "role": "scored",
+   "version": "0.2.0",
    "redundancy": 0
   },
   {
@@ -275,6 +285,7 @@
    "basis": "X",
    "p": 0.003,
    "role": "scored",
+   "version": "0.2.0",
    "redundancy": 2
   },
   {
@@ -284,6 +295,7 @@
    "basis": "Z",
    "p": 0.003,
    "role": "scored",
+   "version": "0.2.0",
    "redundancy": 2
   },
   {
@@ -293,6 +305,7 @@
    "basis": "X",
    "p": 0.0045,
    "role": "scored",
+   "version": "0.2.0",
    "redundancy": 2,
    "time_categories": [
     "1x"
@@ -305,6 +318,7 @@
    "basis": "Z",
    "p": 0.0045,
    "role": "scored",
+   "version": "0.2.0",
    "redundancy": 2,
    "time_categories": [
     "1x"
@@ -317,6 +331,7 @@
    "basis": "X",
    "p": 0.003,
    "role": "scored",
+   "version": "0.2.0",
    "redundancy": 2,
    "time_categories": [
     "1x"
@@ -329,6 +344,7 @@
    "basis": "Z",
    "p": 0.003,
    "role": "scored",
+   "version": "0.2.0",
    "redundancy": 2,
    "time_categories": [
     "1x"
@@ -341,6 +357,7 @@
    "basis": "X",
    "p": 0.003,
    "role": "scored",
+   "version": "0.2.0",
    "redundancy": 0,
    "source": {
     "generator": "color_code:superdense_memory_x",
@@ -355,6 +372,7 @@
    "basis": "Z",
    "p": 0.003,
    "role": "scored",
+   "version": "0.2.0",
    "redundancy": 0,
    "source": {
     "generator": "color_code:superdense_memory_z",

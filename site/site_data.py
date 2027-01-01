@@ -278,6 +278,7 @@ def load_board(root=ROOT, rescore=None, pending=None):
                 continue
             entry = tasks.setdefault(name, {"name": name, "track": t["track"], "code": t["code"], "p": t["p"],
                                             "role": t["role"], "bases": {}, "category": categories.category_of(name),
+                                            "version": categories.task_version(suite, name),
                                             # A generated circuit has no page on the QEC Challenge.
                                             "on_qec_challenge": "source" not in t,
                                             # A gate has rounds on each side of it, as its generator's source says.

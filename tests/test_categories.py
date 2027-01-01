@@ -524,3 +524,14 @@ def test_building_the_next_version_refuses_a_repeated_id_before_it_writes_a_file
         (tmp_path / "next.json").write_text(json.dumps({"tasks": later}))
         with pytest.raises(SystemExit, match="would both be named qldpc-memory.72-12-6"):
             suite_build.main(["--board", str(tmp_path), "--next"])
+
+
+def test_a_task_version_is_the_tasks_own_or_the_suites_and_the_same_in_both_bases():
+    suite = {"version": "0.3.0", "tasks": [
+        {"id": "a.1-1-1-x-p0.1", "version": "0.2.0"}, {"id": "a.1-1-1-z-p0.1", "version": "0.2.0"},
+        {"id": "a.1-1-1-low-x-p0.1"}, {"id": "a.1-1-1-low-z-p0.1"}]}
+    assert categories.task_version(suite, "a.1-1-1") == categories.task_version(suite, "a.1-1-1.1x") == "0.2.0"
+    assert categories.task_version(suite, "a.1-1-1-low") == "0.3.0"
+    del suite["tasks"][1]["version"]  # one basis alone is a mistake too, not the other's version
+    with pytest.raises(SystemExit, match="different versions"):
+        categories.task_version(suite, "a.1-1-1")

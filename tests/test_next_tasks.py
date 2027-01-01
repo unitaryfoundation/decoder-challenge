@@ -14,6 +14,7 @@ for d in ("baselines", "evaluator", "runner"):
     sys.path.insert(0, str(ROOT / d))
 import baselines  # noqa: E402
 import categories  # noqa: E402
+import early_stop  # noqa: E402
 
 SUITE = json.loads((ROOT / "suite" / "suite.json").read_text())
 NEXT = json.loads((ROOT / "suite" / "next.json").read_text())
@@ -46,6 +47,19 @@ def test_the_draft_adds_its_ranked_names_to_todays():
     names = categories.ranked(switched())
     assert set(names) == set(categories.ranked(SUITE)) | set(NEW) and len(names) == len(set(names))
     assert not set(NEW) & set(categories.ranked(SUITE))
+
+
+def test_an_unchanged_task_keeps_its_version_and_its_record_stays_known():
+    """So at the switch no baseline has to run again on today's tasks for a claim on them to stop early."""
+    s, first = switched(), leaders()["leaders"]
+    for name in categories.ranked(s):
+        version = categories.task_version(s, name)
+        assert version == (NEXT["version"] if name in NEW else "0.2.0"), name
+        for regime in ("general", "instance_specific") if name not in NEW else ():
+            lead = first.get(f"{name}|{regime}") or first.get(f"{name}|general") or first[f"{name}|initial"]
+            path = ROOT / "board" / "results" / f"{lead['id']}.json"
+            rate = early_stop.known_rate(json.loads(path.read_text()) if path.is_file() else None, lead, name, version)
+            assert "missing" not in rate, (name, rate)
 
 
 def test_every_ranked_name_has_a_budget_a_cap_and_a_first_record_and_nothing_else_does():

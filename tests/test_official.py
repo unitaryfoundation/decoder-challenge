@@ -161,6 +161,31 @@ def test_attempt_cap_is_shared_across_both_regimes(tmp_path, board):
             official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--commit", SHA, "--out", str(tmp_path / "p.json")])
 
 
+def test_a_task_that_keeps_its_version_keeps_its_attempts(tmp_path, board):
+    """The switch to v0.3 changes the suite's version and not that of an unchanged task, so its attempts go on."""
+    task, used = "qldpc-memory.72-12-6", {"authors": ["@Alice"], "training_regime": "general", "task_version": "0.2.0"}
+    suite_doc = json.loads(official.SUITE.read_text())
+    suite_doc["version"] = "0.3.0"
+    for t in suite_doc["tasks"]:
+        if t["id"].startswith(task + "-"):
+            t["version"] = "0.2.0"
+        else:
+            t.pop("version", None)
+    official.SUITE.write_text(json.dumps(suite_doc))
+
+    def prepare(attempts):
+        (board / "attempts.json").write_text(json.dumps({"attempts": [{**used, "claims": [task]}] * attempts}))
+        c = candidate(tmp_path, [task])
+        official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--commit", SHA, "--out", str(tmp_path / "plan.json")])
+        return json.loads((tmp_path / "plan.json").read_text())
+
+    plan = prepare(2)
+    assert plan["task_version"] == "0.3.0" and plan["task_versions"][task] == "0.2.0"
+    assert set(plan["task_versions"].values()) <= {"0.2.0", "0.3.0"}
+    with pytest.raises(SystemExit, match="all 3"):
+        prepare(3)
+
+
 def test_version_bump_resets_the_attempt_cap(tmp_path, board):
     old_ver = official.suite_version()
     (board / "attempts.json").write_text(json.dumps({"attempts": [
@@ -168,6 +193,8 @@ def test_version_bump_resets_the_attempt_cap(tmp_path, board):
          "training_regime": "general"}] * 3}))
     suite_doc = json.loads(official.SUITE.read_text())
     suite_doc["version"] = new_ver = old_ver + ".next"
+    for t in suite_doc["tasks"]:  # a task with a version of its own would keep its attempts
+        t.pop("version", None)
     official.SUITE.write_text(json.dumps(suite_doc))
     c = candidate(tmp_path, ["qldpc-memory.72-12-6"])
     official.main(["prepare", "--candidate", str(c), "--id", "my-decoder", "--commit", SHA, "--out", str(tmp_path / "plan.json")])

@@ -120,6 +120,18 @@ def check_bases(tasks):
         raise SystemExit(f"{[t['id'] for t in tasks]}: a task needs an X and a Z model, or one model with \"only_basis\": true")
 
 
+def task_version(suite, name):
+    """A ranked task's version: its own `version` in suite.json when set, otherwise the suite's.
+
+    Attempts and the early stop's known rates are counted per task version (RULES.md). A task that a new suite version
+    leaves as it is keeps the version it had, so its attempts and its official results still count."""
+    task = task_of(name)
+    own = {t.get("version") for t in suite["tasks"] if t["id"].rsplit("-", 2)[0] == task}
+    if len(own) > 1:
+        raise SystemExit(f"{task}: its two bases carry different versions in suite.json")
+    return (own.pop() if own else None) or suite["version"]
+
+
 def families(names):
     """{category: its ranked names}. Each category is a Holm-Bonferroni family of its own."""
     out = {}

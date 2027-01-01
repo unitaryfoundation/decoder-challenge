@@ -2425,11 +2425,33 @@ def test_task_table_shows_version_chips_and_hides_earlier_unranked_versions(tmp_
     add_entry(root, "new-entry", {QL: task_result(QL, pooled(20))}, extra_env={"task_version": "0.2.0"})
     build.build(tmp_path / "out", root=root)
     page = read(tmp_path, f"tasks/{QL}.html")
-    assert "<span class='lvl version' title='Suite/task version'>0.1.0</span>" in page
-    assert "<span class='lvl version' title='Suite/task version'>0.2.0</span>" in page
+    assert "<span class='lvl version' title='Task version'>0.1.0</span>" in page
+    assert "<span class='lvl version' title='Task version'>0.2.0</span>" in page
     assert "class=vertoggle" in page
     assert "Also show results from earlier versions" in page
     assert "<tr class=oldver>" in page
+
+
+def test_a_task_that_keeps_its_version_keeps_its_results_in_view(tmp_path):
+    """Under a later suite version, rows are compared with the task's own version and not with the suite's."""
+    root = tree(tmp_path, frozen=True)
+    suite = json.loads((root / "suite" / "suite.json").read_text())
+    suite["version"] = "0.3.0"
+    for t in suite["tasks"]:
+        t.pop("version", None)
+        if t["id"].startswith(QL + "-"):
+            t["version"] = "0.2.0"
+    (root / "suite" / "suite.json").write_text(json.dumps(suite))
+    add_entry(root, "older", {QL: task_result(QL, pooled(10))}, extra_env={"task_version": "0.1.0"})
+    add_entry(root, "kept", {QL: task_result(QL, pooled(20))}, extra_env={"task_version": "0.2.0"})
+    add_entry(root, "newer", {QL: task_result(QL, pooled(30))},
+              extra_env={"task_version": "0.3.0", "task_versions": {QL: "0.2.0"}})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, f"tasks/{QL}.html")
+    old = re.findall(r"<tr class=oldver>.*?</tr>", page, re.S)
+    assert len(old) == 1 and "older" in old[0]
+    rows = {r["submission_id"]: r["task_version"] for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"]}
+    assert rows == {"older": "0.1.0", "kept": "0.2.0", "newer": "0.2.0"}
 
 
 def test_stats_json_exports_base_tasks_and_ranked_tasks(tmp_path):
