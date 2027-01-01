@@ -883,10 +883,9 @@ def task_page(board, name):
     t = board["tasks"][name]
     rel = "../"
     terms = Terms(board, rel)
-    ld_g = leader(board, name, "general")
     desc = f"{task_title(t)} ({t['track']})."
-    if ld_g:
-        desc += f" Reigning general record: {ld_g}."
+    if lead_name := leader_name(leader(board, name, "general")[0]):
+        desc += f" Reigning general record: {lead_name}."
     P = _shell(f"{task_title(t)}{category_label(board, name)}", f"tasks/{name}.html",
                f"{esc(about_task(t))} {esc(TRACKS[t['track']])}", board["status"], rel,
                description=desc,
