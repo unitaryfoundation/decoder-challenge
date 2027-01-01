@@ -92,7 +92,7 @@ def test_one_basis_must_be_declared_and_two_may_not_be():
     assert ONE in categories.ranked(suite(entry("X"), entry("Z")))
     for models in ([entry("X")], [entry("X"), entry("X")], [entry("X", only_basis=True), entry("Z")],
                    [entry("X", only_basis=True), entry("Z", only_basis=True)]):
-        with pytest.raises(SystemExit, match="an X and a Z model, or one model with"):
+        with pytest.raises(SystemExit, match="an X and a Z model, or one model with|would both be named"):
             categories.ranked(suite(*models))
 
 
@@ -184,10 +184,13 @@ def test_the_expected_failures_count_its_bases(monkeypatch):
 
 
 def test_its_card_and_page_say_which_basis_it_has():
+    import importlib.util
     import shutil
     import tempfile
 
-    import build
+    spec = importlib.util.spec_from_file_location("site_build", ROOT / "site" / "build.py")  # suite/ has a build.py too
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp) / "root"
         for d in ("board", "submissions", "freeze", "notes", "fieldnotes", "suite"):
