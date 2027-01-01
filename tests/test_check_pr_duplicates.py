@@ -90,6 +90,19 @@ def test_matches_and_verdict():
     assert "not filing order" in lines[2] and "which head carried this decoder first" in lines[2]
 
 
+def test_a_task_that_kept_its_version_is_one_measurement_under_every_suite_version():
+    kept = {"qldpc-memory.72-12-6": "0.2.0"}
+    name, one = "qldpc-memory.72-12-6", "qldpc-memory.72-12-6.1x"
+    got = D.measured({f"{name}@0.1.0", f"{name}@0.2.0", f"{name}@0.3.0", f"{one}@0.10.0", "x.new-1-1@0.3.0"}, kept)
+    assert got == {f"{name}@0.1.0", f"{name}@0.2.0", f"{one}@0.2.0", "x.new-1-1@0.3.0"}
+    assert D.measured({"garbled"}, kept) == {"garbled"}
+    # So a v0.2 decoder filed again under v0.3 is refused on that task, and v0.1's is still another measurement.
+    for old, code in (("0.2.0", 1), ("0.1.0", 0)):
+        mine = {"again": ("same", D.measured({f"{name}@0.3.0"}, kept))}
+        others = [(None, "first", "same", D.measured({f"{name}@{old}"}, kept))]
+        assert D.verdict(D.matches(mine, others), 20, {})[0] == code
+
+
 def test_the_later_filing_is_refused_and_an_unknown_number_refuses_any():
     found = [("x", 10, "y", [T1])]
     assert D.verdict(found, 20, {})[0] == 1

@@ -390,6 +390,8 @@ def _main_with_baseline(tmp_path):
     shutil.copytree(ROOT / "verify", tmp_path / "verify", ignore=shutil.ignore_patterns("__pycache__"))
     (tmp_path / "evaluator").mkdir()
     shutil.copy(ROOT / "evaluator" / "categories.py", tmp_path / "evaluator")  # what verify/ imports from there
+    (tmp_path / "suite").mkdir()
+    shutil.copy(ROOT / "suite" / "suite.json", tmp_path / "suite")  # the duplicate check reads the tasks' versions
     (tmp_path / ".gitignore").write_text("candidate/\nbin/\norigin.git/\n")
     _git(tmp_path, "init", "-q", "-b", "main")
     _git(tmp_path, "add", "-A")

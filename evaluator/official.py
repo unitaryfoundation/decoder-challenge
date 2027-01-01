@@ -116,12 +116,8 @@ def suite_version():
 
 
 def task_version(task, suite=None):
-    """A task's own `version` in suite.json when set, otherwise the suite's (evaluate.py task_version)."""
-    suite, task = suite or load_suite(), categories.task_of(task)
-    own = {t["version"] for t in suite["tasks"] if t["id"].rsplit("-", 2)[0] == task and t.get("version")}
-    if len(own) > 1:
-        raise SystemExit(f"{task}: its two bases carry different versions in suite.json")
-    return own.pop() if own else suite["version"]
+    """A ranked task's version (evaluator/categories.py)."""
+    return categories.task_version(suite or load_suite(), task)
 
 
 def row_version(row, task):

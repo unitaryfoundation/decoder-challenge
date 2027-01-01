@@ -221,6 +221,15 @@ The four v0.1 tasks stay ranked in v0.2:
 - **One table for both versions.** The board lists v0.1 results and v0.2 results in the 10x category together. Their failure rates come from different shots, so their order is not a ranking. The board's data files, `leaderboard.csv` and `leaderboard.json`, give each result's version as `task_version`.
 - **No new run is needed to stay listed.** A v0.1 entry keeps its place in the 10x category with its v0.1 result. That result has none of the figures that start with v0.2, such as held-out codes and single-shot times. To get a v0.2 result, or to enter the 1x category, the same decoder can be submitted once more for v0.2, under a new id. A claim it makes then counts as a v0.2 attempt.
 
+## From v0.2 to v0.3
+
+Planned, and not in force before v0.3. The tasks v0.2 ranks stay ranked, with the same circuits, noise and shot budgets, so each keeps its task version, 0.2.0:
+
+- **Results stay current.** An official v0.2 result on such a task counts as one of the version in force. No baseline runs again on it, and a claim on it can stop early from the first day.
+- **Attempts go on.** The claims an author made on such a task under v0.2 still count toward the three. So changing the suite version gives nobody new attempts on it. The same decoder filed again on it is a duplicate, and is refused.
+- **Rules.** A claim is judged by the rules in force when its run starts, and a later re-score of it uses the same ones.
+- **New tasks** have the version 0.3.0, with attempts and records of their own. So would a task whose circuit, noise or shot budget changes.
+
 ## Evidence levels
 
 The result envelope records an evidence level for each task (`evidence_level`), and the board shows it next to the entry. Each level requires the one before it:

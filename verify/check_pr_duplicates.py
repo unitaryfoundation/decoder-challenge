@@ -18,7 +18,9 @@ decoder on the same task again, and under a new id it would open a fresh row
 of attempts. RULES.md counts attempts per author, task and task version, and
 AGENTS.md forbids splitting one decoder into near-identical pull requests to
 get more tries. The same decoder on disjoint tasks, or on a later task
-version, is a new measurement, and only noted. So is the same decoder on a
+version, is a new measurement, and only noted. A task that keeps its version
+across suite versions (`version` in suite/suite.json) is the same measurement
+under both, whichever one an entry declares. So is the same decoder on a
 task's other time category (`<task>` and `<task>.1x`), which has shots, a
 record and attempts of its own.
 
@@ -84,7 +86,8 @@ import sys
 import tempfile
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, _HERE)
+sys.path[:0] = [_HERE, os.path.join(os.path.dirname(_HERE), "evaluator")]
+import categories  # noqa: E402
 from check_submission_scope import ENVELOPE_FILE, MODULE_FILE_RE, SUBMISSION_ID_RE, WEIGHTS_FILE_RE  # noqa: E402
 
 _ENTRY_FILE = re.compile(r"submissions/(" + SUBMISSION_ID_RE.pattern + r")/([^/]+)")
@@ -159,6 +162,26 @@ def identity(files):
                   if is_code(name) and name != entry_name)
     blob = json.dumps({"attribute": attribute, "entry": entry, "files": code}, sort_keys=True).encode()
     return hashlib.sha256(blob).hexdigest(), tasks
+
+
+def kept_versions(path=os.path.join(os.path.dirname(_HERE), "suite", "suite.json")):
+    """{task: its own version} of the tasks that have one, from the trusted checkout's suite/suite.json."""
+    with open(path, encoding="utf-8") as f:
+        return {t["id"].rsplit("-", 2)[0]: t["version"] for t in json.load(f)["tasks"] if t.get("version")}
+
+
+def measured(tasks, kept):
+    """The task ids with the task version they are measured under: an entry declares the suite version, and a task
+    that kept an earlier version is still that one (evaluator/categories.py, task_version)."""
+    def parts(version):
+        return tuple(int(x) for x in re.findall(r"\d+", version)[:3])
+
+    out = set()
+    for tid in tasks:
+        name, _, version = tid.partition("@")
+        own = kept.get(categories.task_of(name))
+        out.add(f"{name}@{own}" if own and parts(version) >= parts(own) else tid)
+    return frozenset(out)
 
 
 def changed_entries(root, base):
@@ -613,6 +636,9 @@ def main(argv=None):
 
     for line in warnings:
         print(line)
+    kept = kept_versions()
+    mine = {entry: (ident, measured(tasks, kept)) for entry, (ident, tasks) in mine.items()}
+    others = [(where, entry, ident, measured(tasks, kept)) for where, entry, ident, tasks in others]
     code, lines = verdict(matches(mine, others), pr_number, prs, candidate=bool(args.candidate))
     for line in lines:
         print(line)

@@ -24,6 +24,10 @@ Drafts in `suite/next.json`, with the budgets and first records proposed for the
 - Official runs no longer decode five reported-only tasks, because the same codes and kinds of noise are now ranked: `erasure.49-1-7`, `transversal-cnot.50-2-5`, `noncss-memory.108-12-6`, `si1000.30-4-6` and `biased.48-4-7`. Four of them have exactly the circuits of their ranked task. The non-CSS code is ranked at p = 0.0035 and was reported at 0.003. Their definitions and pinned models stay, so v0.2 results can still be re-scored. `uneven-rates.49-1-7` and `low-rate.25-1-5` go on as before ([#402](https://github.com/unitaryfoundation/decoder-challenge/issues/402)).
 - Each held-out `qldpc-memory` code has a shot budget of its own, sized to its speed: 100 to 1,000 shots per basis instead of 200 for all, about 550 on average. The time limits do not change ([#296](https://github.com/unitaryfoundation/decoder-challenge/issues/296)).
 
+### Tasks that do not change
+
+- The tasks ranked in v0.2 keep their task version, 0.2.0. Their official results, records and attempt counts carry over, so an author gets no new attempts on them, and no baseline runs on them again. A decoder already measured on one is refused there as a duplicate. Only new or changed tasks start at 0.3.0 ([#394](https://github.com/unitaryfoundation/decoder-challenge/issues/394)).
+
 ### Tasks with one basis
 
 - A ranked task can have one memory basis instead of two, for noise under which the other basis hardly ever fails. Its failure rate is over the shots of that basis, and the single-shot times take 1,000 of them. No existing task changes ([#398](https://github.com/unitaryfoundation/decoder-challenge/issues/398)).

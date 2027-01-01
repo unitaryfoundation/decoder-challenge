@@ -169,7 +169,7 @@ def chips(e, task):
         out.append("<span class='lvl draft'>draft</span>")
     ver = row_version(e, task)
     if ver:
-        out.append(f"<span class='lvl version' title='Suite/task version'>{esc(ver)}</span>")
+        out.append(f"<span class='lvl version' title='Task version'>{esc(ver)}</span>")
     if is_record(e, task):
         n = attempts_of(e, task)
         out.append(f"<span class='lvl significant_record'>significant record</span> "
@@ -350,7 +350,7 @@ def leader_line(board, task, regime, rel=""):
 
 def regime_tables(board, task, rel=""):
     P = []
-    current_ver = board["suite"]["version"].split("-")[0]
+    current_ver = board["tasks"][task]["version"].split("-")[0]
     for regime in REGIMES:
         records, unranked = table_rows(board, task, regime)
         P.append(f"<div class=regime>{regime_label(regime)}</div>")
@@ -1406,7 +1406,7 @@ def significant_records_page(board):
             if is_draft(e, t):
                 entry_cell += " <span class='lvl draft'>draft</span>"
             cells.append([entry_cell, f"<a href='{task_href(t)}'>{esc(t)}</a>",
-                          esc(e.get("task_version") or "-"), esc(regime_label(e['training_regime'])),
+                          esc(row_version(e, t) or "-"), esc(regime_label(e['training_regime'])),
                           _pct(v.get("reduction_pooled")), str(attempts_of(e, t)),
                           "yes" if replaces_instance_specific(e, t) else "-"])
         P.append(board_table([("Entry", "Entry", ""), ("Task", "Task", ""), ("Task version", "Task version", ""),
@@ -1416,6 +1416,13 @@ def significant_records_page(board):
                              "Significant records"))
     P.append(_close())
     return "\n".join(P)
+
+
+def ledger_versions(row):
+    """The task versions of a ledger row's claims, each once; they differ when only some tasks changed."""
+    per = row.get("task_versions") or {}
+    return ", ".join(dict.fromkeys(str(per.get(t) or row.get("task_version") or "-") for t in row.get("claims") or [])) \
+        or str(row.get("task_version") or "-")
 
 
 def attempts_page(board):
@@ -1438,7 +1445,7 @@ def attempts_page(board):
                 label += " <span class=note>rerun after the freeze, uses no attempt</span>"
             if a.get("stopped_early"):
                 label += f" <span class=note>stopped early: {task_links(a['stopped_early'])}</span>"
-            rows.append([name + label, esc(a.get("task_version") or "-"),
+            rows.append([name + label, esc(ledger_versions(a)),
                          authors_compact([str(x) for x in a.get("authors") or []]), task_links(a.get("claims")),
                          esc(regime_label(str(a.get("training_regime", "")))), task_links(a.get("significant_records")),
                          run_link(a.get("run_url"))])

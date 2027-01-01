@@ -121,7 +121,7 @@ def test_the_ranked_config_ran_the_tasks_of_v0_2(ranked):
         for code, p in cells:
             for basis in "XZ":
                 t = scout.task(code, basis, p)
-                ranked_task = {k: v for k, v in tasks[t["id"]].items() if k != "time_categories"}  # not the circuit's
+                ranked_task = {k: v for k, v in tasks[t["id"]].items() if k not in ("time_categories", "version")}  # not the circuit's
                 assert {**t, "role": "scored"} == ranked_task
     assert ranked["seed_range"] == "v02_tune" != json.loads((ROOT / "freeze" / "scout.json").read_text())["seed_range"]
 
