@@ -192,6 +192,42 @@ def test_submitted_strings_are_escaped_and_hostile_urls_dropped(tmp_path):
     assert "<td data-label='Run'>-</td>" in read(tmp_path, "attempts.html")
 
 
+def declared_facts(tmp_path, provenance):
+    """The entry page's part that the submitter declared, for an entry with this provenance."""
+    root = tree(tmp_path)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))}, declared={"provenance": provenance})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, "entries/e1.html")
+    return page[page.index("Declared by the submitter"):page.index("Cite this entry")]
+
+
+def test_an_entry_page_shows_the_declared_paper_and_kind(tmp_path):
+    url = "https://example.org/p?a=1&b=2"
+    facts = declared_facts(tmp_path, {"paper": url, "kind": "reimplementation"})
+    assert "<dt>Paper</dt><dd><a href='https://example.org/p?a=1&amp;b=2' rel=nofollow>" in facts
+    assert "implements a published method" in facts and "Not checked by the evaluator." in facts
+
+
+@pytest.mark.parametrize("paper", ["javascript:alert(1)", "http://example.org/p", "//example.org/p", "https:example.org",
+                                   "https://x.org/\n", "x' onclick='y"])
+def test_a_paper_that_is_no_https_link_is_shown_as_text(tmp_path, paper):
+    facts = declared_facts(tmp_path, {"paper": paper, "kind": "<b>"})
+    assert "(not a web link)" in facts and "href" not in facts.split("<dt>Paper</dt>")[1]
+    assert "Kind of entry" not in facts and "<b>" not in facts and "onclick='" not in facts
+
+
+def test_an_entry_without_a_paper_or_with_one_of_another_type_shows_none(tmp_path):
+    facts = declared_facts(tmp_path, {"paper": ["https://x.org/a"], "kind": ["original"]})
+    assert "<dt>Paper" not in facts and "Kind of entry" not in facts
+
+
+def test_every_paper_the_baselines_and_tasks_cite_is_on_the_references_page():
+    root = pathlib.Path(__file__).resolve().parent.parent
+    cited = {i for d in ("baselines", "suite") for f in (root / d).glob("*.py")
+             for i in re.findall(r"arXiv:(\d{4}\.\d{4,5})", f.read_text())}
+    assert cited and cited <= {e.get("eprint") for e in site_refs.load_refs(root)}
+
+
 def test_run_url_ampersands_are_escaped_once(tmp_path):
     root = tree(tmp_path)
     add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))}, run_url="https://example.org/r?a=1&b=2")
