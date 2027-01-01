@@ -1,0 +1,32 @@
+{
+ "schema_version": "0.1",
+ "challenge_id": "qec.decoder",
+ "challenge_version": "0.2.0",
+ "track_id": "surface-memory",
+ "task_ids": [
+  "surface-memory.49-1-7@0.2.0",
+  "surface-memory.49-1-7.1x@0.2.0"
+ ],
+ "claims": [
+  "surface-memory.49-1-7",
+  "surface-memory.49-1-7.1x"
+ ],
+ "submission_id": "gap-sweep",
+ "authors": [
+  "@MathysRennela"
+ ],
+ "decoder": "decoder:decoder",
+ "training_regime": "general",
+ "description": "Matching with extrinsic BP weights in each logical class; close calls go to a beam sweep over the full error model that sums probability per class.",
+ "artifact": {
+  "kind": "python-module",
+  "path": "decoder.py",
+  "sha256": "b1e468cab05c2f06b689a4c3cff22a25ff8ee65150f66e88819d6c9b6a4d048a"
+ },
+ "provenance": {
+  "source_repository": "unpublished",
+  "source_revision": "unpublished",
+  "agent_model": "Claude Opus 5.6",
+  "agent_harness": "Claude Code"
+ }
+}
