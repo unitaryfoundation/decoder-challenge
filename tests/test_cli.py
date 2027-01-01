@@ -86,6 +86,16 @@ def test_new_scaffolds_an_entry_that_passes_the_format_check(repo, capsys):
     assert "class Decoder(sinter.Decoder)" in (d / "decoder.py").read_text()
 
 
+def test_new_records_the_paper_and_the_kind_of_entry(repo, capsys):
+    paper = "https://arxiv.org/abs/2506.01779"
+    code, out = run(capsys, "new", "from-a-paper", "--author", "a", "--paper", paper, "--kind", "reimplementation")
+    assert code == 0 and out["format_ok"]
+    assert out["submission"]["provenance"]["paper"] == paper
+    assert out["submission"]["provenance"]["kind"] == "reimplementation"
+    code, out = run(capsys, "new", "no-paper", "--author", "a")
+    assert code == 0 and not {"paper", "kind"} & set(out["submission"]["provenance"])
+
+
 def test_new_selects_tracks_tasks_and_claims(repo, capsys):
     code, out = run(capsys, "new", "both", "--author", "a", "--track", "all")
     assert code == 0 and out["submission"]["track_id"] == "all"

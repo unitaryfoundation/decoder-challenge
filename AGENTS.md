@@ -40,6 +40,7 @@ An agent always passes `--agent-model` and `--agent-harness` to `new`, naming it
 3. **Write `submission.json`** from the template in `SUBMIT.md`:
    - **`authors`:** the GitHub handles of the people responsible, and it must include whoever opens the pull request. A model or tool is never an author.
    - **AI help:** name the model in `provenance.agent_model` and the tool in `provenance.agent_harness`.
+   - **Source of the method:** if it comes from a paper, give the link in `provenance.paper` and say in `provenance.kind` whether the entry is a `reimplementation` or an `extension`. Link only a paper you have opened.
    - **`training_regime`:** `general` only if the decoder works from the detector error model alone. A decoder tuned or trained on these tasks is `instance_specific`.
    - **`claims`:** leave it out unless the person you work for decided to claim a significant record. Each claim counts as one of their three attempts per task, time category and task version (shared across both training regimes), failed attempts included. From v0.2, an author's first three claims that stop early per task, time category and task version use none, and each later one uses one.
    - **Format:** exactly `json.dumps(doc, indent=1, ensure_ascii=False)` plus one newline.

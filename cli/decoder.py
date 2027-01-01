@@ -370,6 +370,8 @@ def cmd_new(args, out):
             # The authorship check accepts a model only in its canonical spelling (verify/attribution.py).
             **({"agent_model": attribution.canonical_model(args.agent_model)} if args.agent_model else {}),
             **({"agent_harness": args.agent_harness} if args.agent_harness else {}),
+            **({"paper": args.paper} if args.paper else {}),
+            **({"kind": args.kind} if args.kind else {}),
         },
     }
     why = check_authorship.attribution_violation(doc)
@@ -1367,6 +1369,9 @@ def parser():
     p.add_argument("--source-revision", default="unpublished")
     p.add_argument("--agent-model", help="the AI model that helped, if any")
     p.add_argument("--agent-harness", help="the AI tool that helped, if any")
+    p.add_argument("--paper", help="an https:// link to the paper the method comes from, if any")
+    p.add_argument("--kind", choices=("original", "reimplementation", "extension"),
+                   help="your own method, a published one, or a published one changed or combined with others")
     p.add_argument("--force", action="store_true", help="overwrite an existing, unmerged submissions/<id>/")
     p.set_defaults(fn=cmd_new)
 
