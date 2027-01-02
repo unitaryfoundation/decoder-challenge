@@ -130,6 +130,61 @@
    "id": "pairlist-general",
    "submission": "submissions/pairlist-general",
    "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.72-12-6.1x|general": {
+   "id": "active-coset-fast",
+   "submission": "submissions/active-coset-fast",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.48-4-7.1x|general": {
+   "id": "active-coset-fast",
+   "submission": "submissions/active-coset-fast",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.48-4-7.1x|instance_specific": {
+   "id": "active-coset-fast",
+   "submission": "submissions/active-coset-fast",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.130-14-6.1x|general": {
+   "id": "active-coset-fast",
+   "submission": "submissions/active-coset-fast",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.130-14-6.1x|instance_specific": {
+   "id": "active-coset-fast",
+   "submission": "submissions/active-coset-fast",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.90-4-9.1x|general": {
+   "id": "active-coset-fast",
+   "submission": "submissions/active-coset-fast",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.90-4-9.1x|instance_specific": {
+   "id": "active-coset-fast",
+   "submission": "submissions/active-coset-fast",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.104-30-8.1x|general": {
+   "id": "active-coset-fast",
+   "submission": "submissions/active-coset-fast",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.104-30-8.1x|instance_specific": {
+   "id": "active-coset-fast",
+   "submission": "submissions/active-coset-fast",
+   "decoder": "decoder:decoder"
+  },
+  "color-memory.37-1-7.1x|general": {
+   "id": "active-coset-fast",
+   "submission": "submissions/active-coset-fast",
+   "decoder": "decoder:decoder"
+  },
+  "color-memory.37-1-7.1x|instance_specific": {
+   "id": "active-coset-fast",
+   "submission": "submissions/active-coset-fast",
+   "decoder": "decoder:decoder"
   }
  }
 }
