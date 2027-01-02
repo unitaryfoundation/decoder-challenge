@@ -372,6 +372,24 @@ def test_task_summary_projects_the_time_to_the_budget(tmp_path):
     assert cli.task_summary(path, "t", s, 50, None, "general")["projected_seconds"] == 110.0
 
 
+def test_an_entry_that_fits_the_other_time_category_is_told_so(capsys):
+    s = json.loads((ROOT / "suite" / "suite.json").read_text())
+    ten = next(n for n in categories.ranked(s) if f"{n}.1x" in categories.ranked(s))
+    one = f"{ten}.1x"
+    assert cli.other_category(s, ten, [ten], 0.9) == one and cli.other_category(s, ten, [ten], 1.05) == one
+    assert cli.other_category(s, ten, [ten], 1.06) is None  # too slow for 1x
+    assert cli.other_category(s, ten, [ten, one], 0.9) is None  # names both already
+    assert cli.other_category(s, one, [one], 0.9) == ten and cli.other_category(s, one, [one], 11) is None
+    assert cli.other_category(s, ten, [ten], None) is None  # not timed
+    only = [n for n in categories.ranked(s) if n.endswith(".1x") and n[:-3] not in categories.ranked(s)]
+    assert all(cli.other_category(s, n, [n], 0.5) is None for n in only)  # ranked at 1x alone
+    cli.say_other_category(cli.Out(False), {"other_category": one}, 0.9)
+    said = capsys.readouterr().out
+    assert one in said and "add it to task_ids" in said
+    cli.say_other_category(cli.Out(False), {"other_category": None}, 0.9)
+    assert capsys.readouterr().out == ""
+
+
 def test_parse_pr_checks_reads_the_summary():
     text = "noise\n\nRepository checks:\n  submission scope     ok\n  prose                FAILED (exit 1)\n"
     assert cli.parse_pr_checks(text) == {"submission scope": "ok", "prose": "FAILED (exit 1)"}

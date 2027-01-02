@@ -126,7 +126,7 @@
     "freeze/sweep.py": "abaa92d982c7a03cc80a6766d1aa2fbcf27f6198edcd2ebbc9a9615cc276a6ea",
     "freeze/timing.py": "2ff5f12caf42debbba495289d3c69eda56e6327fe0978bb142ee70fd563c86ab",
     "freeze/timing_summary.py": "513f4219105c6fecfb5d0fbef6ac8bac8af2907497a028a197570139be914ea0",
-    "cli/decoder.py": "b17ab7edf37c01099aa4e2ee7c36ce273a6ac4eb700f58e02b2a84afeb08e591",
+    "cli/decoder.py": "dfaa04180edb1b4bd50a160a0f42f5f0195aef208c20c6b9bd25f9e8a63c1836",
     "cli/paired.py": "cafc6709b85922e0cb0a6cf4cb5b6166bf33066d1083f7443ba48deb2083e491"
   }
 }
