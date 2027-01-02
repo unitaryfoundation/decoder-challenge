@@ -98,7 +98,7 @@
     "site/site_pages.py": "f626c4ddf1daaa5dca6378f83e96cf7580571ab7021ef591fd31fd3a0bb66eaa",
     "site/site_refs.py": "96f99f5e5e2784303c3663a6845a5a43ec7ba4f443f8c49f73b3291af9ea71aa",
     "site/site_render.py": "1a1bf1c8cc259a9b2de900a9ccef2a29ef8fbdcade4657e922b47ccf906d8719",
-    "baselines/vibelsd.py": "a8168af4f728da907077262bb7750156c4433c952c33eec413ccfde4a3a9679d",
+    "baselines/vibelsd.py": "a4935b0ba53ea03ef414b62a644cac9e9cf06db8553406bb2ef50938b2aa6b6f",
     "suite/HELD_OUT_MANIFEST.json": "88b60a350023790856298d0fc760082ea206a7c43ff9925ce012884135346309",
     "suite/NEXT_MANIFEST.json": "1b781d53d3a01c978d22cbe060ef4f2d123c8bda4db4f2f2bd5d78b1fa983794",
     "suite/REPORTED_MANIFEST.json": "e434b5f209c5c8353db6ee1275ff77689a2190f119411ee0559d2dde33c5f9ab",
