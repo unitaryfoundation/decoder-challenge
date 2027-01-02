@@ -1175,6 +1175,9 @@ def entry_page(board, sid):
         P.append(f"<dt>Paper</dt><dd><a href='{link}' rel=nofollow>{esc(paper)}</a></dd>" if link else
                  f"<dt>Paper</dt><dd>{esc(paper)} (not a web link)</dd>")
     P.append("</dl>")
+    P.append("<p class=note>People check these rules when they review the pull request, not the evaluator: any neural "
+             "network is readable in the entry's Python, weight files hold only parameters and lookup tables, and the "
+             "declared training regime fits the method.</p>")
     if e.get("note_md"):
         P.append("<h2>Notes from the authors</h2><p class=note>Written by the authors in "
                  f"<a href='{REPO}/notes/{esc(sid)}.md'>notes/{esc(sid)}.md</a>; not checked by the evaluator."

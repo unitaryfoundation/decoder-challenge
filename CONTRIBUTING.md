@@ -191,7 +191,7 @@ GitHub-hosted runners are shared by every repository in the organization and are
 
 `.github/workflows/awaiting.yml` keeps an issue, "Submissions waiting for a maintainer", with the entries that need one of these steps, and mentions the maintainers when a new one does.
 
-1. **Read the diff.** A submission pull request adds one `submissions/<id>/` and touches nothing else.
+1. **Read the diff.** A submission pull request adds one `submissions/<id>/` and touches nothing else. No check settles these rules, so read the code for them: any network is readable in the entry's Python, weight files hold only parameters and lookup tables, and the declared training regime fits the method. The format check refuses a few plain forms of code loaded from data ([`verify/source_checks.py`](verify/source_checks.py)), but passing it does not replace this reading.
 2. **Approve its workflows.** On a first-time contributor's pull request, `tests`, `gonogo`, `build` and `preflight` wait for a maintainer's approval. `checks` runs without it.
 3. **Start the official run** once `preflight` and the required checks pass, on the pull request's current head commit:
 
