@@ -63,3 +63,13 @@ def test_the_sinter_decoder_is_deterministic_and_does_not_depend_on_shot_order(m
 def test_the_pinned_baselines_do_not_load_numba():
     code = "import sys, baselines; sys.exit('numba' in sys.modules or 'vibelsd' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code], cwd=ROOT / "baselines").returncode == 0
+
+
+def test_it_starts_on_a_model_where_no_fault_flips_a_lone_detector():
+    """ldpc's LSD never returns on a syndrome that no set of faults produces. In a subprocess, so a hang fails the test."""
+    code = ("import numpy as np, scipy.sparse as sp, vibelsd\n"
+            "H = sp.csc_matrix(np.array([[1, 0, 0, 1], [1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 1, 1]], np.uint8))\n"
+            "d = vibelsd.VibeLSD(H, np.full(4, 0.01))\n"
+            "s = np.array([1, 1, 0, 0], np.uint8)\n"
+            "assert np.array_equal(H @ d.decode(s) % 2, s)")
+    subprocess.run([sys.executable, "-c", code], cwd=ROOT / "baselines", check=True, timeout=120)

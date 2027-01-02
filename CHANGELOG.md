@@ -30,6 +30,7 @@ Drafts in `suite/next.json`, with the budgets and first records proposed for the
 ### Reported-only tasks and held-out codes
 
 - Official runs no longer decode five reported-only tasks, because the same codes and kinds of noise are now ranked: `erasure.49-1-7`, `transversal-cnot.50-2-5`, `noncss-memory.108-12-6`, `si1000.30-4-6` and `biased.48-4-7`. Four of them have exactly the circuits of their ranked task. The non-CSS code is ranked at p = 0.0035 and was reported at 0.003. Their definitions and pinned models stay, so v0.2 results can still be re-scored. `uneven-rates.49-1-7` and `low-rate.25-1-5` go on as before ([#402](https://github.com/unitaryfoundation/decoder-challenge/issues/402)).
+- Two new reported-only tasks on `[[30,4,6]]`, for entries on the qLDPC track: `uneven-known.30-4-6` and `uneven-average.30-4-6`. Both sample one circuit whose error rates differ from qubit to qubit. The decoder gets every rate in the first and only the average in the second. Each has 1,000 shots per basis and a limit of 30 minutes for the reference decoder ([#404](https://github.com/unitaryfoundation/decoder-challenge/issues/404)).
 - Each held-out `qldpc-memory` code has a shot budget of its own, sized to its speed: 100 to 1,000 shots per basis instead of 200 for all, about 550 on average. The time limits do not change ([#296](https://github.com/unitaryfoundation/decoder-challenge/issues/296)).
 
 ### Tasks that do not change
