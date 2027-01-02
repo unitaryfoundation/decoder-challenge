@@ -10,12 +10,12 @@ kind: note
 `general` entries are also scored on a pool of codes that are in no task. The qLDPC ones have at most 72 qubits and distance 8, while
 ranked codes go up to 130 qubits. [Issue #403](https://github.com/unitaryfoundation/decoder-challenge/issues/403) asks for larger ones. I tried ten, of 78 to 128 qubits.
 
-- **Best candidate: `[[112,6,8]]` at p = 0.004.** The reference decoder takes 2 s a shot and fails on 4.5%.
+- **Best candidate: `[[112,6,8]]` at p = 0.004.** The reference decoder fails on 9 of 200 shots in each basis, and takes 2.0 s a shot in X and 1.2 s in Z.
 - **Possible: `[[96,4,10]]` at p = 0.004.** It is slower, so a run would count only about eight reference failures over both bases.
 - **Three are far too slow or too easy.** `[[100,20,8]]` and `[[120,24,8]]` take minutes a shot, and `[[112,2,10]]` hardly fails even at p = 0.005.
-- **Slow decoders would run out of time.** At p = 0.004, `relay_nconv5` took ten times as long as the reference on both candidates. An entry's limit there is ten times the reference's time.
+- **Slow decoders would run out of time.** At p = 0.004, `relay_nconv5` took eight to ten times as long as the reference on both candidates. An entry's limit there is ten times the reference's time.
 
-These are small local runs in the X basis only, not official results.
+These are small local runs, not official results. All are in the X basis, except one on `[[112,6,8]]`.
 
 ## Results
 
@@ -41,16 +41,19 @@ speed of this machine. The pool's rule asks for at least 100. A decoder stopped 
 | `[[100,20,8]]` | 0.003 | 10 of 10 | 124 s | 3 of 3 | 405 s | 4 |
 | `[[120,24,8]]` | 0.003 | 5 of 5 | 246 s | 4 of 4 | 423 s | 2 |
 
+In the Z basis, `[[112,6,8]]` at p = 0.004 gave 9 failures of 200 for BP+LSD-0, at 1.2 s a shot, and 7 of 122 for `relay_nconv5`, at 9.9 s. With both bases, the
+reference would decode about 310 shots per basis in its 1,000 s and count about 28 failures.
+
 These shots are too few to say which of the two decoders is better.
 
 ## What I would do
 
-1. Run `[[112,6,8]]` at p = 0.004 in the Z basis, and time it on GitHub's runners, before adding it to the v0.3 pool.
+1. Time `[[112,6,8]]` at p = 0.004 on GitHub's runners, then add it to the v0.3 pool.
 2. Add `[[96,4,10]]` only if a figure from about 260 shots is worth a job in some official runs.
 3. Leave out the other eight, unless the reference gets more time. `[[78,4,10]]` and `[[128,8,9]]` are the next best.
 
 Adding a code also means changing the pool's rule in [`suite/held_out.json`](../suite/held_out.json), which now stops at 72 qubits, distance 8 and 25,000 error mechanisms.
-`[[112,6,8]]` has 26,824 mechanisms in the X basis, and `[[96,4,10]]` has 34,944.
+`[[112,6,8]]` has 26,824 mechanisms in each basis, and `[[96,4,10]]` has 34,944.
 
 ## Limits
 
