@@ -114,3 +114,67 @@ def test_it_builds_an_attention_and_a_convolution_network_with_float_weights(exa
     assert ((run(dets[order]) > 0) == (whole[order] > 0)).all()
     for size in (1, 7, 64):
         assert ((np.vstack([run(dets[i:i + size]) for i in range(0, 300, size)]) > 0) == (whole > 0)).all()
+
+
+def float_networks(rng, n=120):
+    """{name: (nodes, weights)} of four kinds of network with ordinary float weights, for n detectors and one observable."""
+    def g(*shape):
+        return rng.normal(0, 0.1, shape)
+    plain = [("MatMul", ["dets", "w0"], "a0"), ("Add", ["a0", "b0"], "c0"), ("Relu", ["c0"], "h0"),
+             ("MatMul", ["h0", "w1"], "a1"), ("Add", ["a1", "b1"], "c1"), ("Relu", ["c1"], "h1"), ("MatMul", ["h1", "out"], "logits")]
+    same = {"pads": [1, 1, 1, 1]}
+    convolution = [("Reshape", ["dets", "grid"], "x"), ("Conv", ["x", "k0"], "c0", same), ("Relu", ["c0"], "h0"),
+                   ("Conv", ["h0", "k1"], "c1", same), ("Relu", ["c1"], "h1"), ("Flatten", ["h1"], "f"), ("MatMul", ["f", "out"], "logits")]
+    attention = [("Reshape", ["dets", "tokens"], "x"), ("MatMul", ["x", "embed"], "e"), ("Add", ["e", "place"], "t"),
+                 ("MatMul", ["t", "query"], "q"), ("MatMul", ["t", "key"], "k"), ("Transpose", ["k"], "kt", {"perm": [0, 2, 1]}),
+                 ("MatMul", ["q", "kt"], "s"), ("Softmax", ["s"], "p", {"axis": -1}), ("MatMul", ["p", "t"], "y"),
+                 ("LayerNormalization", ["y", "scale"], "l", {"axis": -1}), ("Flatten", ["l"], "f"), ("MatMul", ["f", "out"], "logits")]
+    recurrent = [("Reshape", ["dets", "rounds"], "x"), ("Transpose", ["x"], "xt", {"perm": [1, 0, 2]}),
+                 ("GRU", ["xt", "w", "r", "b"], "y", {"hidden_size": 64}), ("Transpose", ["y"], "yt", {"perm": [2, 0, 1, 3]}),
+                 ("Flatten", ["yt"], "f"), ("MatMul", ["f", "out"], "logits")]
+    return {
+        "plain layers": (plain, {"w0": g(n, 256), "b0": g(256), "w1": g(256, 128), "b1": g(128), "out": g(128, 1)}),
+        "convolution": (convolution, {"grid": np.array([-1, 1, 10, 12]), "k0": g(32, 1, 3, 3), "k1": g(32, 32, 3, 3),
+                                      "out": g(32 * 120, 1)}),
+        "attention": (attention, {"tokens": np.array([-1, 24, 5]), "embed": g(5, 64), "place": g(24, 64), "query": g(64, 64),
+                                  "key": g(64, 64), "scale": np.ones(64), "out": g(24 * 64, 1)}),
+        "recurrent": (recurrent, {"rounds": np.array([-1, 6, 20]), "w": g(1, 192, 20), "r": g(1, 192, 64), "b": g(1, 384),
+                                  "out": g(6 * 64, 1)}),
+    }
+
+
+def processor():
+    """This machine's processor, and whether it has AVX-512: onnxruntime picks its code by that."""
+    try:
+        info = pathlib.Path("/proc/cpuinfo").read_text()
+    except OSError:
+        return "unknown processor"
+    name = next((line.split(":", 1)[1].strip() for line in info.splitlines() if line.startswith("model name")), "unknown processor")
+    return f"{name}, {'with' if 'avx512f' in info else 'without'} AVX-512"
+
+
+@pytest.mark.parametrize("kind", ["plain layers", "convolution", "attention", "recurrent"])
+def test_onnxruntime_gives_the_same_bits_in_any_batch(example, kind, capsys):
+    """The advice in examples/onnxruntime/decoder.py, to run float sums in onnxruntime, rests on this (issue #396). If it fails,
+    the advice does not hold on that processor: change the advice, not the evaluator's second decode."""
+    _, decoder = example
+    rng = np.random.default_rng(396)
+    nodes, weights = float_networks(rng)[kind]
+    options = decoder.onnxruntime.SessionOptions()
+    options.intra_op_num_threads = options.inter_op_num_threads = 1
+    network = decoder.model(nodes, weights, inputs={"dets": ["shots", 120]}, outputs={"logits": ["shots", 1]})
+    session = decoder.onnxruntime.InferenceSession(network, options, providers=["CPUExecutionProvider"])
+    dets = (rng.random((3000, 120)) < 0.1).astype(np.float32)
+
+    def run(a):
+        return session.run(["logits"], {"dets": a})[0].view(np.int32)
+    with capsys.disabled():
+        print(f"\n{kind} on {processor()}")
+    whole = run(dets)
+    assert np.unique(whole).size > 2000  # the outputs are ordinary floats that could round differently
+    for _ in range(5):
+        pick = rng.choice(3000, 300, replace=False)  # what the evaluator decodes again
+        assert np.array_equal(run(dets[pick]), whole[pick]), processor()
+    for size in (1, 2, 3, 7, 64, 256):
+        m = min(3000, 200 * size)
+        assert np.array_equal(np.vstack([run(dets[i:min(m, i + size)]) for i in range(0, m, size)]), whole[:m]), (size, processor())

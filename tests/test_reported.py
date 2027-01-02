@@ -110,16 +110,20 @@ def test_a_budget_changes_only_from_the_version_it_names():
         assert reported.budget(e, version, doc) == want  # the last version reached replaces the task's own keys
     assert reported.budget({**e, "reference_cap_seconds": 60}, "0.2.0", doc) == (300, 60)
     # Every live task has the budget it was reviewed with.
-    assert {n["name"]: reported.budget(n, "0.2.0", LIVE) for n in LIVE["tasks"]} == {
-        n["name"]: (n["shots_per_basis"], 600) for n in LIVE["tasks"]}
+    assert {n["name"]: reported.budget(n, "0.2.0", LIVE) for n in LIVE["tasks"] if "starts_from" not in n} == {
+        n["name"]: (n["shots_per_basis"], 600) for n in LIVE["tasks"] if "starts_from" not in n}
+    assert {n["name"]: reported.budget(n, "0.3.0", LIVE) for n in LIVE["tasks"] if "starts_from" in n} == {
+        "uneven-known.30-4-6": (1000, 1800), "uneven-average.30-4-6": (1000, 1800)}
 
 
 def test_a_retired_task_leaves_new_runs_and_keeps_its_definition_and_pins():
     tracks = sorted({t["id"].split(".")[0] for t in SUITE["tasks"]})
     every = [e["name"] for e in LIVE["tasks"]]
-    assert reported.for_run(tracks, "general", [], "0.2.0") == every  # v0.2 runs are as before
+    old = [e["name"] for e in LIVE["tasks"] if "starts_from" not in e]
+    assert reported.for_run(tracks, "general", [], "0.2.0") == old and len(old) == 7  # v0.2 runs are as before
     for version in ("0.3.0", "0.10.0", "1.0.0"):
-        assert reported.for_run(tracks, "general", [], version) == ["uneven-rates.49-1-7", "low-rate.25-1-5"]
+        assert reported.for_run(tracks, "general", [], version) == [
+            "uneven-rates.49-1-7", "low-rate.25-1-5", "uneven-known.30-4-6", "uneven-average.30-4-6"]
     # A re-score of an old result looks up each of its models here (evaluate.py, _check_archive).
     pinned, looked_up = reported.manifest(), set()
     for path in (ROOT / "board" / "results").glob("*.json"):
@@ -159,6 +163,7 @@ def test_a_task_with_one_model_is_sampled_from_it_and_a_drifted_one_is_not():
     ({"sampling": {"noise": {}}}, "sampling needs p"), ({"sampling": {"p": 0.1, "source": {}}}, "may add only"),
     ({"budgets": {"0.3": {"p": 0.1}}}, "budgets maps"), ({"budgets": {"0.3.0": {"shots_per_basis": 1}}}, "budgets maps"),
     ({"budgets": {"0.3": {}}}, "budgets maps"),
+    ({"starts_from": "0.3.0"}, "starts_from must be"), ({"starts_from": 0.3}, "starts_from must be"),
     ({"retired_from": "0.3.0"}, "retired_from must be"), ({"retired_from": 0.3}, "retired_from must be"),
     ({"more_tracks": {"surface-memory": "0.3"}}, "more_tracks must give"), ({"more_tracks": {"qldpc-memory": 0.3}}, "more_tracks must give")])
 def test_a_malformed_task_is_refused(tmp_path, monkeypatch, change, why):
@@ -220,6 +225,25 @@ def test_the_live_uneven_task_decodes_with_the_ranked_model_and_samples_another(
     # So an entry made for the ranked surface task decodes it, and never the erasure one.
     assert reported.for_run(["surface-memory"], "instance_specific", ["surface-memory.49-1-7"], "0.2.0") == [e["name"]]
     assert reported.for_run(["qldpc-memory"], "instance_specific", ["qldpc-memory.72-12-6"], "0.2.0") == []
+
+
+def test_a_task_is_decoded_only_from_the_version_it_starts_from():
+    doc = {"tasks": [{**PLAIN, "starts_from": "0.3", "retired_from": "0.5", "more_tracks": {"qldpc-memory": "0.4"}}]}
+    for version, tracks in (("0.2.9", set()), ("0.3.0", {"surface-memory"}), ("0.4.0", {"surface-memory", "qldpc-memory"}),
+                            ("0.5.0", set())):
+        assert reported.tracks_of(doc["tasks"][0], version) == tracks
+        assert reported.for_run(["surface-memory"], "general", [], version, doc) == ([PLAIN["name"]] if tracks else [])
+
+
+def test_the_two_live_uneven_qldpc_tasks_differ_only_in_what_the_decoder_knows():
+    known, average = (reported.entry_of(f"uneven-{n}.30-4-6") for n in ("known", "average"))
+    pinned = reported.manifest()
+    for (own, same), (nominal, sampled) in zip(reported.models(known), reported.models(average), strict=True):
+        assert own is same
+        assert pinned[own["id"]]["circuit_sha256"] == pinned[sampled["id"]]["circuit_sha256"]  # one circuit for both
+        assert pinned[own["id"]]["dem_sha256"] != pinned[nominal["id"]]["dem_sha256"]
+        assert "noise" not in nominal and nominal["p"] == sampled["p"] == own["p"]  # the ranked noise at the mean rate
+    assert all(known[k] == average[k] for k in ("starts_from", "track", "code", "p", "shots_per_basis", "reference_cap_seconds"))
 
 
 def test_every_surface_baseline_reads_a_decomposed_erasure_model_and_belief_propagation_uses_the_flags():
