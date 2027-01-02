@@ -86,6 +86,16 @@ def test_new_scaffolds_an_entry_that_passes_the_format_check(repo, capsys):
     assert "class Decoder(sinter.Decoder)" in (d / "decoder.py").read_text()
 
 
+def test_new_records_the_paper_and_the_kind_of_entry(repo, capsys):
+    paper = "https://arxiv.org/abs/2506.01779"
+    code, out = run(capsys, "new", "from-a-paper", "--author", "a", "--paper", paper, "--kind", "reimplementation")
+    assert code == 0 and out["format_ok"]
+    assert out["submission"]["provenance"]["paper"] == paper
+    assert out["submission"]["provenance"]["kind"] == "reimplementation"
+    code, out = run(capsys, "new", "no-paper", "--author", "a")
+    assert code == 0 and not {"paper", "kind"} & set(out["submission"]["provenance"])
+
+
 def test_new_selects_tracks_tasks_and_claims(repo, capsys):
     code, out = run(capsys, "new", "both", "--author", "a", "--track", "all")
     assert code == 0 and out["submission"]["track_id"] == "all"
@@ -317,6 +327,19 @@ def test_mde_and_record_power_at_large_failures(failures):
     if failures >= 10**6:
         assert site_limits.record_power(failures, r, 0.05, alpha, V02) == pytest.approx(0.375, abs=1e-3)
         assert m < 0.052
+
+
+def test_the_chance_bench_gives_follows_the_suite_version():
+    # A 5% cut seen at 6,000 leader failures per seed, r = 0.3, in a category of 12 tasks.
+    pooled = {"discordance_ratio": 0.3, "reduction": 0.05, "reduction_ci95": (0.02, 0.08), "wins": 1050, "losses": 750,
+              "opponent": {"failures": 6000}}
+    chances = {}
+    for version in ("0.2.0", "0.3.0"):
+        rule = site_limits.rule_in_force({"suite": {"version": version}})
+        assert rule == site_limits.record_rule.of(version)
+        chances[version] = cli.record_chance(pooled, 6000, rule.family_alpha / 12, rule)
+    assert chances["0.2.0"]["observed"] == pytest.approx(0.375, abs=0.01)  # the 5% bar on seed A
+    assert chances["0.3.0"]["observed"] > 0.99 and chances["0.3.0"]["low"] < 0.1
 
 
 def test_targets_reads_the_board(capsys):
@@ -640,6 +663,165 @@ def test_bench_gives_no_chance_from_a_few_failures(bench, capsys):
     assert _bench(capsys, "--shots", "4")[1]["tasks"][BENCH_TASK]["record_chance"] is None
     # Against a baseline that need not be the reigning record, a chance of a record would mean nothing.
     assert "record_chance" not in _bench(capsys, "--shots", "400", "--against", "baseline")[1]["tasks"][BENCH_TASK]
+
+
+def _draft(directory, **fields):
+    """A local draft: a directory of the user's own with a decoder and its submission.json."""
+    directory.mkdir(parents=True)
+    doc = {"submission_id": directory.name, "authors": ["@mathysrennela"], "decoder": "decoder:decoder",
+           "task_ids": [f"{BENCH_TASK}@0.2.0"], **fields}
+    (directory / "submission.json").write_text(json.dumps(doc))
+    (directory / "decoder.py").write_text("decoder = None\n")
+    return directory
+
+
+def _evaluator_runs(calls):
+    return [{k: c[c.index(k) + 1] for k in ("--submission", "--submission-id", "--draft-seed", "--image", "--out")}
+            for c in calls if "evaluator/evaluate.py" in c]
+
+
+def test_bench_pools_every_seed(bench, capsys):
+    code, out = _bench(capsys, "--shots", "400", "--seed", "7", "--seeds", "3")
+    assert code == 0 and out["seed"] == 7 and out["shots_per_basis"] == 400
+    # The X basis is sampled with the draft seed and the Z basis with the next one, so the seeds are 2 apart.
+    assert out["seeds"] == [7, 9, 11] and out["next_seed"] == 13
+    row = out["tasks"][BENCH_TASK]
+    assert (row["pooled"]["shots"], row["pooled"]["wins"], row["pooled"]["losses"]) == (2400, 1200, 0)
+    assert row["bases"]["X"]["shots"] == 1200
+    assert [(x["seed"], x["shots"], x["wins"]) for x in row["seeds"]] == [(7, 800, 400), (9, 800, 400), (11, 800, 400)]
+    runs = _evaluator_runs(bench[1])
+    roles = [(r["--submission-id"], r["--draft-seed"]) for r in runs]
+    assert len({r["--out"] for r in runs}) == 7 and roles.count(("baseline-bplsd0", "7")) == 1
+    assert {s for i, s in roles if i == "ebp-pymatching"} == {"7", "9", "11"}
+    assert "--seeds must be" in _bench(capsys, "--seeds", "0")[1]["error"]
+
+
+def test_seeds_are_pooled_as_one_longer_run():
+    paired, rng = _load_paired(), np.random.default_rng(1)
+    c, o = rng.random((3, 500)) < 0.1, rng.random((3, 500)) < 0.15
+    each, whole = [paired.compare(*m) for m in zip(c, o)], paired.compare(c.ravel(), o.ravel())
+    assert all(whole[k] == sum(x[k] for x in each) for k in ("shots", "wins", "losses", "both_fail"))
+    n = whole["wins"] + whole["losses"]
+    assert whole["p_value"] == pytest.approx(binom.sf(whole["wins"] - 1, n, 0.5))
+    assert whole["p_value_worse"] == pytest.approx(binom.sf(whole["losses"] - 1, n, 0.5))
+
+
+def test_bench_drops_no_seed_that_failed(bench, capsys):
+    bench[0]["opponent"] = None
+    code, out = _bench(capsys, "--shots", "8", "--seeds", "3")
+    row = out["tasks"][BENCH_TASK]
+    assert code == 1 and "pooled" not in row and row["dnf"] == {"opponent": "exit 1 (seed 1)"}
+    assert len(_evaluator_runs(bench[1])) == 3  # the other seeds are not run
+
+
+def test_paired_refuses_the_same_shots_twice(bench, tmp_path):
+    cli.Out(True).run(["evaluator/evaluate.py", "--out", tmp_path / "claimant", "--task", BENCH_TASK, "--shots", 8,
+                       "--draft-seed", 1])
+    d = str(tmp_path / "claimant" / f"{BENCH_TASK}.A")
+    with pytest.raises(SystemExit, match="count them twice"):
+        _load_paired().main(["--claimant", d, d, "--opponent", d, d])
+    with pytest.raises(SystemExit, match="as many"):
+        _load_paired().main(["--claimant", d, d, "--opponent", d])
+
+
+def test_bench_against_an_entry_runs_its_files_in_the_container(bench, capsys):
+    code, out = _bench(capsys, "--shots", "400", "--against", "relay-bp-fallback")
+    row = out["tasks"][BENCH_TASK]
+    assert code == 0 and row["opponent"] == {"id": "relay-bp-fallback", "name": "relay-bp-fallback", "local_draft": False,
+                                                "note": "relay-bp-fallback does not enter this task, so it may do badly here or fail"}
+    assert "record_chance" not in row
+    opp, = (r for r in _evaluator_runs(bench[1]) if r["--submission-id"] == "relay-bp-fallback")
+    assert opp["--image"] == cli.IMAGE and opp["--submission"].endswith("opponents/relay-bp-fallback")
+    bench[1].clear()
+    # Naming the entry by its directory changes nothing: it is still not a draft of the user's.
+    for name in ("relay-bp-fallback", str(ROOT / "submissions" / "relay-bp-fallback")):
+        code, out = _bench(capsys, "--unsandboxed", "--against", name)
+        assert code == 1 and "untrusted" in out["error"] and not bench[1]
+
+
+def test_bench_against_a_baseline_entry_runs_the_pinned_code(bench, capsys):
+    board = site_data.load_board()
+    opp = cli.named_opponent(board, "baseline-ebpmatching-v02")
+    assert opp["pinned"] and opp["submission"] == "baselines" and opp["decoder"] == "baselines:ebp_pymatching"
+
+
+def test_bench_refuses_an_entry_changed_since_its_result(bench, capsys, monkeypatch):
+    load = site_data.load_board
+
+    def changed(*a, **kw):
+        board = load(*a, **kw)
+        board["entries"]["relay-bp-fallback"]["submission_tree_sha256"] = "0" * 64
+        return board
+
+    monkeypatch.setattr(site_data, "load_board", changed)
+    code, out = _bench(capsys, "--against", "relay-bp-fallback")
+    assert code == 1 and "differs from the files" in out["error"] and not bench[1]
+
+
+def test_bench_against_a_local_draft(bench, capsys, tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "merged", lambda sid: sid == "taken")
+    mine = _draft(tmp_path / "variant-b")
+    (mine / "notes.txt").write_text("not a submission file")
+    keep = tmp_path / "kept"
+    code, out = _bench(capsys, "--unsandboxed", "--shots", "400", "--against", str(mine), "--out", str(keep))
+    row = out["tasks"][BENCH_TASK]
+    assert code == 0 and row["opponent"]["local_draft"] and "note" not in row["opponent"] and "local draft" in row["opponent"]["name"]
+    assert sorted(f.name for f in (keep / "opponents" / "variant-b").iterdir()) == ["decoder.py", "submission.json"]
+    bench[1].clear()
+    # Someone else's code does not become the user's own by being in a directory of theirs.
+    for d, why in ((_draft(tmp_path / "other", authors=["@someone"]), "none of the authors"),
+                   (_draft(tmp_path / "taken"), "merged entry"),
+                   (_draft(tmp_path / "copy", submission_id="taken"), "merged entry")):
+        code, out = _bench(capsys, "--unsandboxed", "--against", str(d))
+        assert code == 1 and why in out["error"] and not bench[1]
+        assert _bench(capsys, "--shots", "8", "--against", str(d))[0] == 0  # the container takes any of them
+        assert {r["--image"] for r in _evaluator_runs(bench[1])} == {cli.IMAGE}
+        bench[1].clear()
+
+
+def test_bench_says_what_it_cannot_compare(bench, capsys):
+    code, out = _bench(capsys, "--against", "no-such-entry")
+    assert code == 1 and "no-such-entry" in out["error"] and "relay-bp-fallback" in out["error"]
+    assert "with itself" in _bench(capsys, "--against", "ebp-pymatching")[1]["error"]
+    assert not bench[1]
+
+
+def test_bench_of_the_reigning_record_uses_the_baseline():
+    board = {"leaders": {f"{BENCH_TASK}|initial": {"id": "baseline-pymatching", "submission": "baselines", "decoder": "b:p"},
+                         f"{BENCH_TASK}|general": {"id": "x", "submission": "submissions/x", "decoder": "d:d"}}}
+    opp = cli.bench_opponent(board, BENCH_TASK, "general", "leader", "x")
+    assert opp["id"] == "baseline-pymatching" and "holds this record" in opp["note"]
+    assert cli.bench_opponent(board, BENCH_TASK, "general", "leader", "baseline-pymatching")["id"] == "x"
+
+
+def test_bench_plan_decodes_nothing(bench, capsys):
+    code, out = _bench(capsys, "--plan", "--seeds", "2", "--against", "baseline-ebpmatching-v02")
+    plan = out["tasks"][BENCH_TASK]["plan"]
+    assert code == 0 and out["planned_only"] and not bench[1]
+    assert plan["total_shots_per_basis"] == 2 * cli.BENCH_SHOTS
+    assert plan["expected_opponent_failures"] == pytest.approx(plan["opponent_lfr"] * 4 * cli.BENCH_SHOTS, abs=0.1)
+    need = plan["shots_per_basis_to_see"]
+    assert need["0.2"]["r=0.3"] < need["0.2"]["r=1"] < need["0.1"]["r=1"]
+
+
+@pytest.mark.parametrize("r, reduction", [(0.3, 0.1), (0.3, 0.2), (0.5, 0.1), (0.5, 0.2), (1.0, 0.2)])
+def test_the_shot_guidance_matches_the_exact_test(r, reduction):
+    shots = cli.shots_to_see(0.01, 2, reduction, r)
+    failures = 0.01 * 2 * shots
+    assert 0.74 <= site_limits.exact_power(failures, r, reduction, cli.LOCAL_ALPHA) <= 0.84
+    assert cli.smallest_visible(failures, r) == pytest.approx(reduction, rel=0.05)
+    assert cli.shots_to_see(0.01, 2, 0.5, 0.3) is None and cli.smallest_visible(1, 0.3) is None
+
+
+def test_bench_reads_the_result_out_in_words(bench, capsys):
+    args = ["bench", "ebp-pymatching", "--task", BENCH_TASK, "--shots", "400", "--seeds", "2"]
+    assert cli.main(args) == 0
+    text = capsys.readouterr().out
+    assert "your decoder did better" in text and "best of several" in text and "--seed 5" in text
+    bench[0].update(claimant=[1, 1, 1, 0], opponent=[0, 1, 0, 0])
+    assert cli.main(args) == 0 and "your decoder did worse" in capsys.readouterr().out
+    bench[0].update(claimant=[0, 1, 0, 0])
+    assert cli.main(args) == 0 and "no clear difference" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("on_base, pinned, why", [

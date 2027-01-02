@@ -40,6 +40,7 @@ An agent always passes `--agent-model` and `--agent-harness` to `new`, naming it
 3. **Write `submission.json`** from the template in `SUBMIT.md`:
    - **`authors`:** the GitHub handles of the people responsible, and it must include whoever opens the pull request. A model or tool is never an author.
    - **AI help:** name the model in `provenance.agent_model` and the tool in `provenance.agent_harness`.
+   - **Source of the method:** if it comes from a paper, give the link in `provenance.paper` and say in `provenance.kind` whether the entry is a `reimplementation` or an `extension`. Link only a paper you have opened.
    - **`training_regime`:** `general` only if the decoder works from the detector error model alone. A decoder tuned or trained on these tasks is `instance_specific`.
    - **`claims`:** leave it out unless the person you work for decided to claim a significant record. Each claim counts as one of their three attempts per task, time category and task version (shared across both training regimes), failed attempts included. From v0.2, an author's first three claims that stop early per task, time category and task version use none, and each later one uses one.
    - **Format:** exactly `json.dumps(doc, indent=1, ensure_ascii=False)` plus one newline.
@@ -56,7 +57,7 @@ An agent always passes `--agent-model` and `--agent-harness` to `new`, naming it
    python3 verify/check_submissions_format.py --files submissions/<id>
    ```
 
-5. **Check it is worth filing.** Compare the local LFR with the reigning record on the board (`cli/decoder.py targets`, and the preflight prints both). `cli/decoder.py bench <id>` decodes the same draft shots with both and gives the paired test and the chance of a record. After picking the best of several variants, run it again with a new `--seed`. Its `--unsandboxed` is only for the entry you are writing: another entry's code runs in the container. A decoder that is not better is still a valid entry if it passes the checks, but a claim on it wastes an attempt.
+5. **Check it is worth filing.** Compare the local LFR with the reigning record on the board (`cli/decoder.py targets`, and the preflight prints both). `cli/decoder.py bench <id>` decodes the same draft shots with both and gives the paired test and the chance of a record. Run it with `--plan` first: it says how many shots a 20% or 10% reduction needs, and `--seeds N` pools N seeds. Choose the number before you run. After picking the best of several variants, confirm it once on new shots, with the `--seed` it names (`next_seed` in the JSON). `--against` also takes any entry's id or the directory of another draft. Its `--unsandboxed` is only for drafts you are writing: another entry's code runs in the container. A decoder that is not better is still a valid entry if it passes the checks, but a claim on it wastes an attempt.
 6. **Run the pull-request checks locally.** Commit, write the pull request description to a file (`cli/decoder.py pr <id>` drafts it), and run `cli/decoder.py check <id> --author <login> --body-file <pr-body.md>`, or:
 
    ```sh

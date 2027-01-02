@@ -379,6 +379,12 @@ def load_board(root=ROOT, rescore=None, pending=None):
             "pending": pending_entries, "status": "frozen" if suite.get("frozen") else "draft"}
 
 
+def shard_shots(env, task):
+    """The hashes of the seed-A shots an official run decoded on a task, one item per shard; None where a result has none."""
+    a = (((env.get("tasks") or {}).get(task) or {}).get("stage_a")) or {}
+    return [s.get("arrays") for s in a.get("shards") or [a]]
+
+
 def shared_record(board, env, task):
     """(entry id, its row) of the reigning record on an entry's own shots, where that row is in the result of another
     baseline of the same run (official.py shared). (id, None) while that result is not on the board, or if it
@@ -389,13 +395,9 @@ def shared_record(board, env, task):
     where = (((env.get("claim") or {}).get("shared_run") or {}).get("records") or {}).get(task)
     if not where:
         return None
-
-    def shots(e):
-        a = (((e.get("tasks") or {}).get(task) or {}).get("stage_a")) or {}
-        return [s.get("arrays") for s in a.get("shards") or [a]]
     other = (board["entries"].get(where["result"]) or {}).get("envelope") or {}
     result = (other.get("tasks") or {}).get(task) or {}
-    row, mine, theirs = result.get("leader") or {}, shots(env), shots(other)
+    row, mine, theirs = result.get("leader") or {}, shard_shots(env, task), shard_shots(other, task)
     if not all(mine) or mine != theirs[:len(mine)] or row.get("id") != where["id"]:
         return where["result"], None
     if len(mine) < len(theirs):
@@ -408,6 +410,71 @@ def shared_record(board, env, task):
         f, n = (sum(d[k] for d in decs) for k in ("failures", "shots"))
         row = {"id": row["id"], "pooled": {"failures": f, "shots": n, "lfr": f / n}}
     return where["result"], row
+
+
+def first_shards(result, n):
+    """(failures, shots) of a result over its first ``n`` shards, or None when it does not give them."""
+    cl = result["claimant"]
+    shards = cl.get("shards") or [cl]
+    pools = [d.get("pooled") for d in shards[:n]]
+    if len(pools) < n or not all(pools):
+        return None
+    return sum(p["failures"] for p in pools), sum(p["shots"] for p in pools)
+
+
+def same_shots(board, task, entries):
+    """The published comparisons of two decoders on the same seed-A shots of a task, for ``entries`` in their order.
+
+    Each is {"entry", "other": submission ids, "shots", "failures": (entry's, other's), "paired": (shots only the
+    entry got right, shots only the other did) or None}. There are two sources. An entry's own run can also decode
+    the reigning record of that day, and publishes paired counts when the entry claimed a record. And two entries can
+    have decoded the same shots, which the hashes of the shots show; if one has more shards, the shards both decoded
+    count. Each set of shots compares its decoders with one of them, so the list grows with the entries, not with
+    their pairs."""
+    rows, first = [], {}
+    for e in entries:
+        sid, env, r = e["submission_id"], e["envelope"], task_result(e, task)
+        hashes = shard_shots(env, task)
+        if all(hashes):
+            ref = first.setdefault(json.dumps(hashes[0], sort_keys=True), e)
+            if ref is not e:
+                theirs = shard_shots(ref["envelope"], task)
+                n = min(len(hashes), len(theirs))
+                mine, other = first_shards(r, n), first_shards(task_result(ref, task), n)
+                if hashes[:n] == theirs[:n] and mine and other and mine[1] == other[1]:
+                    rows.append({"entry": sid, "other": ref["submission_id"], "shots": mine[1],
+                                 "failures": (mine[0], other[0]), "paired": None})
+        ld, own = r.get("leader") or {}, r["claimant"]["pooled"]
+        po = ld.get("pooled") or {}
+        if ld.get("id") in (None, sid) or po.get("shots") != own["shots"]:
+            continue
+        a = (env.get("stage_a") or {}).get(task) or {}
+        rows.append({"entry": sid, "other": ld["id"], "shots": own["shots"], "failures": (own["failures"], po["failures"]),
+                     "paired": (a["wins"], a["losses"]) if "wins" in a else None})
+    return rows
+
+
+Z95 = 1.959963984540054  # evaluator/stats.py, which needs scipy
+
+
+def basis_rates(result):
+    """{"X": pooled-like counts of one basis} of a result, with the intervals the evaluator gives only for the pooled
+    rate: evaluator/stats.py's Wilson 95% interval, and its one-sided 95% bound when there was no failure."""
+    out = {}
+    for tid, b in sorted((result["claimant"].get("bases") or {}).items()):
+        f, n = b["failures"], b["shots"]
+        p, den = f / n, 1 + Z95 * Z95 / n
+        mid = (p + Z95 * Z95 / (2 * n)) / den
+        half = Z95 * math.sqrt(p * (1 - p) / n + Z95 * Z95 / (4 * n * n)) / den
+        out[tid.split("-")[-2].upper()] = {
+            "failures": f, "shots": n, "lfr": p, "wilson95": [max(0.0, mid - half) if f else 0.0, min(1.0, mid + half) if f < n else 1.0],
+            "cp_upper95": None if f else 1 - 0.05 ** (1 / n)}
+    return out
+
+
+def compared_entries(board, task):
+    """The entries a task's comparison shows: every valid one of either regime, in the order the results reached main."""
+    return [board["entries"][s] for s in board["order"] if is_valid(board["entries"][s], task)]
 
 
 def stopped_early(env, task):

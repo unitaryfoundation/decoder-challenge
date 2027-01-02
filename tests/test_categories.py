@@ -442,10 +442,14 @@ def test_each_category_has_a_page_that_links_the_other(site_02, tmp_path):
     assert f"tasks/{FAST}.html" in (tmp_path / "out" / "index.html").read_text()
 
 
-def test_the_time_chart_shows_an_entry_once_and_names_both_records(site_02):
-    chart = site_pages.time_chart(site_data.load_board(site_02), T)
-    assert chart.count("<title>quick") == 1 and "0.91&times;" in chart
-    assert "within 1x time is held by BP+LSD-0" in chart and "within 10x time is held by Relay-BP" in chart
+def test_each_category_has_a_time_chart_of_its_own_results_and_record(site_02):
+    b = site_data.load_board(site_02)
+    slow, fast = site_pages.time_chart(b, T), site_pages.time_chart(b, FAST)
+    assert slow.count("<title>quick") == fast.count("<title>quick") == 1
+    assert "0.9&times;" in slow and "0.91&times;" not in slow and "0.91&times;" in fast
+    assert "within 10x time is held by Relay-BP (baseline) (both regimes)" in slow and "within 1x time" not in slow
+    assert "within 1x time is held by BP+LSD-0 (baseline) (both regimes)" in fast and "within 10x time" not in fast
+    assert ">time cap</text>" in slow and ">time cap</text>" not in fast
 
 
 def test_the_detectable_reduction_uses_the_level_of_the_tasks_own_category(site_02):

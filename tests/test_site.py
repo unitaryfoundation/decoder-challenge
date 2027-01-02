@@ -27,6 +27,7 @@ import site_exports  # noqa: E402
 import site_limits  # noqa: E402
 import site_pages  # noqa: E402
 import site_refs  # noqa: E402
+import stats  # noqa: E402  (evaluator/, which site_data puts on the path)
 
 
 def tree(tmp, frozen=False):
@@ -124,7 +125,7 @@ def read(tmp_path, rel):
 
 
 EXPORTS = ("index.html", "rules.html", "faq.html", "glossary.html", "references.html", "attempts.html", "significant-records.html",
-           "404.html",
+           "compare.html", "404.html",
            "style.css", "favicon.svg", "leaderboard.json", "leaderboard.csv", "stats.json", "feed.xml",
            "sitemap.xml", "robots.txt", "llms.txt", ".nojekyll")
 
@@ -189,6 +190,42 @@ def test_submitted_strings_are_escaped_and_hostile_urls_dropped(tmp_path):
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in entry and "&lt;img src=x onerror=alert(2)&gt;" in entry
     assert "javascript:alert(3) (not a web link)" in entry and "an official run" in entry
     assert "<td data-label='Run'>-</td>" in read(tmp_path, "attempts.html")
+
+
+def declared_facts(tmp_path, provenance):
+    """The entry page's part that the submitter declared, for an entry with this provenance."""
+    root = tree(tmp_path)
+    add_entry(root, "e1", {SURF: task_result(SURF, pooled(12))}, declared={"provenance": provenance})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, "entries/e1.html")
+    return page[page.index("Declared by the submitter"):page.index("Cite this entry")]
+
+
+def test_an_entry_page_shows_the_declared_paper_and_kind(tmp_path):
+    url = "https://example.org/p?a=1&b=2"
+    facts = declared_facts(tmp_path, {"paper": url, "kind": "reimplementation"})
+    assert "<dt>Paper</dt><dd><a href='https://example.org/p?a=1&amp;b=2' rel=nofollow>" in facts
+    assert "implements a published method" in facts and "Not checked by the evaluator." in facts
+
+
+@pytest.mark.parametrize("paper", ["javascript:alert(1)", "http://example.org/p", "//example.org/p", "https:example.org",
+                                   "https://x.org/\n", "x' onclick='y"])
+def test_a_paper_that_is_no_https_link_is_shown_as_text(tmp_path, paper):
+    facts = declared_facts(tmp_path, {"paper": paper, "kind": "<b>"})
+    assert "(not a web link)" in facts and "href" not in facts.split("<dt>Paper</dt>")[1]
+    assert "Kind of entry" not in facts and "<b>" not in facts and "onclick='" not in facts
+
+
+def test_an_entry_without_a_paper_or_with_one_of_another_type_shows_none(tmp_path):
+    facts = declared_facts(tmp_path, {"paper": ["https://x.org/a"], "kind": ["original"]})
+    assert "<dt>Paper" not in facts and "Kind of entry" not in facts
+
+
+def test_every_paper_the_baselines_and_tasks_cite_is_on_the_references_page():
+    root = pathlib.Path(__file__).resolve().parent.parent
+    cited = {i for d in ("baselines", "suite") for f in (root / d).glob("*.py")
+             for i in re.findall(r"arXiv:(\d{4}\.\d{4,5})", f.read_text())}
+    assert cited and cited <= {e.get("eprint") for e in site_refs.load_refs(root)}
 
 
 def test_run_url_ampersands_are_escaped_once(tmp_path):
@@ -1740,7 +1777,7 @@ def test_a_crowded_time_chart_names_only_the_dots_no_other_beats():
 
 
 PAGES = ("index.html", "rules.html", "faq.html", "glossary.html", "references.html", "attempts.html", "significant-records.html",
-         "404.html", f"tasks/{SURF}.html", "entries/e1.html")
+         "compare.html", "404.html", f"tasks/{SURF}.html", "entries/e1.html")
 
 
 def test_every_page_has_a_skip_link_the_preview_card_and_the_three_challenges(tmp_path):
@@ -2083,7 +2120,8 @@ def test_every_page_but_the_board_has_breadcrumbs_and_a_lower_hero(tmp_path):
     assert crumbs(read(tmp_path, f"tasks/{QL}.html"))[2][1].startswith("[[72,12,6]] at p = ")
     assert "<section class=track id=qldpc-memory>" in index
     assert crumbs(read(tmp_path, "entries/e1.html")) == [("../index.html", "Board"), ("", "e1")]
-    for page in ("rules.html", "faq.html", "glossary.html", "references.html", "attempts.html", "significant-records.html"):
+    for page in ("rules.html", "faq.html", "glossary.html", "references.html", "attempts.html", "significant-records.html",
+                 "compare.html"):
         text = read(tmp_path, page)
         assert crumbs(text)[0] == ("index.html", "Board") and len(crumbs(text)) == 2, page
         assert '<header class="hero compact">' in text, page
@@ -2577,3 +2615,98 @@ def test_fieldnotes_renderer_wraps_lines_resolves_links_and_handles_real_notes()
         html_out = site_fieldnotes.render_fieldnote_md(note["body"])
         assert "](" not in html_out, note["slug"]
         assert "**" not in html_out, note["slug"]
+
+
+def test_the_pareto_frontier_steps_through_the_dots_no_other_beats():
+    points = [("slow", "general", 4, 0.01), ("fast", "general", 0.1, 0.04), ("beaten", "general", 0.5, 0.05),
+              ("same-rate-but-slower", "general", 0.2, 0.04), ("middle", "baseline", 1, 0.02), ("twin", "general", 1, 0.02)]
+    assert [p[0] for p in site_charts.pareto_frontier(points)] == ["fast", "middle", "slow"]
+    svg = site_charts.time_svg(points, "x", cap=10)
+    at = {n: (x, y) for x, y, n in re.findall(r"<circle[^>]*cx=([\d.]+) cy=([\d.]+)[^>]*><title>([^:]+):", svg)}
+    path, = re.findall(r'<path class=front d="([^"]+)"', svg)
+    (fx, fy), (mx, my), (sx, sy) = (at[n] for n in ("fast", "middle", "slow"))
+    assert path == (f"M{fx},{site_charts.PAD_T} H{fx} V{fy} H{mx} V{my} H{sx} V{sy} "
+                    f"H{site_charts.WIDTH - site_charts.TIME_PAD_R}")
+    assert "class=front" not in site_charts.time_svg(points[:1], "x")  # one dot has nothing to be compared with
+
+
+def test_the_frontier_has_a_text_alternative_and_the_caption_names_each_regimes_record(tmp_path):
+    root = tree(tmp_path)
+    add_entry(root, "quick", {QL: timed(QL, 20, 100.0, 100.0)})
+    add_entry(root, "low", {QL: timed(QL, 10, 400.0, 100.0)}, regime="instance_specific")
+    add_entry(root, "beaten", {QL: timed(QL, 30, 500.0, 100.0)})
+    set_leader(root, QL, "instance_specific", "low")
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, f"tasks/{QL}.html")
+    section = page[page.index("<h2>Accuracy against decoding time</h2>"):]
+    assert "On the Pareto frontier, from fastest to slowest: quick, low" in section
+    assert "On it: quick, low." in section and "it ranks nothing" in section
+    assert "is held by Relay-BP (baseline) (general) and low (instance-specific)." in section
+
+
+@pytest.mark.parametrize("failures, shots", [(0, 500), (1, 500), (37, 1060), (499, 500), (500, 500)])
+def test_the_per_basis_intervals_are_the_evaluators(failures, shots):
+    result = {"claimant": {"bases": {f"{QL}-x-p0.004": {"failures": failures, "shots": shots}}}}
+    po = site_data.basis_rates(result)["X"]
+    assert po["wilson95"] == pytest.approx(stats.wilson(failures, shots), abs=1e-12)
+    if not failures:
+        assert po["cp_upper95"] == pytest.approx(stats.clopper_pearson_upper(failures, shots))
+
+
+def on_shots(result, *names):
+    """The result with one shard per name, decoded on the shots that the name stands for."""
+    po, n = result["claimant"]["pooled"], len(names)
+    result["stage_a"] = {"shards": [{"arrays": {"x": {"dets_sha256": name}}} for name in names]}
+    result["claimant"]["shards"] = [{"pooled": {"failures": po["failures"] // n, "shots": po["shots"] // n}} for _ in names]
+    return result
+
+
+def compare_rows(page, label):
+    table = re.search(rf"aria-label='{label} [^']*'><table.*?</table>", page, re.S)
+    return [re.findall(r"<td[^>]*>(.*?)</td>", row) for row in re.findall(r"<tr[^>]*>(<td.*?)</tr>", table[0])] if table else []
+
+
+def test_the_comparison_sets_counts_against_each_other_only_on_the_same_shots(tmp_path):
+    root = tree(tmp_path)
+    claimed = on_shots(task_result(QL, pooled(30)), "a")
+    claimed["leader"] = {"id": "baseline-relaybp-v02", "pooled": pooled(40)}
+    add_entry(root, "claimed", {QL: claimed}, extra_env={"stage_a": {QL: {"claimed": True, "wins": 17, "losses": 7, "p": 0.03}}})
+    add_entry(root, "alone", {QL: on_shots(task_result(QL, pooled(20)), "b")}, regime="instance_specific")
+    # Two baselines of one shared run; the second has one shard more.
+    add_entry(root, "shared-1", {QL: on_shots(task_result(QL, pooled(24)), "c", "d")})
+    add_entry(root, "shared-2", {QL: on_shots(task_result(QL, pooled(60, 3000)), "c", "d", "e")})
+    add_entry(root, "invalid", {QL: on_shots(task_result(QL, pooled(1)), "a")}, extra_env={"valid_tasks": {QL: False}})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, "compare.html")
+    assert "Different shots, unless a table says otherwise." in page and "invalid</a>" not in page
+    rows = [[re.sub("<[^>]+>", "", c) for c in row] for row in compare_rows(page, "Same shots on")]
+    assert rows == [["claimed", "baseline-relaybp-v02", "2,000", "30", "40", "17", "7"],
+                    ["shared-2", "shared-1", "2,000", "40", "24", "-", "-"]]
+    # Entries of both regimes, in board order and not by rate.
+    assert [re.search(r">([^<]+)</a>", row[0])[1] for row in compare_rows(page, "Entries on")] == [
+        "alone", "claimed", "shared-1", "shared-2"]
+
+
+def test_the_comparison_page_hides_rows_without_a_script_and_is_linked_from_the_task(tmp_path):
+    root = tree(tmp_path)
+    for sid in ("e1", "e2"):
+        add_entry(root, sid, {QL: task_result(QL, pooled(12))})
+    add_entry(root, "lone", {SURF: task_result(SURF, pooled(12))})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, "compare.html")
+    assert "<script" not in page and page.count("<section class=compare>") == 1
+    for i in range(2):
+        assert f".compare:has(.p{i}:not(:checked)) .r{i}{{display:none}}" in page
+        assert page.count(f"class=p{i} checked>") == 1 and page.count(f"<tr class=r{i}>") == 1
+    assert "None of these entries shares its shots" in page
+    assert f"<h2 id='{QL}'>" in page and f"href='../compare.html#{QL}'" in read(tmp_path, f"tasks/{QL}.html")
+    assert "compare.html#" not in read(tmp_path, f"tasks/{SURF}.html")
+
+
+def test_the_comparison_starts_with_the_current_versions_entries_when_it_has_two(tmp_path):
+    root = tree(tmp_path)
+    for sid, ver in (("old", "0.1.0"), ("new-1", "0.2.0"), ("new-2", "0.2.0")):
+        add_entry(root, sid, {QL: task_result(QL, pooled(12))}, extra_env={"task_versions": {QL: ver}})
+    build.build(tmp_path / "out", root=root)
+    assert {"old", "new-1", "new-2"} == set(re.findall(r"><span>([^<]+)</span></label>", read(tmp_path, "compare.html")))
+    assert re.findall(r" checked><span>([^<]+)</span>", read(tmp_path, "compare.html")) == ["new-1", "new-2"]

@@ -366,6 +366,12 @@ dl.facts dl.kv dt{{font-weight:400;margin:0}}
 .coltoggle+label,.vertoggle+label{{font-size:14px;cursor:pointer;margin-right:16px}}
 .coltoggle:not(:checked)~.boardwrap .sec{{display:none}}
 .vertoggle:not(:checked)~.boardwrap .oldver{{display:none}}
+/* The comparison page: one checkbox per entry. compare.html carries the rules that hide an unticked entry's rows. */
+.picks{{border:1px solid var(--ln);border-radius:10px;padding:8px 14px 10px;margin:12px 0;font-size:14px;
+ display:flex;flex-wrap:wrap;gap:6px 20px}}
+.picks legend{{font-weight:700;padding:0 6px}}
+.picks label{{display:inline-flex;align-items:center;gap:8px;cursor:pointer;min-width:0;overflow-wrap:anywhere}}
+.picks input{{accent-color:{ACCENT};width:16px;height:16px;margin:0;flex:none}}
 .lvl.version{{background:var(--soft);color:var(--mut)}}
 .mk.none{{color:var(--mut)}}
 /* A row of steps with an arrow between them. On a narrow screen the steps stack and the arrows point down. */
@@ -411,11 +417,14 @@ table.board td.strips{{position:relative;min-width:150px}}
 .chart{{max-width:640px}}
 .chart .ax{{stroke:var(--mut);stroke-width:1}}
 .chart .run{{fill:none;stroke:{ACCENT};stroke-width:2}}
+.chart .front{{fill:none;stroke:{ACCENT};stroke-opacity:.45;stroke-width:1.5}}
 .chart .pt{{fill:{ACCENT}}}
 .chart .pt.sig{{fill:{HILITE};stroke:{DARK};stroke-width:1.5}}
 .chart .pt.baseline{{fill:var(--mut)}}
 .chart .pt.instance_specific{{fill:#fff;stroke:{ACCENT};stroke-width:2}}
 .chart text{{font-size:11px;fill:var(--mut)}}
+/* A dot's name stays readable where the frontier passes behind it. */
+.chart .pt~text{{paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}}
 .chart .grid{{stroke:var(--ln);stroke-width:1}}
 .chart .base{{stroke:var(--mut);stroke-width:1.2;stroke-dasharray:5 4}}
 .chart .basel{{font-size:10.5px;fill:var(--mut)}}

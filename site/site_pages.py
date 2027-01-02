@@ -11,8 +11,8 @@ import html
 import json
 import math
 
-from site_charts import interval_scale, interval_strip, running_best_svg, time_svg
-from site_data import (CODE_TEXT, REGIMES, TRACK_TITLES, TRACKS, categories, claimed_no_record, draft_baseline, early_stop,
+from site_charts import interval_scale, interval_strip, pareto_frontier, running_best_svg, time_svg
+from site_data import (basis_rates, compared_entries, CODE_TEXT, REGIMES, TRACK_TITLES, TRACKS, categories, claimed_no_record, draft_baseline, early_stop,
                        evidence_level, has_categories, record_apart, record_rule, shared_record, stopped_early, in_regime, is_draft, is_record, is_valid, known_answer_gate, leader, leader_name, method_name,
                        noise_text, replaces_instance_specific, same_code, siblings, table_rows, task_budget, task_result, task_title, time_multiple,
                        valid_rows, variant_text)
@@ -212,10 +212,8 @@ def interval(pooled):
 
 
 def per_basis(result):
-    out = []
-    for tid, b in sorted(result["claimant"]["bases"].items()):
-        out.append(f"<span class=basis>{tid.split('-')[-2].upper()} {lfr_pct(b['failures'] / b['shots'])}</span>")
-    return "<br>".join(out)
+    return "<br>".join(f"<span class=basis>{b} {lfr_pct(po['lfr'])} ({interval(po)})</span>"
+                       for b, po in basis_rates(result).items())
 
 
 BOARD_COLS = [("Entry", "Entry", ""), ("Level", "Level", ""), ("Block LFR<br>95% interval", "Block LFR, 95% interval", "num"),
@@ -433,6 +431,7 @@ KEY_LINE = (_key_mark("<path class=run d='M0,7 L22,7' />"), "reigning record")
 KEY_RECORD = (_key_mark("<circle class='pt sig' cx=11 cy=7 r=6 />"), "significant record")
 KEY_ENTRY = (_key_mark("<circle class=pt cx=11 cy=7 r=4 />"), "entry")
 KEY_BASELINE = (_key_mark("<line class=base x1=0 y1=7 x2=22 y2=7 />"), "pinned baseline")
+KEY_FRONT = (_key_mark("<path class=front d='M0,2 H11 V12 H22' />"), "Pareto frontier")
 KEY_KINDS = {"baseline": (_key_mark("<circle class='pt baseline' cx=11 cy=7 r=4.5 />"), "pinned baseline"),
              "general": (_key_mark("<circle class='pt general' cx=11 cy=7 r=4.5 />"), "general entry"),
              "instance_specific": (_key_mark("<circle class='pt instance_specific' cx=11 cy=7 r=4.5 />"),
@@ -470,32 +469,56 @@ def progress_chart(board, task, regime):
                    "the same results as the table.") + "</figcaption></figure>")
 
 
+def compare_link(board, task, rel=""):
+    """A link to the task's part of the comparison page, or "" while it has fewer than two valid entries."""
+    if len(compared_entries(board, task)) < 2:
+        return ""
+    return (f"<p><a href='{rel}compare.html#{esc(task)}'>Compare these entries side by side</a>, across both regimes, "
+            "with the counts of decoders that ran on the same shots.</p>")
+
+
+def record_holders(board, task):
+    """Who holds the task's reigning record in each regime, in words; one name when both regimes share it."""
+    general, own = (leader(board, task, r)[0] for r in REGIMES)
+    names = [esc(leader_name(x) or "none") for x in (general, own)]
+    if (general or {}).get("id") == (own or {}).get("id"):
+        return f"{names[0]} (both regimes)"
+    return f"{names[0]} (general) and {names[1]} (instance-specific)"
+
+
 def time_chart(board, task):
-    """The task's chart of LFR against decoding time, over every valid entry that has both, or ""."""
+    """The task's chart of LFR against decoding time, over every valid entry that has both, or "".
+
+    Each time category has its own chart: its entries have their own shots, budget and time limit."""
     points = []
-    for sid in board["order"]:
-        e = board["entries"][sid]
-        # An entry in both time categories is one dot, from the result on more shots.
-        found = [n for n in siblings(board, task) if is_valid(e, n) and time_multiple(task_result(e, n)) is not None]
-        if found:
-            best = max(found, key=lambda n: task_result(e, n)["claimant"]["pooled"]["shots"])
-            kind = "baseline" if e.get("baseline") else e["training_regime"]
-            points.append((method_name(sid) or sid if e.get("baseline") else sid, kind,
-                           time_multiple(task_result(e, best)), _pooled_lfr(e, best)))
-    svg = time_svg(points, f"Pooled LFR on {task} against decoding time, as a multiple of serial BP+LSD-0")
+    for e in compared_entries(board, task):
+        sid, mult = e["submission_id"], time_multiple(task_result(e, task))
+        if mult is not None:
+            points.append((method_name(sid) or sid if e.get("baseline") else sid,
+                           "baseline" if e.get("baseline") else e["training_regime"], mult, _pooled_lfr(e, task)))
+    front = list(dict.fromkeys(p[0] for p in pareto_frontier(points))) if len(points) > 1 else []
+    label = f"Pooled LFR on {task} against decoding time, as a multiple of serial BP+LSD-0"
+    if front:
+        label += f". On the Pareto frontier, from fastest to slowest: {', '.join(front)}"
+    cat = categories.category_of(task)
+    svg = time_svg(points, label, cap=categories.CATEGORIES[cat]["multiplier"] if cat == categories.DEFAULT else None)
     if not svg:
         return ""
-    leads = "".join(f" The record within {categories.category_of(n)} time is held by "
-                    f"{esc(leader_name(leader(board, n, 'general')[0]) or 'none')} (general)."
-                    for n in siblings(board, task)) if has_categories(board) else ""
+    within = f" within {cat} time" if has_categories(board) else ""
+    frontier = ("The stepped line is the Pareto frontier: no other dot is both at least as fast and at least as low as "
+                f"one on it. On it: {', '.join(map(esc, front))}. It is drawn from the point estimates, and it ranks nothing. "
+                if front else "")
     return ("<h2>Accuracy against decoding time</h2><p class=note><b>Reported, not ranked.</b> Lower and further left "
-            f"is better.{leads}</p><figure class=progress>" + svg + "<figcaption class=note>"
-            + chart_key([KEY_KINDS[k] for k in KEY_KINDS if any(p[1] == k for p in points)])
-            + "Time is a multiple of what serial BP+LSD-0 needs for the same number of shots. Each LFR comes from the "
-            "entry's own fresh shots, so a small gap between two dots can be chance."
+            f"is better. The reigning record{within} is held by {record_holders(board, task)}.</p>"
+            "<figure class=progress>" + svg + "<figcaption class=note>"
+            + chart_key([KEY_KINDS[k] for k in KEY_KINDS if any(p[1] == k for p in points)] + ([KEY_FRONT] if front else []))
+            + frontier + "Time is a multiple of what serial BP+LSD-0 needs for the same number of shots. Each LFR comes from "
+            "the entry's own fresh shots, so a small gap between two dots can be chance."
             + more("More about this chart", "The time of serial BP+LSD-0 is predicted from a timing run in the same "
                    "job as the entry, because runners differ in speed and seconds from different jobs cannot be "
-                   "compared. For a sharded task, both times are summed over the shards. Both axes are logarithmic.")
+                   "compared. For a sharded task, both times are summed over the shards. Both axes are logarithmic."
+                   + (" Each time category has its own chart, on its own page, with the results of that category only."
+                      if has_categories(board) else ""))
             + "</figcaption></figure>")
 
 
@@ -911,7 +934,7 @@ def task_page(board, name):
     P.append("<h2>Board</h2><div class=note><p>" + terms.link("The reigning record comes first, then any earlier records, "
              "newest first. Other entries are sorted by LFR for convenience. Only a significant record, judged by a paired "
              "test on shared shots, replaces the reigning record.") + "</p>"
-             + more("What the columns mean", terms.link("Block LFR is the only ranked figure. Time is a multiple of serial "
+             + more("What the columns mean", terms.link("Block LFR is the only ranked figure. The per-basis ranges are 95% intervals. Time is a multiple of serial "
                     "BP+LSD-0's in the same job, with the seconds below it. &epsilon;<sub>r</sub> = "
                     "1 &minus; (1 &minus; P<sub>B</sub>)<sup>1/R</sup> is the failure rate per round, and "
                     "Q = k / &epsilon;<sub>r</sub> is a custom quop proxy heuristic (not a direct MegaQuOp count; it scales "
@@ -928,6 +951,7 @@ def task_page(board, name):
             for p in pending_here
         )
         P.append(f"<p class=note><b>Pending official evaluation:</b> {links}. No official LFR or validity verdict yet.</p>")
+    P.append(compare_link(board, name, rel))
     P.append(time_chart(board, name))
     P.append(_close(rel))
     return "\n".join(P)
@@ -1057,6 +1081,11 @@ def reported_section(results):
                           "Reported-only tasks"))
 
 
+# What an entry may declare as provenance.kind (schemas/submission.schema.json).
+KINDS = {"original": "the author's own method", "reimplementation": "implements a published method",
+         "extension": "changes a published method, or combines it with others"}
+
+
 def entry_page(board, sid):
     e = board["entries"][sid]
     env = e["envelope"]
@@ -1121,7 +1150,7 @@ def entry_page(board, sid):
     P.append(reported_section(env.get("reported")))
     dec = e.get("declared") or {}
     prov = dec.get("provenance") if isinstance(dec.get("provenance"), dict) else {}
-    P.append("<h2>Declared by the submitter</h2><dl class=facts>"
+    P.append("<h2>Declared by the submitter</h2><p class=note>Not checked by the evaluator.</p><dl class=facts>"
              f"<dt>Authors</dt><dd>{authors_html([str(a) for a in e.get('authors', [])])}</dd>"
              f"<dt>Decoder</dt><dd><code>{esc(e.get('decoder', '-'))}</code></dd>"
              f"<dt>Description</dt><dd>{esc(dec.get('description', '-'))}</dd>")
@@ -1135,6 +1164,16 @@ def entry_page(board, sid):
     for key, label in (("agent_model", "AI model"), ("agent_harness", "AI tool")):
         if isinstance(prov.get(key), str) and prov[key]:
             P.append(f"<dt>{label}</dt><dd>{esc(prov[key])}</dd>")
+    if isinstance(prov.get("kind"), str) and prov["kind"] in KINDS:
+        P.append(f"<dt>Kind of entry</dt><dd>{KINDS[prov['kind']]}</dd>")
+    paper = prov.get("paper")
+    if isinstance(paper, str) and paper:
+        try:
+            link = safe_url(paper, allow_relative=False) if paper.startswith("https://") else None
+        except ValueError:
+            link = None
+        P.append(f"<dt>Paper</dt><dd><a href='{link}' rel=nofollow>{esc(paper)}</a></dd>" if link else
+                 f"<dt>Paper</dt><dd>{esc(paper)} (not a web link)</dd>")
     P.append("</dl>")
     if e.get("note_md"):
         P.append("<h2>Notes from the authors</h2><p class=note>Written by the authors in "
