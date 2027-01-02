@@ -17,6 +17,11 @@ single faults fails some group of the many that an entry on several tasks
 faces. From suite version 0.2 the evaluator therefore holds sampled groups to
 SAMPLE_FLOOR each, and to the bar together (evaluate.py). A decoder that
 answers one group well and the other badly still fails the floor.
+
+A table of every single fault passes all of the above without decoding anything.
+From suite version 0.3 an entry therefore also decodes shots with two faults at
+once (two_fault_shots), which such a table cannot answer. Their seed is drawn
+after the submission is fixed, so the shots cannot be listed in advance either.
 """
 
 import numpy as np
@@ -46,6 +51,16 @@ def single_fault_shots(dem: stim.DetectorErrorModel):
         obs.append(orow)
     dets, obs = np.array(dets), np.array(obs)
     return np.packbits(dets, axis=1, bitorder="little"), obs
+
+
+def two_fault_shots(dem: stim.DetectorErrorModel, shots, seed):
+    """(packed detection events, observables) of `shots` shots with two different faults each, drawn by their
+    probability: likely faults come up often, as in real shots, so few pairs look like a likelier one."""
+    dets, obs = single_fault_shots(dem)
+    p = np.array([inst.args_copy()[0] for inst in dem.flattened() if inst.type == "error"])
+    rng = np.random.default_rng(seed)
+    pairs = np.array([rng.choice(len(p), 2, replace=False, p=p / p.sum()) for _ in range(shots)])
+    return dets[pairs[:, 0]] ^ dets[pairs[:, 1]], obs[pairs[:, 0]] ^ obs[pairs[:, 1]]
 
 
 def sample_faults(obs, per_group, seed):
