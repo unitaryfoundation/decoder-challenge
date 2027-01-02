@@ -960,7 +960,7 @@ def task_page(board, name):
 
 
 # The checks whose key in the envelope is not what they are called on the page.
-CHECK_NAMES = {"known_answer": "single faults", "unseen_model": "out-of-suite surface code",
+CHECK_NAMES = {"known_answer": "single faults", "two_faults": "two faults at once", "unseen_model": "out-of-suite surface code",
                "out_of_suite_qldpc": "out-of-suite qLDPC code",
                "out_of_suite_color": "out-of-suite color code",
                "out_of_suite_gate": "out-of-suite transversal CNOT", "redecode": "official shots decoded again"}
@@ -982,6 +982,13 @@ def _fault_rates(gate):
 
 def _check_rates(name, v):
     """The pass rates behind a check that decodes single faults, as HTML, or "" for any other check."""
+    if name == "two_faults":
+        n = v["shots_per_basis"]
+        return "<br>".join([f"Bar {_pct(v['bar'])}, {n:,} shots per basis"] + [
+            f"{esc(code)}: {'passed' if m['passed'] else 'failed'}: "
+            + (", ".join(f"{esc(b.upper())} {_pct(k / n)}" for b, k in sorted(m["correct"].items())) if "correct" in m
+               else esc(str(m.get("reason") or "no result")))
+            for code, m in sorted(v["models"].items())])
     if name not in ("known_answer", "out_of_suite_qldpc", "out_of_suite_color", "out_of_suite_gate"):
         return ""
     lines = []
@@ -1382,7 +1389,7 @@ def rules_page(board):
              "consistent under shot permutation. It finishes every shot within the task's cap, and its LFR is below "
              "the all-zeros decoder's on the same shots. A <code>general</code> entry is tested on the "
              "single faults of [[25,1,5]] and of each qLDPC task it declares, and an <code>instance_specific</code> one "
-             "on those of its declared tasks alone. A <code>general</code> entry also passes public smoke checks on "
+             "on those of its declared tasks alone. From suite version 0.3, an entry also gets at least 98% of shots with two faults at once right. A <code>general</code> entry also passes public smoke checks on "
              "codes in no ranked task.") + "</p>")
     P.append("<h2>Ranked</h2><p>" + terms.link("Block logical failure rate: the fraction of shots in which any logical observable "
              "is predicted wrongly, pooled over the X and Z memory bases, on the full declared shot set. "
