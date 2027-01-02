@@ -67,13 +67,28 @@ The result depends on the draw. These are 1,000 shots of `bplsd` on `[[30,4,6]]`
 | 405 | 14 | 41 | 50 |
 | 406 | 8 | 49 | 57 |
 
-With seed 404, `relay_nconv5` failed on 12 of 600 shots with the true model and on 26 with the average. So not knowing the rates costs most when one pair is far
-worse than the rest. The task `outliers-average.30-4-6` uses seed 404, which I had fixed for the first tests, before this shape existed.
+With seed 404, `relay_nconv5` failed on 12 of 600 shots with the true model and on 26 with the average. The task `outliers-average.30-4-6` uses that seed, which I had
+fixed for the first tests, before this shape existed.
+
+**The worst pair is not the main cause of the gap.** The draw of seed 404 also has an idle qubit at 17 times the mean rate, and X readouts at 28 and 12 times. We set some
+of the bad places back to their channel's typical rate and decoded fresh shots with `bplsd`. [@vprusso](https://github.com/vprusso) did this first, in the review of
+[#468](https://github.com/unitaryfoundation/decoder-challenge/pull/468), and I repeated it:
+
+| Set to a typical rate | Who ran it | Shots | Failures, true model | Failures, average only |
+| --- | --- | ---: | ---: | ---: |
+| nothing | me | 1,000 | 7.7% | 12.8% |
+| the worst pair | @vprusso | 1,500 | 4.9% | 9.3% |
+| | me | 1,000 | 5.7% | 8.8% |
+| single-qubit places above 6 times the mean | @vprusso | 1,000 | 4.1% | 5.9% |
+| | me | 1,000 | 4.5% | 6.9% |
+
+Most of the gap stays without the worst pair. Without the bad single-qubit places less than half of it does.
 
 ## Limits
 
 - **One draw of the factors for each code and sigma.** Another draw puts the bad qubits elsewhere, and the ratios will change.
-- **Log-normal factors only in the table.** The next section tests a narrower middle with a few far worse pairs.
+- **Log-normal factors only in the first table.** The section above tests a narrower middle with a few far worse places.
+- **The worst pair of seed 404 is an extreme one.** It is 147 times worse than the typical pair. The worst on the 17 devices was 130 times.
 - **No uneven readout.** A measurement that errs more often on 1 than on 0 is not in this model.
 - **Incomplete runs.** Each decoder had 900 CPU seconds per model and basis, so the slow runs have under 1,000 shots. A decoder's rates with the two models are
   compared on the same shots, but two decoders in one group can have different numbers of shots.
