@@ -5,7 +5,10 @@ import pathlib
 import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "evaluator"))
+import record_rule  # noqa: E402
 import stats  # noqa: E402
+
+MARGIN = record_rule.of("0.2.0").basis_margin
 
 
 def test_mcnemar_exact_values():
@@ -52,7 +55,7 @@ def test_derived_metrics():
     ("an older version", None), (None, None),
 ])
 def test_the_basis_margin_starts_at_version_0_2(version, margin):
-    assert stats.basis_margin(version) == margin
+    assert record_rule.of(version).basis_margin == margin
 
 
 @pytest.mark.parametrize("claimant, leader, holds", [
@@ -60,7 +63,7 @@ def test_the_basis_margin_starts_at_version_0_2(version, margin):
     (0, 0, True), (1, 0, False), (0, 10, True),
 ])
 def test_a_basis_may_have_at_most_five_percent_more_failures(claimant, leader, holds):
-    r = stats.basis_condition({"X": 0, "Z": claimant}, {"X": 50, "Z": leader}, stats.BASIS_MARGIN)
+    r = stats.basis_condition({"X": 0, "Z": claimant}, {"X": 50, "Z": leader}, MARGIN)
     assert r["bases"]["X"]["holds"] and r["bases"]["Z"]["holds"] is holds and r["met"] is holds
 
 
@@ -69,7 +72,7 @@ def test_the_margin_is_exact_at_the_boundary():
     for leader in range(20, 200_001, 20):
         for extra, want in ((0, True), (1, False)):
             c = leader + leader // 20 + extra
-            assert stats.basis_condition({"X": c}, {"X": leader}, stats.BASIS_MARGIN)["met"] is want, leader
+            assert stats.basis_condition({"X": c}, {"X": leader}, MARGIN)["met"] is want, leader
 
 
 def test_the_basis_condition_refuses_counts_of_different_bases():

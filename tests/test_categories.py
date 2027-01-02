@@ -456,7 +456,7 @@ def test_the_detectable_reduction_uses_the_level_of_the_tasks_own_category(site_
     b = site_data.load_board(site_02)
     assert site_limits.alpha_a(b, T) == 0.01 / 4 and site_limits.alpha_a(b, FAST) == 0.01 / 5
     (site_02 / "suite" / "suite.json").write_text(json.dumps(LIVE))
-    assert site_limits.alpha_a(site_data.load_board(site_02), T) == site_limits.ALPHA_A
+    assert site_limits.alpha_a(site_data.load_board(site_02), T) == 0.01 / 4
 
 
 def test_the_board_of_v0_1_says_nothing_of_categories(site_02):

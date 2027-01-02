@@ -1,4 +1,4 @@
-"""Baseline-strength check: does any retuned baseline or known method clear the 5% bar within the cap?
+"""Baseline-strength check: does any retuned baseline or known method clear the effect-size bar within the cap?
 
     python freeze/sweep.py run    --stage screen  --task T --basis X --variant V --chunks 0:10 --source MAIN --out OUT
     python freeze/sweep.py run    --stage confirm --task T --basis X --variant V --chunks 10:32 --source MAIN --out OUT
@@ -50,8 +50,9 @@ the median over repeats of each repeat's own ratio, so each ratio comes from
 one CPU. Each variant on each task gets one verdict:
 
   over cap     its time ratio is above the cap multiplier (10);
-  ruled out    within the cap, and the interval's upper end is below 5%;
-  clears       within the cap, and the point estimate is 5% or more;
+  ruled out    within the cap, and the interval's upper end is below the bar
+               of a significant record (5% before suite version 0.3, 3% from it on);
+  clears       within the cap, and the point estimate is at the bar or above;
   can't tell   within the cap, and neither of the above.
 
 A variant with no timing receipt gets its statistical verdict followed by
@@ -92,11 +93,12 @@ import stim
 import common
 
 sys.path.insert(0, str(common.ROOT / "evaluator"))
+import categories  # noqa: E402
+import record_rule as rules  # noqa: E402
 import stats  # noqa: E402
 
-BAR = 0.05
-ALPHA_A = 0.01 / 4  # one claimed task in the Holm family of 4 (RULES.md, "Significant records")
-ALPHA_B = 0.05
+BAR = rules.of(common.suite()["version"]).bar  # the effect-size bar of a significant record: 5% before 0.3
+V01_FAMILY = 4  # the ranked tasks of v0.1
 CAP_MULTIPLIER = 10
 TUNE_RATIO_LIMIT = 8  # in-process screening only, with margin; the container timing decides the cap
 REFERENCE = "bplsd"  # serial BP+LSD-0, the cap's reference, in baselines/baselines.py
@@ -414,19 +416,27 @@ def time_ratios(timing):
     return {t: {n: statistics.median(v) for n, v in d.items()} for t, d in ratios.items()}
 
 
-def record_rule(a, b, bases=None, margin=None):
+def level_a(rule, suite):
+    """The seed-A level of one claimed 10x task. Before 0.3 this stage kept v0.1's family of 4."""
+    family = V01_FAMILY if rule.since < (0, 3) else len(categories.families(categories.ranked(suite))[categories.DEFAULT])
+    return rule.family_alpha / family
+
+
+def record_rule(a, b, rule, alpha_a, bases=None):
     """The conditions of a significant record (RULES.md), on two disjoint sets of held-out shots.
-    `a` and `b` are paired_reduction results: `a` stands for seed A and `b` for seed B. `margin` is the
-    per-basis condition of the suite version (stats.basis_margin), None before 0.2; `bases` then gives the
-    counts it reads, over both sets: {basis: (variant failures, baseline failures)}."""
+    `a` and `b` are paired_reduction results: `a` stands for seed A and `b` for seed B. `rule` is that of the
+    suite version (evaluator/record_rule.py) and `alpha_a` the level of seed A's test (level_a). Where the rule
+    has a per-basis condition, `bases` gives the counts it reads, over both sets: {basis: (variant failures,
+    baseline failures)}."""
     p_a, p_b = (stats.mcnemar_one_sided(x["wins"], x["losses"]) for x in (a, b))
     pooled = stats.relative_reduction(a["failures"] + b["failures"], a["baseline_failures"] + b["baseline_failures"])
-    met = (p_a <= ALPHA_A and p_b <= ALPHA_B and a["reduction"] is not None and a["reduction"] >= BAR
-           and pooled is not None and pooled >= BAR)
+    met = (p_a <= alpha_a and p_b <= rule.replication_alpha
+           and (not rule.bar_on_seed_a or (a["reduction"] is not None and a["reduction"] >= rule.bar))
+           and pooled is not None and pooled >= rule.bar)
     out = {"seed_a": {**a, "p": p_a}, "seed_b": {**b, "p": p_b}, "reduction_pooled": pooled, "met": bool(met)}
-    if margin is not None:
+    if rule.basis_margin is not None:
         out["per_basis"] = stats.basis_condition({k: v for k, (v, _) in bases.items()},
-                                                 {k: b for k, (_, b) in bases.items()}, margin)
+                                                 {k: b for k, (_, b) in bases.items()}, rule.basis_margin)
         out["met"] = out["met"] and out["per_basis"]["met"]
     return out
 
@@ -522,10 +532,11 @@ def cmd_derive(args):
                 first = np.concatenate([np.full(c["shots"], c["chunk"] in plan[:len(plan) // 2])
                                         for t in tids for c in got[t]])
                 basis = np.concatenate([np.full(c["shots"], t.split("-")[-2].upper()) for t in tids for c in got[t]])
+                suite = common.suite()
+                rule = rules.of(suite["version"])
                 r["record_rule"] = record_rule(
-                    paired_reduction(fail[first], base[first]), paired_reduction(fail[~first], base[~first]),
-                    bases={b: (int(fail[basis == b].sum()), int(base[basis == b].sum())) for b in np.unique(basis).tolist()},
-                    margin=stats.basis_margin(common.suite()["version"]))
+                    paired_reduction(fail[first], base[first]), paired_reduction(fail[~first], base[~first]), rule, level_a(rule, suite),
+                    bases={b: (int(fail[basis == b].sum()), int(base[basis == b].sum())) for b in np.unique(basis).tolist()})
             ratio = ratios.get(task, {}).get(v)
             r.update(shots=int(len(fail)), time_ratio=ratio, within_cap=None if ratio is None else ratio <= CAP_MULTIPLIER,
                      verdict=verdict(r, ratio, args.stage, complete=not any(missing.values())), missing_chunks={t: ids for t, ids in missing.items() if ids})
@@ -545,7 +556,7 @@ def cmd_derive(args):
                 lines.append(f"| {task} | {v} | {best} | not run | - | - "
                              f"| {'-' if ratio is None else f'{ratio:.2f}×'} | over cap | - |")
         summary["tasks"][task] = entry
-    lines += ["", "Verdicts: *ruled out*, the interval's upper end is below 5%; *clears*, the point estimate is 5% or "
+    lines += ["", f"Verdicts: *ruled out*, the interval's upper end is below {BAR:.0%}; *clears*, the point estimate is {BAR:.0%} or "
               "more; *can't tell*, neither; *pin*, at the confirm stage it meets the conditions of a "
               "significant record; *over cap*, the time "
               "ratio is above 10; *(untimed)*, no timing receipt yet, so the cap is unchecked. The intervals are "

@@ -56,10 +56,10 @@ makes the task DNF: partial results are never scored.
   entry failed over 10% more often on seed A than the reigning record is known
   to stops before the record is decoded (evaluator/early_stop.py). At stage A
   it applies Holm–Bonferroni over the ranked tasks of each time category (evaluator/categories.py; v0.1
-  has one category and 4 tasks) and the 5% bar, and lists the tasks that go on to
-  seed B. At `final` it adds the seed-B replication test and the pooled 5%
-  bar (and, from suite version 0.2, the condition that neither basis is more
-  than 5% worse than the leader's; an entry whose second decode differed fails
+  has one category and 4 tasks) and, before 0.3, the effect-size bar, and lists
+  the tasks that go on to seed B. At `final` it adds the seed-B replication test
+  and the bar on both seeds pooled (and, from suite version 0.2, the condition
+  that neither basis is more than 5% worse than the leader's; an entry whose second decode differed fails
   the checks), and writes the result envelope with its SHA-256. The envelope lists
   every protocol rerun (protocol_reruns), and the claimed tasks whose
   reigning record stayed DNF, which are owed a fresh seed pair
@@ -104,6 +104,7 @@ import contract  # noqa: E402
 import early_stop  # noqa: E402
 import held_out  # noqa: E402
 import known_answer  # noqa: E402
+import record_rule  # noqa: E402
 import reported  # noqa: E402
 import sandbox  # noqa: E402
 from shards import unit_name  # noqa: E402
@@ -111,15 +112,12 @@ import shot_times  # noqa: E402
 import stats  # noqa: E402
 import worker_image  # noqa: E402
 
-EVALUATOR_FILES = ("evaluator/evaluate.py", "evaluator/stats.py", "evaluator/shards.py", "evaluator/categories.py", "evaluator/early_stop.py", "evaluator/held_out.py", "evaluator/reported.py",
+EVALUATOR_FILES = ("evaluator/evaluate.py", "evaluator/stats.py", "evaluator/shards.py", "evaluator/categories.py", "evaluator/early_stop.py", "evaluator/record_rule.py", "evaluator/held_out.py", "evaluator/reported.py",
                    "evaluator/shot_times.py", "runner/worker.py", "runner/shot_worker.py", "runner/sandbox.py",
                    "runner/contract.py", "runner/known_answer.py", "runner/worker_image.py",
                    "container/Dockerfile", "container/requirements.txt", "suite/build.py", "suite/suite.json",
                    "suite/tasks/MANIFEST.json", "suite/held_out.json", "suite/HELD_OUT_MANIFEST.json",
                    "suite/reported.json", "suite/REPORTED_MANIFEST.json")
-FAMILY_ALPHA = 0.01
-REPLICATION_ALPHA = 0.05
-BAR = 0.05
 SMOKE_CAP_S = 600
 GATE_CAP_S = 900
 # The time cap is CAP_MULTIPLIER x the wall-clock serial BP+LSD-0 needs for the task's budget, measured
@@ -1348,8 +1346,9 @@ def leader_missing(r):
 LEADER_IS_MISSING = "the instance_specific leader's own decode (the -is job) is missing"
 
 
-def stage_a(claim, results, leader="leader", family=None, stops=None):
-    """Holm over the fixed family of ranked tasks, one per time category, and the seed-A bar. `stops`: the claims that
+def stage_a(claim, results, rule, leader="leader", family=None, stops=None):
+    """Holm over the fixed family of ranked tasks, one per time category, and the seed-A bar where `rule`
+    (record_rule.of) has one. `stops`: the claims that
     stopped early (early_stop.stopped). They enter with p = 1, as an unclaimed task does."""
     family = family or ranked_tasks()
     pvals, rows = {}, {}
@@ -1394,10 +1393,10 @@ def stage_a(claim, results, leader="leader", family=None, stops=None):
         rows[task] = row
     rejected = {}
     for names in categories.families(family).values():
-        rejected.update(stats.holm({n: pvals[n] for n in names}, FAMILY_ALPHA))
+        rejected.update(stats.holm({n: pvals[n] for n in names}, rule.family_alpha))
     for task, row in rows.items():
         row["holm_rejects"] = rejected[task]
-        row["to_seed_b"] = bool(rejected[task] and (row.get("reduction") or 0) >= BAR
+        row["to_seed_b"] = bool(rejected[task] and (not rule.bar_on_seed_a or (row.get("reduction") or 0) >= rule.bar)
                                 and row.get("valid_better_than_zeros"))
     return rows
 
@@ -1412,12 +1411,11 @@ def _basis_failures(*decs):
     return out
 
 
-def seed_b(ra, rb, fresh_pair=True, margin=None):
+def seed_b(ra, rb, rule, fresh_pair=True):
     """The replication test and the pooled bar, for a task that passed seed A against the leader in `ra`.
     `fresh_pair`: a DNF leader owes the claim a fresh seed pair (the reigning record; not the
-    instance_specific leader, which can only fail to be replaced). `margin`: the per-basis condition of the
-    suite version the run is judged under (stats.basis_margin), or None where it does not apply; the verdict
-    then has no `per_basis`."""
+    instance_specific leader, which can only fail to be replaced). `rule`: that of the suite version the run is
+    judged under (record_rule.of). Where it has no per-basis condition, the verdict has no `per_basis`."""
     if ra is None or rb is None:
         # cmd_adjudicate refuses to go on before this: a missing seed is a lost job, never a verdict.
         raise ValueError("the replication test needs a result on both seeds")
@@ -1444,7 +1442,8 @@ def seed_b(ra, rb, fresh_pair=True, margin=None):
     fb, lb = rb["decoders"]["claimant"]["pooled"]["failures"], rb["decoders"]["leader"]["pooled"]["failures"]
     pooled_red = stats.relative_reduction(fa + fb, la + lb)
     out = {"p_seed_b": pb, "reduction_pooled": pooled_red,
-           "significant_record": bool(pb <= REPLICATION_ALPHA and pooled_red is not None and pooled_red >= BAR)}
+           "significant_record": bool(pb <= rule.replication_alpha and pooled_red is not None and pooled_red >= rule.bar)}
+    margin = rule.basis_margin
     if margin is not None:
         out["per_basis"] = per_basis = stats.basis_condition(
             *(_basis_failures(ra["decoders"][role], rb["decoders"][role]) for role in ("claimant", "leader")), margin)
@@ -1548,13 +1547,13 @@ def cmd_adjudicate(args):
     # larger family would test an old claim at a stricter level.
     family = getattr(args, "family", None) or ranked_tasks()
     stops = stopped_early(claim, a)
-    rows = stage_a(claim, a, family=family, stops=stops)
     # Draft unless the suite is frozen: with no stage-A results (failed checks), `a` is empty.
     draft = not s["frozen"] or any(r["label"] == "draft" for r in a.values())
     # The rules a result is judged under are those of its suite version: rescoring one published under an
     # earlier version passes that version, so a later rule never changes an old verdict.
     rules = getattr(args, "rules_version", None) or s["version"]
-    margin = stats.basis_margin(rules)
+    rule = record_rule.of(rules)
+    rows = stage_a(claim, a, rule, family=family, stops=stops)
     second = redecode_check(a) if categories.in_force(rules) else None
     if categories.in_force(rules):
         # From 0.2 an unclaimed task has no such decode by design, so a claimed one is checked for it here.
@@ -1564,14 +1563,16 @@ def cmd_adjudicate(args):
                              "leader-a job, then this one. A missing decode is never read as a loss.")
     out = {"label": "draft" if draft else "official", "task_version": s["version"],
            "task_versions": {name: task_version(name, s) for name in family},
-           "claim": claim, "family": family, "family_alpha": FAMILY_ALPHA, "bar": BAR, "stage_a": rows}
-    if margin is not None:
-        out["basis_margin"] = margin
+           "claim": claim, "family": family, "family_alpha": rule.family_alpha, "bar": rule.bar, "stage_a": rows}
+    if rule.since >= (0, 3):  # an older envelope leaves these two out, and its bytes never change
+        out.update(bar_on_seed_a=rule.bar_on_seed_a, replication_alpha=rule.replication_alpha)
+    if rule.basis_margin is not None:
+        out["basis_margin"] = rule.basis_margin
     if len(categories.families(family)) > 1:
         # family_alpha holds within each of these, not over all of them together.
         out["families"] = categories.families(family)
     general = claim.get("training_regime") == "general"
-    rows_is = stage_a(claim, a, leader="instance_specific", family=family, stops=stops) if general else {}
+    rows_is = stage_a(claim, a, rule, leader="instance_specific", family=family, stops=stops) if general else {}
     if second and not second["passed"]:  # not a valid entry, so it needs no seed B
         for row in (*rows.values(), *rows_is.values()):
             row["to_seed_b"] = False
@@ -1608,10 +1609,10 @@ def cmd_adjudicate(args):
         if row["claimed"] and row.get("leader_dnf") and not row.get("claimant_dnf"):
             v.update(reason=FRESH_PAIR_REASON % "A", rerun_fresh_seed_pair=True)
         if row["to_seed_b"]:
-            v.update(seed_b(a[task], b.get(task), margin=margin))
+            v.update(seed_b(a[task], b.get(task), rule))
             late = time_over_both_seeds(task, a[task], b[task])
             if late:
-                # The time limit, like the 5% bar, holds on seed A and on both seeds together.
+                # The time limit holds on seed A and on both seeds together.
                 v["time_pooled"] = late
                 if not late["met"]:
                     v.pop("rerun_fresh_seed_pair", None)
@@ -1625,7 +1626,7 @@ def cmd_adjudicate(args):
                 vi["note"] = "the instance_specific leader was DNF on seed A"
             if v["significant_record"] and ri["to_seed_b"]:
                 vi = seed_b(against(a[task], "instance_specific"), against(b.get(task), "instance_specific"),
-                            fresh_pair=False, margin=margin)
+                            rule, fresh_pair=False)
             v["replaces_instance_specific"] = vi["significant_record"]
             v["against_instance_specific"] = vi
         verdicts[task] = v

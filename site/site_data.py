@@ -20,6 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "evaluator"))
 import categories  # noqa: E402
 import early_stop  # noqa: E402
+import record_rule  # noqa: E402
 
 REGIMES = ("general", "instance_specific")
 TRACKS = {

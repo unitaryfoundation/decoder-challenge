@@ -15,6 +15,14 @@ Drafts in `suite/next.json`, with the budgets and first records proposed for the
 - **In both time categories:** erasure noise on the `[[49,1,7]]` surface code, the XZZX surface code under biased noise, a transversal CNOT, SI1000 noise on `[[30,4,6]]`, and biased noise on `[[48,4,7]]`, in the X basis only.
 - **In the 1x category only:** erasure noise on `[[30,4,6]]`, the non-CSS code `[[108,12,6]]`, the code `[[150,30,8]]`, and lower error rates on `[[72,12,6]]` and the `[[49,1,7]]` surface code.
 
+### Significant records
+
+- The effect-size bar is a 3% lower logical failure rate instead of 5%, and it applies to seeds A and B pooled only. Seed A has no bar of its own any more. With the old one, a decoder truly 5% better won at most 38% of the time at any shot budget ([#393](https://github.com/unitaryfoundation/decoder-challenge/issues/393)).
+- The paired test on seed A is at family-wise α = 0.05 instead of 0.01 in each family. Seed B stays at 0.05. The guaranteed limit on the chance of a false record, per author, task and task version, rises from 3.0 × 10⁻³ to 1.5 × 10⁻² ([#290](https://github.com/unitaryfoundation/decoder-challenge/issues/290)).
+- The rule follows the suite version a run starts under, also on tasks that keep version 0.2.0. Earlier results keep their rule and verdict. The result envelope records two more figures of the rule, `bar_on_seed_a` and `replication_alpha`.
+- No shot budget changes. RULES.md now says which improvements the budgets can detect: on most tasks, not one of a few percent ([#334](https://github.com/unitaryfoundation/decoder-challenge/issues/334)).
+- The per-basis condition and the three attempts shared by both training regimes stay as they are.
+
 ### Correctness gate
 
 - A `general` entry on `qldpc-memory` passes the out-of-suite single-fault check on `[[36,4,6]]` instead of `[[30,4,6]]`, which has ranked tasks from this version on. The bar does not change ([#314](https://github.com/unitaryfoundation/decoder-challenge/issues/314)).
