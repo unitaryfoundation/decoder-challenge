@@ -137,7 +137,9 @@ class VibeLSD:
         # ldpc has no LSD that takes given ratios. One BP iteration with vanishing messages leaves them as they are.
         self.lsd = BpLsdDecoder(H, error_channel=list(p), bp_method="minimum_sum", ms_scaling_factor=1e-9, max_iter=1,
                                 schedule="parallel", lsd_method="lsd_0", lsd_order=0)
-        self.decode(np.arange(H.shape[0]) == 0)  # compiles the loops now, so no shot pays for it
+        # Compiles the loops now, so no shot pays for it. The syndrome is a real fault's: LSD never returns on one that no
+        # fault set produces, such as a lone detector of a code with redundant checks.
+        self.decode(H[:, [int(np.argmax(np.diff(csc.indptr) > 0))]].toarray().ravel())
 
     def decode(self, syndrome):
         best, mean = np.zeros(self.n, np.uint8), np.zeros(self.n)
