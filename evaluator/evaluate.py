@@ -145,8 +145,8 @@ CAP_CEILING = 1.5
 UNSEEN_SHOTS = 2000
 # Two faults at once (two_fault_check), from suite version 0.3.
 TWO_FAULT_SINCE = (0, 3)
-TWO_FAULT_SHOTS = 500  # per basis
-TWO_FAULT_CAP_S = 3600  # per model
+TWO_FAULT_SHOTS = (200, 500)  # per basis: fewer on a task whose cap allows a slow decoder (two_fault_budget)
+TWO_FAULT_S = 4500  # per model, unless the fewest shots need more
 # From suite version 0.2, the claimant's first shard on seed A decodes a sample of its shots again: one in
 # REDECODE_ONE_IN per basis, or fewer where a try's time is under REDECODE_MARGIN x what they should take. A try
 # that gives no predictions is made once more, so the job's time left is shared between two.
@@ -565,29 +565,43 @@ def two_fault_models(s, args, tasks):
     return {task: [t["id"] for t in task_pair(task)] for task in smallest.values()}
 
 
+def two_fault_budget(s, names, bases):
+    """(shots per basis, time cap) of two_fault_check on one code, declared as `names`.
+
+    A shot gets the time it has in the code's single-fault gate (task_gate_cap), so an entry that is slow but inside
+    its task's cap is not stopped here either. The slower that allows it to be, the fewer shots, to keep the job short."""
+    faults = 2 * bases * s["known_answer_sample"]
+    per_shot = max(task_gate_cap(s, n, faults, bases) for n in names) / faults
+    fewest, most = TWO_FAULT_SHOTS
+    shots = max(fewest, min(most, int(TWO_FAULT_S / (bases * per_shot))))
+    return shots, bases * shots * per_shot
+
+
 def two_fault_check(run, s, args, tasks):
     """Shots with two faults at once, on a seed drawn now that the submission is fixed. The seed is in the record, so
     anyone can draw the same shots again. Each basis needs known_answer.BAR, and not more: two faults can look
     exactly like two likelier ones, and then a good decoder is wrong too."""
     seed = fresh_seed() if args.two_fault_seed is None else args.two_fault_seed
-    check = {"passed": True, "seed": seed, "shots_per_basis": TWO_FAULT_SHOTS, "bar": known_answer.BAR, "models": {}}
+    check = {"passed": True, "seed": seed, "bar": known_answer.BAR, "models": {}}
     low = []
     for name, tids in two_fault_models(s, args, tasks).items():
+        shots, cap = two_fault_budget(s, [t for t in tasks if categories.task_of(t) == name] or [name], len(tids))
         models, dets, truth = {}, {}, {}
         for tid in tids:
             b = tid.split("-")[-2]
             models[b] = model_text(tid)
-            dets[b], truth[b] = known_answer.two_fault_shots(stim.DetectorErrorModel(models[b]), TWO_FAULT_SHOTS, seed)
-        r = run.run(args.submission, args.decoder, models, dets, TWO_FAULT_CAP_S)
-        got = check["models"][name] = {"passed": False, "wall_seconds": r["wall_seconds"]}
+            dets[b], truth[b] = known_answer.two_fault_shots(stim.DetectorErrorModel(models[b]), shots, seed)
+        r = run.run(args.submission, args.decoder, models, dets, cap)
+        got = check["models"][name] = {"passed": False, "shots_per_basis": shots, "cap_seconds": cap,
+                                       "wall_seconds": r["wall_seconds"]}
         if r["preds"] is None:
             got["reason"] = r["error"]
             low.append(f"{name} ({r['error']})")
             continue
         got["correct"] = {b: int(np.all(pred == truth[b], axis=1).sum()) for b, pred in r["preds"].items()}
-        got["passed"] = all(n / TWO_FAULT_SHOTS >= known_answer.BAR for n in got["correct"].values())
+        got["passed"] = all(n / shots >= known_answer.BAR for n in got["correct"].values())
         if not got["passed"]:
-            low.append(f"{name} ({', '.join(f'{b.upper()}: {n} of {TWO_FAULT_SHOTS} right' for b, n in got['correct'].items())})")
+            low.append(f"{name} ({', '.join(f'{b.upper()}: {n} of {shots} right' for b, n in got['correct'].items())})")
     if low:
         check.update(passed=False, reason=f"under {known_answer.BAR:.0%} with two faults on " + "; ".join(low))
     return check

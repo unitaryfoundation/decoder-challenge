@@ -655,7 +655,8 @@ def leader_rows(board, name):
         if sid == leads[regime].get("id"):
             return out
         others.append(sid)
-        why = ("which claimed no record" if says_unclaimed(e, name)
+        shots = r["claimant"]["pooled"]["shots"]
+        why = (f"which claimed no record: {shots:,} shots, not put to the paired test" if says_unclaimed(e, name)
                else "not a record" if not is_record(e, name) else "a draft record, which replaces no leader" if draft
                else "a record, but not the current leader")
         return f"{out}<br>by <a href='{entry_href(sid)}'>{esc(leader_name({'id': sid}))}</a>, {why}"
@@ -981,10 +982,9 @@ def _fault_rates(gate):
 def _check_rates(name, v):
     """The pass rates behind a check that decodes single faults, as HTML, or "" for any other check."""
     if name == "two_faults":
-        n = v["shots_per_basis"]
-        return "<br>".join([f"Bar {_pct(v['bar'])}, {n:,} shots per basis"] + [
-            f"{esc(code)}: {'passed' if m['passed'] else 'failed'}: "
-            + (", ".join(f"{esc(b.upper())} {_pct(k / n)}" for b, k in sorted(m["correct"].items())) if "correct" in m
+        return "<br>".join([f"Bar {_pct(v['bar'])} in each basis"] + [
+            f"{esc(code)}, {m['shots_per_basis']:,} shots per basis: {'passed' if m['passed'] else 'failed'}: "
+            + (", ".join(f"{esc(b.upper())} {_pct(k / m['shots_per_basis'])}" for b, k in sorted(m["correct"].items())) if "correct" in m
                else esc(str(m.get("reason") or "no result")))
             for code, m in sorted(v["models"].items())])
     if name not in ("known_answer", "out_of_suite_qldpc", "out_of_suite_color", "out_of_suite_gate"):

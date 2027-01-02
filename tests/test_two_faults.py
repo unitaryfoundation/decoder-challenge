@@ -44,7 +44,7 @@ def test_a_table_of_single_faults_passes_everything_else_and_fails_here(tmp_path
     code, rec = checks(tmp_path, f"READS, BROKEN = None, []\n{gate.TABLE}")
     assert code == 1 and [k for k, v in rec["checks"].items() if not v["passed"]] == ["two_faults"]
     two = rec["checks"]["two_faults"]
-    assert list(two["models"]) == [SMALL] and two["shots_per_basis"] == 500 and two["bar"] == 0.98
+    assert list(two["models"]) == [SMALL] and two["models"][SMALL]["shots_per_basis"] == 500 and two["bar"] == 0.98
     assert max(two["models"][SMALL]["correct"].values()) < 450 and SMALL in two["reason"]
     assert "two faults at once" in site_pages.checklist({"two_faults": two})
 
@@ -70,7 +70,7 @@ def test_v0_2_does_not_ask(tmp_path):
 def test_a_decoder_that_gives_no_answer_fails_with_its_reason(monkeypatch, v03):
     class Run:
         def run(self, *a):
-            return {"preds": None, "error": "no result within the 3600 s cap", "wall_seconds": 3600.0}
+            return {"preds": None, "error": "no result within the 4500 s cap", "wall_seconds": 4500.0}
     args = type("A", (), {"regime": "general", "two_fault_seed": 1, "submission": None, "decoder": None})
     two = evaluate.two_fault_check(Run(), evaluate.suite(), args, [SURFACE])
     assert not two["passed"] and "no result" in two["reason"] and "no result" in site_pages.checklist({"two_faults": two})
@@ -86,6 +86,39 @@ def test_the_bar_allows_ten_mistakes_in_a_basis(monkeypatch, v03):
         args = type("A", (), {"regime": "general", "two_fault_seed": 1, "submission": None, "decoder": None})
         return evaluate.two_fault_check(Run(), evaluate.suite(), args, [SURFACE])["passed"]
     assert passed(0) and passed(10) and not passed(11)
+
+
+def test_a_slow_decoder_inside_its_task_cap_has_the_time_it_needs():
+    gate_shots = 4 * SUITE["known_answer_sample"]
+    for name in [*SUITE["shots_per_basis"], *(f"{t}.1x" for t in SUITE["time_categories"]["1x"]["shots_per_basis"])]:
+        budget, nominal = evaluate.categories.budget(SUITE, name)
+        shots, cap = evaluate.two_fault_budget(SUITE, [name], 2)
+        gate_cap = evaluate.task_gate_cap(SUITE, name, gate_shots)
+        assert 200 <= shots <= 500 and cap / (2 * shots) >= nominal * evaluate.CAP_CEILING / (2 * budget) - 1e-9
+        assert cap / (2 * shots) == pytest.approx(gate_cap / gate_shots)
+        # An entry on one task fits in the checks job's 200 minutes, even if it uses every cap in full.
+        assert cap + gate_cap + 2 * evaluate.SMOKE_CAP_S < 170 * 60
+    q = "qldpc-memory.72-12-6"
+    assert evaluate.two_fault_budget(SUITE, [q], 2)[0] == 200 and evaluate.two_fault_budget(SUITE, [SURFACE], 2) == (500, 4500)
+    assert evaluate.two_fault_budget(SUITE, [q + ".1x"], 2)[0] == 500  # the 1x cap allows no slow decoder
+    assert evaluate.two_fault_budget(SUITE, [q + ".1x", q], 2)[0] == 200
+    assert evaluate.two_fault_budget(SUITE, ["qldpc-memory.30-4-6"], 2) == (500, 4500)  # out of suite: no cap of its own
+
+
+def test_the_check_decodes_that_many_shots_within_that_cap():
+    seen = []
+
+    class Run:
+        def run(self, submission, decoder, models, dets, cap):
+            seen.append(({b: len(d) for b, d in dets.items()}, cap))
+            preds = {b: known_answer.two_fault_shots(stim.DetectorErrorModel(t), 200, 1)[1] for b, t in models.items()}
+            preds["z"][:4] ^= True
+            return {"preds": preds, "error": None, "wall_seconds": 1.0}
+    q = "qldpc-memory.72-12-6"
+    args = type("A", (), {"regime": "instance_specific", "two_fault_seed": 1, "submission": None, "decoder": None})
+    two = evaluate.two_fault_check(Run(), SUITE, args, [q])
+    assert seen == [({"x": 200, "z": 200}, evaluate.two_fault_budget(SUITE, [q], 2)[1])] and two["passed"]
+    assert two["models"][q]["shots_per_basis"] == 200 and "200 shots per basis" in site_pages.checklist({"two_faults": two})
 
 
 def models(regime, *tasks):
