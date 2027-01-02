@@ -15,6 +15,14 @@ Drafts in `suite/next.json`, with the budgets and first records proposed for the
 - **In both time categories:** erasure noise on the `[[49,1,7]]` surface code, the XZZX surface code under biased noise, a transversal CNOT, SI1000 noise on `[[30,4,6]]`, and biased noise on `[[48,4,7]]`, in the X basis only.
 - **In the 1x category only:** erasure noise on `[[30,4,6]]`, the non-CSS code `[[108,12,6]]`, the code `[[150,30,8]]`, and lower error rates on `[[72,12,6]]` and the `[[49,1,7]]` surface code.
 
+### Significant records
+
+- The effect-size bar is a 3% lower logical failure rate instead of 5%, and it applies to seeds A and B pooled only. Seed A has no bar of its own any more. With the old one, a decoder truly 5% better won at most 38% of the time at any shot budget ([#393](https://github.com/unitaryfoundation/decoder-challenge/issues/393)).
+- The paired test on seed A is at family-wise α = 0.05 instead of 0.01 in each family. Seed B stays at 0.05. The guaranteed limit on the chance of a false record, per author, task and task version, rises from 3.0 × 10⁻³ to 1.5 × 10⁻² ([#290](https://github.com/unitaryfoundation/decoder-challenge/issues/290)).
+- The rule follows the suite version a run starts under, also on tasks that keep version 0.2.0. Earlier results keep their rule and verdict. The result envelope records two more figures of the rule, `bar_on_seed_a` and `replication_alpha`.
+- No shot budget changes. RULES.md now says which improvements the budgets can detect: on most tasks, not one of a few percent ([#334](https://github.com/unitaryfoundation/decoder-challenge/issues/334)).
+- The per-basis condition and the three attempts shared by both training regimes stay as they are.
+
 ### Correctness gate
 
 - A `general` entry on `qldpc-memory` passes the out-of-suite single-fault check on `[[36,4,6]]` instead of `[[30,4,6]]`, which has ranked tasks from this version on. The bar does not change ([#314](https://github.com/unitaryfoundation/decoder-challenge/issues/314)).
@@ -25,6 +33,7 @@ Drafts in `suite/next.json`, with the budgets and first records proposed for the
 - Official runs no longer decode five reported-only tasks, because the same codes and kinds of noise are now ranked: `erasure.49-1-7`, `transversal-cnot.50-2-5`, `noncss-memory.108-12-6`, `si1000.30-4-6` and `biased.48-4-7`. Four of them have exactly the circuits of their ranked task. The non-CSS code is ranked at p = 0.0035 and was reported at 0.003. Their definitions and pinned models stay, so v0.2 results can still be re-scored. `uneven-rates.49-1-7` and `low-rate.25-1-5` go on as before ([#402](https://github.com/unitaryfoundation/decoder-challenge/issues/402)).
 - Two new reported-only tasks on `[[30,4,6]]`, for entries on the qLDPC track: `uneven-known.30-4-6` and `uneven-average.30-4-6`. Both sample one circuit whose error rates differ from qubit to qubit. The decoder gets every rate in the first and only the average in the second. Each has 1,000 shots per basis and a limit of 30 minutes for the reference decoder ([#404](https://github.com/unitaryfoundation/decoder-challenge/issues/404)).
 - Each held-out `qldpc-memory` code has a shot budget of its own, sized to its speed: 100 to 1,000 shots per basis instead of 200 for all, about 550 on average. The time limits do not change ([#296](https://github.com/unitaryfoundation/decoder-challenge/issues/296)).
+- If the reference decoder does not finish on one of these, the entry gets at most one hour there instead of 10× the reference's limit, which could be five hours ([#375](https://github.com/unitaryfoundation/decoder-challenge/issues/375)).
 
 ### Tasks that do not change
 
@@ -115,6 +124,7 @@ Frozen from the start: the commit that set this version kept `frozen` ([#218](ht
 
 - Each official run of a `general` entry also scores it on codes drawn at random from a public pool, `suite/held_out.json`, next to serial BP+LSD-0 on the same shots. The results are reported and never ranked ([#138](https://github.com/unitaryfoundation/decoder-challenge/issues/138)).
 - If a held-out job is lost, the run is still judged and published, and the entry's page shows the gap. Before 30 December 2026, the run stopped there until the job was rerun. No published result is affected ([#331](https://github.com/unitaryfoundation/decoder-challenge/issues/331)).
+- From January 2027, a run's result is published without waiting for its held-out codes and reported-only tasks. Those follow in a file of their own, `board/extras/<id>.json`, and the entry's page shows them as not published until then. What is decoded and how it is judged do not change, and published results stay as they are ([#375](https://github.com/unitaryfoundation/decoder-challenge/issues/375)).
 
 ### Reported-only tasks
 

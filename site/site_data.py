@@ -20,6 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "evaluator"))
 import categories  # noqa: E402
 import early_stop  # noqa: E402
+import record_rule  # noqa: E402
 
 REGIMES = ("general", "instance_specific")
 TRACKS = {
@@ -291,6 +292,18 @@ def effective_envelope(record):
     return env
 
 
+def add_extras(root, record):
+    """Put the held-out codes and reported-only tasks of board/extras/<id>.json into the envelope the board reads,
+    and return that record, or None while there is none for this very result: each then shows as not published."""
+    env = record["envelope"]
+    doc = _json(root / "board" / "extras" / f"{record['submission_id']}.json", {})
+    if not env.get("extras") or doc.get("envelope_sha256") != env.get("envelope_sha256"):
+        doc = {}
+    for kind, names in (env.get("extras") or {}).items():
+        env[kind] = doc.get(kind) or {n: {"missing": "not published yet"} for n in names}
+    return doc or None
+
+
 def last_rescore(rescore, record):
     """The weekly re-score's outcome for a board record: {date, run_url, passed}, or None.
 
@@ -356,6 +369,7 @@ def load_board(root=ROOT, rescore=None, pending=None):
         r["rescore"] = last_rescore(rescore, r)
         # Pages, exports and evidence levels all read the attempt as it stands, fresh seed pair included.
         r["recorded_envelope"], r["envelope"] = r.get("envelope") or {}, effective_envelope(r)
+        r["extras"] = add_extras(root, r)
         ver = r.get("task_version") or (r.get("envelope") or {}).get("task_version") or ledger_ver.get(r["submission_id"])
         r["task_version"] = ver
         per = (r.get("envelope") or {}).get("task_versions") or {}

@@ -14,6 +14,7 @@ Standard library only: evaluator/official.py runs without the pinned environment
 
 MARGIN = (11, 10)  # stopped above 11/10 of the known rate, compared in integers
 MIN_FAILURES = 100  # below this, the known rate has a standard error over 10%, and no claim is stopped on it
+MAX_ATTEMPTS = 3  # an author's attempts on a task and task version (RULES.md)
 FREE_STOPS = 3  # an author's stopped claims on a task and task version that use no attempt
 
 
@@ -71,11 +72,8 @@ def reason(stop):
             f"{known['failures'] / known['shots']:.3%}, so the record was not decoded")
 
 
-def attempts_used(rows, author, task, version):
-    """How many of its attempts on this version of ``task`` the lower-case handle ``author`` has used, from rows of
-    board/attempts.json in any order: one for each claim that ran in full and for each stopped claim after the first
-    three. With three attempts, an author can so make six claims at most. A row with ``uses_attempt`` false, the rerun
-    of an entry merged before the freeze, counts for nothing, and neither does a draft attempt (RULES.md)."""
+def _claims(rows, author, task, version):
+    """(claims that ran in full, claims that stopped early) of the lower-case handle ``author``; see attempts_used."""
     full = stops = 0
     for row in rows:
         if (task not in (row.get("claims") or []) or not row.get("uses_attempt", True)
@@ -87,4 +85,18 @@ def attempts_used(rows, author, task, version):
             stops += 1
         else:
             full += 1
+    return full, stops
+
+
+def attempts_used(rows, author, task, version):
+    """How many of its attempts on this version of ``task`` the lower-case handle ``author`` has used, from rows of
+    board/attempts.json in any order: one for each claim that ran in full and for each stopped claim after the first
+    three. With three attempts, an author can so make six claims at most. A row with ``uses_attempt`` false, the rerun
+    of an entry merged before the freeze, counts for nothing, and neither does a draft attempt (RULES.md)."""
+    full, stops = _claims(rows, author, task, version)
     return full + max(0, stops - FREE_STOPS)
+
+
+def free_stops_left(rows, author, task, version):
+    """How many more of its claims on this version of ``task`` can stop early without using an attempt."""
+    return max(0, FREE_STOPS - _claims(rows, author, task, version)[1])

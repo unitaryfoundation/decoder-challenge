@@ -8,8 +8,8 @@ Presentation only: a result's marks are read from its envelope, and no verdict i
 import html
 import re
 
-from site_data import categories
-from site_limits import ALPHA_B, BASIS_MARGIN, EFFECT_BAR, FAMILY_ALPHA, POWER
+from site_data import categories, record_rule
+from site_limits import POWER, rule_in_force
 
 MARKS = {True: ("yes", "&#10003;", "passed"), False: ("no", "&#10007;", "failed"), None: ("none", "&ndash;", "not judged")}
 
@@ -70,14 +70,15 @@ def family_text(tasks):
     return "the ranked tasks of its time category (" + ", ".join(f"{n} within {c} time" for c, n in sizes.items()) + ")"
 
 
-def rule_steps(over, alpha=FAMILY_ALPHA, bar=EFFECT_BAR, margin=None):
-    """The conditions of a significant record, as (name, text) pairs. ``over`` names the family of tests, and
-    ``margin`` is the per-basis one, or None before suite version 0.2, where that condition does not exist."""
-    steps = [("Wins on seed A", f"A paired test on fresh shots rejects at a family-wise &alpha; = {alpha:g}, shared by Holm&ndash;Bonferroni over {over}."),
-             (f"Cuts the LFR by {bar:.0%} or more", "On seed A alone, and on seeds A and B pooled."),
-             ("Replicates on seed B", f"The same paired test on a second set of fresh shots rejects at &alpha; = {ALPHA_B:g}.")]
-    if margin is not None:
-        steps.append(("Holds in each basis", f"On both seeds pooled, it fails at most {margin:.0%} more often than the "
+def rule_steps(over, rule):
+    """The conditions of a significant record under ``rule`` (evaluator/record_rule.py), as (name, text) pairs.
+    ``over`` names the family of tests."""
+    steps = [("Wins on seed A", f"A paired test on fresh shots rejects at a family-wise &alpha; = {rule.family_alpha:g}, shared by Holm&ndash;Bonferroni over {over}."),
+             (f"Cuts the LFR by {rule.bar:.0%} or more", "On seed A alone, and on seeds A and B pooled." if rule.bar_on_seed_a
+              else "On seeds A and B pooled."),
+             ("Replicates on seed B", f"The same paired test on a second set of fresh shots rejects at &alpha; = {rule.replication_alpha:g}.")]
+    if rule.basis_margin is not None:
+        steps.append(("Holds in each basis", f"On both seeds pooled, it fails at most {rule.basis_margin:.0%} more often than the "
                                              "reigning record in the X basis, and in the Z basis."))
     return steps
 
@@ -101,8 +102,8 @@ def _pct(x):
     return "-" if x is None else f"{x:.1%}"
 
 
-def claim_marks(row, v, steps, bar=EFFECT_BAR):
-    """How a claim did on each of ``steps``: (True, False or None where it was not judged, detail).
+def claim_marks(row, v, steps, rule):
+    """How a claim did on each of ``steps``, which are ``rule``'s: (True, False or None where it was not judged, detail).
 
     ``row`` is the task's seed-A row of the envelope and ``v`` its verdict (evaluate.py, stage_a_rows and seed_b)."""
     tested = "wins" in row  # otherwise no paired test ran: a DNF, a time over the limit or an early stop
@@ -112,12 +113,12 @@ def claim_marks(row, v, steps, bar=EFFECT_BAR):
     detail = f"{_pct(cut)} on seed A" + (f", {_pct(both)} on both" if both is not None else "") if tested else ""
     if not tested:
         second = None
-    elif cut is None or cut < bar:
+    elif cut is None or (rule.bar_on_seed_a and cut < rule.bar):
         second = False
     else:
-        second = None if both is None else both >= bar  # undecided without seed B
+        second = None if both is None else both >= rule.bar  # undecided without seed B
     p_b = v.get("p_seed_b")
-    marks = [first, (second, detail), (None, "") if p_b is None else (p_b <= ALPHA_B, f"p = {p_b:.2g}")]
+    marks = [first, (second, detail), (None, "") if p_b is None else (p_b <= rule.replication_alpha, f"p = {p_b:.2g}")]
     if len(steps) > 3:
         pb = v.get("per_basis")
         marks.append((None, "") if not pb else (bool(pb["met"]), ", ".join(
@@ -133,20 +134,26 @@ def claim_flow(env, task, terms):
         return ""
     names = [n for n in env.get("family") or [] if categories.category_of(n) == categories.category_of(task)]
     over = f"{len(names)} ranked tasks" if names else "the ranked tasks"
-    bar = env.get("bar", EFFECT_BAR)
-    # The envelope says whether the per-basis condition was part of the rule it was judged by.
-    margin = env.get("basis_margin", (v.get("per_basis") or {}).get("margin"))
-    steps = rule_steps(over, env.get("family_alpha", FAMILY_ALPHA), bar, margin)
+    rule = record_rule.recorded(env)
+    if rule.basis_margin is None:  # the verdict names it too
+        rule = rule._replace(basis_margin=(v.get("per_basis") or {}).get("margin"))
+    steps = rule_steps(over, rule)
     won = bool(v.get("significant_record"))
-    marks = claim_marks(row, v, steps, bar)
+    marks = claim_marks(row, v, steps, rule)
     # A claim can also end without failing a step: a DNF, the time limit, a validity check or an early stop.
     why = "" if won or any(ok is False for ok, _ in marks) else html.escape(str(v.get("reason") or v.get("note") or ""))
     return rule_flow(steps, terms, "Significant record" if won else "Not a significant record", marks, won, why)
 
 
-def margin_in_force(version):
-    """The per-basis margin of a suite version, or None before 0.2."""
-    return BASIS_MARGIN if categories.in_force(version) else None
+def small_cuts(rule):
+    """What the effect-size bar means for a decoder whose true reduction is exactly the bar."""
+    bar = f"{rule.bar:.0%}"
+    if rule.bar_on_seed_a:
+        return (f"Because seed A requires an observed cut of at least {bar} (and seeds A and B pooled also {bar}), a decoder "
+                f"whose true reduction is exactly {bar} succeeds at most 37.5% of the time, at any budget.")
+    return (f"Because the cut observed on seeds A and B pooled must be at least {bar}, a decoder whose true reduction is "
+            f"exactly {bar} succeeds at most half of the time, at any budget. On most tasks the budget is the tighter "
+            "limit, and improvements of a few percent are not reliably detected.")
 
 
 # --- The glossary -------------------------------------------------------------------------------------------------
@@ -185,7 +192,7 @@ def glossary(board):
          "record fails and the claimant gets right, and a loss is the reverse."),
         ("holm", "Holm–Bonferroni", "A correction that makes a test stricter when several tasks are tested together, so "
          "that luck on one of them does not make a record.",
-         f"The chance of any false rejection on seed A stays at most {FAMILY_ALPHA:g} over {family_text(board['tasks'])}."),
+         f"The chance of any false rejection on seed A stays at most {rule_in_force(board).family_alpha:g} over {family_text(board['tasks'])}."),
         ("mde", "Minimum detectable effect (MDE)", "The smallest true cut in LFR that becomes a significant record with "
          f"{POWER:.0%} probability.", "The task pages call it the smallest detectable improvement. It is for information "
          "only. <a href='faq.html#minimum-detectable-effect'>More in the FAQ</a>."),
