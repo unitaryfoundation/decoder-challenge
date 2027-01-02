@@ -1,6 +1,7 @@
 """Bookkeeping for an official run: what to run before it starts, and what to record after.
 
     python evaluator/official.py prepare --candidate DIR --id ID --commit SHA --out PLAN.json [--rerun] [--unclaimed]
+        [--claim-tasks "TASK ..."]
     python evaluator/official.py shared  --candidates DIR --entries "PR:SHA:ID ..."   # the plan of a shared run
     python evaluator/official.py shared-ready --plan SHARED.json --artifacts FILE --branches FILE --run-id N
     python evaluator/official.py stage-b --plan PLAN.json --stage-a stage-a.json   # prints a job matrix
@@ -33,6 +34,9 @@
   The job matrices hold one job per task and shard (plan ``shards``).
   --unclaimed says the run is outside the queue of claiming runs: prepare
   refuses it for an entry that claims a task, and for a baseline.
+  --claim-tasks, with --rerun, claims records for a merged entry whose
+  submission.json claims none (claimed_later). Everything else is as for any
+  claim: fresh seeds, every shard, and one of each author's attempts.
   From suite version 0.2, plan ``own_records`` lists the unclaimed tasks whose
   reigning record is the entry itself: one decode serves both (own_records).
   In the 1x time category a baseline gets fewer shards, unless it holds the
@@ -248,6 +252,36 @@ def shard_count(suite, task, claimed, baseline, holds_record):
     return categories.baseline_shards(suite, task)
 
 
+def claimed_later(args, d, sub, tasks, ledger, tree):
+    """The tasks this run claims: those of submission.json or, for a merged entry that claims none there, those of
+    --claim-tasks (issue #377).
+
+    The entry cannot be edited once its result is on main, and the same decoder under a new id is a duplicate, so
+    its author asks for the rerun instead. It must be the directory main holds and the result was made with. The
+    rerun replaces that result. So an entry that won a record this way is not run again, and one that claimed
+    without winning must claim the same tasks again: a run never drops a claim from the entry's page."""
+    sid, own = args.id, sub.get("claims", [])
+    asked = None if args.claim_tasks is None else args.claim_tasks.split()
+    if asked is not None:
+        if not asked or len(set(asked)) != len(asked) or not set(asked) <= set(tasks):
+            raise SystemExit("--claim-tasks: name one or more of the entry's tasks, each once: " + " ".join(tasks))
+        if not args.rerun or args.unclaimed or sub.get("baseline") or own:
+            raise SystemExit("--claim-tasks is for the --rerun of an entry that is not a baseline and whose "
+                             "submission.json claims no task, without --unclaimed")
+        on_main, rec = SUBMISSIONS / sid, load(BOARD / "results" / f"{sid}.json", {})
+        if not on_main.is_dir() or not tree == tree_sha256(on_main) == rec.get("submission_tree_sha256"):
+            raise SystemExit(f"--claim-tasks: submissions/{sid}/ must be merged, and unchanged since its official result")
+    if args.rerun and not own:
+        rows = [r for r in ledger if r.get("submission_id") == sid and r.get("submission_tree_sha256") == tree]
+        if any(r.get("significant_records") for r in rows):
+            raise SystemExit(f"{sid} won a record when it was rerun with a claim: another rerun would replace that result")
+        dropped = [t for t in (rows[-1]["claims"] if rows else []) if t not in (asked or [])]
+        if dropped:
+            raise SystemExit(f"{sid} claimed {', '.join(dropped)} in an earlier rerun, which this one would replace: "
+                             "name them in --claim-tasks too")
+    return own if asked is None else [t for t in tasks if t in asked]
+
+
 def own_records(d, sub, tasks, claims):
     """The tasks whose reigning record, in the entry's regime, is the entry itself, from suite version 0.2.
 
@@ -396,20 +430,24 @@ def cmd_prepare(args):
     ledger = load(BOARD / "attempts.json", {"attempts": []})["attempts"]
     authors = [a.strip().lower() for a in sub["authors"]]
     tree = tree_sha256(d)
-    protocol = owed_fresh_pair(ledger, args.id, tree, claims, versions)
+    protocol = owed_fresh_pair(ledger, args.id, tree, tasks, versions)
     if protocol and args.rerun:
         raise SystemExit(f"{args.id} is owed a fresh seed pair: that run is the same attempt and takes no --rerun")
     if not protocol:
         # An owed fresh seed pair runs an id whose result is on main by design: publish appends to it.
         check_not_recorded(d, args.id, args.rerun)
+        claims = claimed_later(args, d, sub, tasks, ledger, tree)
+    if protocol and args.unclaimed:
+        raise SystemExit(f"--unclaimed: {args.id} is owed a fresh seed pair, which claims its tasks: start it again "
+                         "without the unclaimed input")
     if protocol:
         # The same attempt, so the cap is not checked again. Only the owed tasks are run and claimed:
         # the attempt's settled tasks keep the first run's result (publish appends, never replaces).
-        claims = tasks = [t for t in claims if t in protocol["tasks"]]
+        claims = tasks = [t for t in tasks if t in protocol["tasks"]]
         print(f"a fresh-seed-pair rerun of {protocol['attempt_run_url']} on {', '.join(claims)}: "
               "the same attempt", file=sys.stderr)
     # The rerun of an entry merged before the freeze costs its authors nothing: publish marks its ledger row.
-    free = args.rerun and replaces_a_draft(d, args.id, suite)
+    free = args.rerun and args.claim_tasks is None and replaces_a_draft(d, args.id, suite)
     for task in ([] if protocol or free else claims):
         for a in authors:
             if early_stop.attempts_used(ledger, a, task, versions[task]) >= MAX_ATTEMPTS:
@@ -495,7 +533,7 @@ def stops_early(plan, results):
     return early_stop.stopped(plan, decodes)
 
 
-def owed_fresh_pair(ledger, sid, tree, claims, versions):
+def owed_fresh_pair(ledger, sid, tree, tasks, versions):
     """The fresh seed pair the ledger owes this submission, as the plan's ``protocol_rerun``, or None.
 
     RULES.md: a claim whose reigning record stayed DNF is rerun on a fresh seed pair, under the same
@@ -508,7 +546,7 @@ def owed_fresh_pair(ledger, sid, tree, claims, versions):
         return None
     row = rows[-1]
     owed = row["fresh_seed_pair"]
-    if (row.get("submission_tree_sha256") != tree or not set(owed) <= set(claims)
+    if (row.get("submission_tree_sha256") != tree or not set(owed) <= set(tasks)
             or any(row_version(row, t) != versions[t] for t in owed)):
         return None
     rec = load(BOARD / "results" / f"{sid}.json", None)
@@ -823,6 +861,8 @@ def main(argv=None):
                    help="a deliberate rerun of an id whose result is on main (a maintainer's dispatch input only)")
     p.add_argument("--unclaimed", action="store_true",
                    help="the run is outside the queue of claiming runs: refuse an entry that claims a task")
+    p.add_argument("--claim-tasks", metavar="TASKS", help="with --rerun: the tasks, separated by spaces, on which a "
+                   "merged entry that claims none in submission.json now claims a record")
     p.add_argument("--shared", metavar="JSON", help="the entry takes part in a shared run: {task: {id, result}} of the "
                    "reigning records that another entry of it decodes (shared)")
     p = sub.add_parser("shared")

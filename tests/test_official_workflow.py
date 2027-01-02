@@ -854,7 +854,7 @@ def test_the_rerun_override_is_a_maintainer_input_off_by_default():
     assert "RERUN: ${{ inputs.rerun }}" in job("prepare")
 
 
-def run_plan(tmp_path, rerun, unclaimed="false", **fields):
+def run_plan(tmp_path, rerun, unclaimed="false", claim_tasks="", **fields):
     sub = ROOT / "submissions" / "baseline-bplsd0"
     cand = tmp_path / "candidate" / "submissions" / "my-decoder"
     shutil.copytree(sub, cand)
@@ -867,7 +867,8 @@ def run_plan(tmp_path, rerun, unclaimed="false", **fields):
     (tmp_path / "evaluator").symlink_to(ROOT / "evaluator")
     out = tmp_path / "out"
     out.write_text("")
-    env = dict(os.environ, SID="my-decoder", SHA="ab" * 20, RERUN=rerun, UNCLAIMED=unclaimed, GITHUB_OUTPUT=str(out))
+    env = dict(os.environ, SID="my-decoder", SHA="ab" * 20, RERUN=rerun, UNCLAIMED=unclaimed, CLAIM_TASKS=claim_tasks,
+               GITHUB_OUTPUT=str(out))
     p = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step_script("- id: plan")], env=env, cwd=tmp_path,
                        capture_output=True, text=True)
     return p, out.read_text()
@@ -888,6 +889,14 @@ def test_the_plan_step_passes_the_rerun_input_and_logs_it(tmp_path):
     # my-decoder has no result on main, so prepare refuses the rerun, and the step fails.
     assert p.returncode != 0 and "no result to rerun" in p.stderr
     assert "::warning::the rerun input is set" in p.stdout and "matrix=" not in out
+
+
+def test_the_plan_step_passes_the_tasks_a_merged_entry_now_claims(tmp_path):
+    p, out = run_plan(tmp_path, "false", claim_tasks="a $(touch x) b")
+    # Passed on as one argument, and read by prepare alone.
+    assert p.returncode != 0 and "--claim-tasks: name one or more of the entry's tasks" in p.stderr and "matrix=" not in out
+    assert not (tmp_path / "x").exists()
+    assert "CLAIM_TASKS: ${{ inputs.claim_tasks }}\n" in job("prepare") and WF.count("inputs.claim_tasks") == 1
 
 
 @pytest.mark.parametrize("unclaimed", ["true", ""])

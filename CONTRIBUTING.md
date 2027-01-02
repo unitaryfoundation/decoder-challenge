@@ -221,6 +221,15 @@ GitHub starts no workflow on `pull_request_target` for a pull request opened wit
 
 When a run moves a reigning record, merge the submission's pull request first, unchanged since the evaluated commit, then the results pull request ([`RULES.md`](RULES.md), "What a result is bound to"). Then close and reopen the results pull request, unless its checks started after that merge and passed. Do not approve waiting runs instead: they would check it without the submission on `main`. A deliberate rerun (the `rerun` input of `official.yml`) replaces a result whose submission is already merged, so there is nothing to merge first; the new record names the run it replaces in `previous_run_url` and `previous_envelope_sha256`, and the entry page links it.
 
+**A claim on a merged entry.** The author of an entry merged without `claims` may ask for a run that claims some of its tasks. Check that the request comes from an account in the entry's `authors`, then start a rerun that names the tasks:
+
+```sh
+gh workflow run official.yml --repo unitaryfoundation/decoder-challenge --ref main -f pr_number=<n> \
+  -f commit_sha=<head of that pull request> -f submission_id=<id> -f rerun=true -f claim_tasks="<task> <task>"
+```
+
+It waits in the line of claiming runs, draws fresh seeds and counts as an attempt, also where a plain rerun would be free. `prepare` refuses it if `submissions/<id>/` has changed since its result, if `submission.json` already claims a task, or if the entry already won a record this way. The run replaces the whole result, so a second one must name the tasks of the first as well.
+
 ### The results App
 
 A GitHub App of the organization, used only by the `publish` job of `official.yml`, to push the `results/` branch and open the pull request. The job asks for a token that reaches this repository alone and ends with the job. To set it up, an organization owner:

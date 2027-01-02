@@ -96,6 +96,7 @@ Frozen from the start: the commit that set this version kept `frozen` ([#218](ht
 - A stronger baseline pinned on a task takes over the record only where a pinned baseline still holds it, never from a significant record ([#218](https://github.com/unitaryfoundation/decoder-challenge/issues/218)).
 - On `qldpc-memory.48-4-7.1x`, Relay-BP at `relay_nconv5` has taken over the first record from `relay_n3_g035_bb` under that rule. In their official runs it failed on 1.05% of its shots against 1.26%, at 0.86 times serial BP+LSD-0's time ([#381](https://github.com/unitaryfoundation/decoder-challenge/issues/381)).
 - Early stop: if an entry fails on seed A over 10% more often than the reigning record is known to, from the record's own official results, its claim on that task ends there. The record is not decoded, and the task enters the test with p = 1. An author's first three stopped claims per task and task version use no attempt, and each later one uses one. So an author can make up to six claims instead of three, and the chance of a false record per author is at most 3.0 × 10⁻³ instead of 1.5 × 10⁻³ ([#218](https://github.com/unitaryfoundation/decoder-challenge/issues/218)).
+- An entry merged without claims can claim a record later, unchanged, in a new official run that its author asks for. The run draws fresh seeds and counts as an attempt like any other claim. Before, its author had to edit the decoder to enter it again ([#377](https://github.com/unitaryfoundation/decoder-challenge/issues/377)).
 
 ### Time categories
 

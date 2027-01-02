@@ -1079,7 +1079,7 @@ def test_an_entry_that_claimed_no_record_says_so_instead_of_seeming_to_fail_the_
     assert len(rows) == 4 and [s for s, row in rows.items() if "<span class=note>no record claimed</span>" in row] == ["quiet"]
     assert "was not put to the paired test" in read(tmp_path, f"tasks/{QL}.html")
     assert "was not put to the paired test" not in read(tmp_path, f"tasks/{SURF}.html")
-    assert "quiet</a>, which claimed no record</dd>" in task_card(tmp_path, QL)
+    assert re.search(r"quiet</a>, which claimed no record: [\d,]+ shots, not put to the paired test</dd>", task_card(tmp_path, QL))
     why = "not a significant record: no record was claimed on this task, so the paired test was not run</dd>"
     assert why in read(tmp_path, "entries/quiet.html")
     for sid in ("tried", "older"):

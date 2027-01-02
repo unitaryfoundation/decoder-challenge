@@ -655,7 +655,8 @@ def leader_rows(board, name):
         if sid == leads[regime].get("id"):
             return out
         others.append(sid)
-        why = ("which claimed no record" if says_unclaimed(e, name)
+        shots = r["claimant"]["pooled"]["shots"]
+        why = (f"which claimed no record: {shots:,} shots, not put to the paired test" if says_unclaimed(e, name)
                else "not a record" if not is_record(e, name) else "a draft record, which replaces no leader" if draft
                else "a record, but not the current leader")
         return f"{out}<br>by <a href='{entry_href(sid)}'>{esc(leader_name({'id': sid}))}</a>, {why}"
