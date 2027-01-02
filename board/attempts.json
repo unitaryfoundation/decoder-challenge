@@ -120,6 +120,48 @@
    "submission_tree_sha256": "7e26c3a24cf45cdb8e7a9d8dff9e19acb7815b412b0e3d30207a8ce449bdd099",
    "protocol_reruns": [],
    "fresh_seed_pair": []
+  },
+  {
+   "submission_id": "active-coset-fast",
+   "task_version": "0.2.0",
+   "task_versions": {
+    "qldpc-memory.72-12-6.1x": "0.2.0",
+    "qldpc-memory.48-4-7.1x": "0.2.0",
+    "qldpc-memory.102-8-6.1x": "0.2.0",
+    "qldpc-memory.130-14-6.1x": "0.2.0",
+    "qldpc-memory.90-4-9.1x": "0.2.0",
+    "qldpc-memory.104-30-8.1x": "0.2.0",
+    "color-memory.37-1-7.1x": "0.2.0"
+   },
+   "label": "official",
+   "authors": [
+    "@CYBELYSIA"
+   ],
+   "claims": [
+    "qldpc-memory.72-12-6.1x",
+    "qldpc-memory.48-4-7.1x",
+    "qldpc-memory.102-8-6.1x",
+    "qldpc-memory.130-14-6.1x",
+    "qldpc-memory.90-4-9.1x",
+    "qldpc-memory.104-30-8.1x",
+    "color-memory.37-1-7.1x"
+   ],
+   "training_regime": "general",
+   "significant_records": [
+    "qldpc-memory.72-12-6.1x",
+    "qldpc-memory.48-4-7.1x",
+    "qldpc-memory.130-14-6.1x",
+    "qldpc-memory.90-4-9.1x",
+    "qldpc-memory.104-30-8.1x",
+    "color-memory.37-1-7.1x"
+   ],
+   "run_url": "https://github.com/unitaryfoundation/decoder-challenge/actions/runs/53224924797",
+   "submission_tree_sha256": "3b1ab8286c5c271952a21ac24aeb2231f1ffefadd055ed55097435db02bd661b",
+   "protocol_reruns": [],
+   "fresh_seed_pair": [],
+   "stopped_early": [
+    "qldpc-memory.102-8-6.1x"
+   ]
   }
  ]
 }
