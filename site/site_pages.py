@@ -1121,7 +1121,9 @@ def entry_page(board, sid):
     if archive_href:
         P.append(f"<p>The run's detection events, observables and per-shot failure masks are archived "
                  f"<a href='{archive_href}'>here</a> (SHA-256 <code>{esc(str(archive.get('sha256', '')))}</code>). "
-                 f"<code>python evaluator/evaluate.py rescore</code> recomputes this result from them.</p>")
+                 f"<code>python evaluator/evaluate.py rescore</code> recomputes this result from them. Newer archives "
+                 "also hold the detector error models the decoders read, in <code>models/</code>: with those you can "
+                 "run another decoder on the same shots without building the suite.</p>")
     for n, run in enumerate(e.get("fresh_seed_pair_runs") or [], 1):
         ra = run.get("arrays_archive") or {}
         ra_href, rrun = run_href(ra.get("url")), run_link(run.get("run_url"), "fresh-seed-pair run")
