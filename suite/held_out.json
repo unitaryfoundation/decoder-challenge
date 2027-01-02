@@ -1,6 +1,6 @@
 {
  "about": "The public pool of held-out codes (RULES.md, \"Held-out codes\"). From suite version 0.2, each official run of a general entry draws a few at random and reports how it does on them. Never ranked.",
- "selection": "Every CSS code of the qLDPC Code Challenge at the commit suite.json pins that is in no task and not a v0.2 candidate, has a committed memory circuit of d rounds whose circuit distance equals d in both bases, meets the limits under rule, and builds with no emlint warning. qldpc-memory takes the codes a matching decoder cannot decode, surface-memory those where every qubit is in at most two checks of each type. No decoder's results were used to choose them. The physical error rate is 0.004 for the qldpc-memory codes with checks of weight at most 6, 0.003 for those of weight 7 or 8, and 0.005 for the surface-memory codes.",
+ "selection": "Every CSS code of the qLDPC Code Challenge at the commit suite.json pins that is in no task and not a v0.2 candidate, has a committed memory circuit of d rounds whose circuit distance equals d in both bases, meets the limits under rule, and builds with no emlint warning. qldpc-memory takes the codes a matching decoder cannot decode, surface-memory those where every qubit is in at most two checks of each type. No decoder's results were used to choose them, except for the codes under `larger`. The physical error rate is 0.004 for the qldpc-memory codes with checks of weight at most 6, 0.003 for those of weight 7 or 8, and 0.005 for the surface-memory codes.",
  "rule": {
   "n": {
    "qldpc-memory": [
@@ -25,6 +25,9 @@
   "max_check_weight": 8,
   "max_mechanisms": 25000
  },
+ "larger": {
+  "qldpc-memory.112-6-8": "Above the rule's 72 qubits and 25,000 mechanisms, so that a run from v0.3 can also draw a code nearly as large as the largest ranked ones. Of ten larger codes tried, it was the one on which serial BP+LSD-0 is fast enough and still fails often enough to compare decoders (fieldnotes/2027-01-02-larger-held-out-codes.md)."
+ },
  "draw": {
   "qldpc-memory": 3,
   "surface-memory": 1
@@ -33,7 +36,7 @@
   "qldpc-memory": 200,
   "surface-memory": 1500
  },
- "budget_rule": "Shots per basis of a code under `budgets`, from the suite version named: what serial BP+LSD-0 decodes in about 1,000 s, both bases together, on the median official runner, rounded to 50, at least 100 and at most 1,000. The times were measured on another machine and scaled by four ranked codes timed on both, from 8 shots or fewer per code, so they are estimates. A code with none keeps its track's shots.",
+ "budget_rule": "Shots per basis of a code under `budgets`, from the suite version named: what serial BP+LSD-0 decodes in about 1,000 s, both bases together, on the median official runner, rounded to 50, at least 100 and at most 1,000. The times were measured on another machine and scaled by four ranked codes timed on both, from 8 shots or fewer per code, so they are estimates. The code under `larger` was timed on five official runners instead, 100 shots per basis on each. A code with none keeps its track's shots.",
  "budgets": {
   "0.3": {
    "qldpc-memory.40-2-8": 600, "qldpc-memory.40-4-8": 150, "qldpc-memory.40-6-6": 200,
@@ -48,7 +51,8 @@
    "qldpc-memory.56-2-8": 600, "qldpc-memory.56-6-8": 350, "qldpc-memory.56-14-6": 150,
    "qldpc-memory.60-4-8": 750, "qldpc-memory.60-8-6": 850, "qldpc-memory.60-18-6": 500,
    "qldpc-memory.62-10-6": 1000, "qldpc-memory.64-6-8": 500, "qldpc-memory.70-8-7": 550,
-   "qldpc-memory.70-10-6": 350, "qldpc-memory.72-6-6": 1000, "qldpc-memory.72-8-7": 900
+   "qldpc-memory.70-10-6": 350, "qldpc-memory.72-6-6": 1000, "qldpc-memory.72-8-7": 900,
+   "qldpc-memory.112-6-8": 600
   }
  },
  "reference_cap_seconds": 1800,
@@ -92,6 +96,7 @@
   {"track": "qldpc-memory", "code": "70-10-6", "p": 0.004, "redundancy": {"X": 5, "Z": 5}},
   {"track": "qldpc-memory", "code": "72-6-6", "p": 0.004, "redundancy": {"X": 2, "Z": 5}},
   {"track": "qldpc-memory", "code": "72-8-7", "p": 0.004, "redundancy": {"X": 4, "Z": 4}},
+  {"track": "qldpc-memory", "code": "112-6-8", "p": 0.004, "redundancy": {"X": 3, "Z": 3}, "starts_from": "0.3"},
   {"track": "surface-memory", "code": "64-2-8", "p": 0.005, "redundancy": {"X": 1, "Z": 1}},
   {"track": "surface-memory", "code": "81-1-9", "p": 0.005, "redundancy": {"X": 0, "Z": 0}},
   {"track": "surface-memory", "code": "82-2-9", "p": 0.005, "redundancy": {"X": 1, "Z": 1}},

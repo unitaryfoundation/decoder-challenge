@@ -86,7 +86,8 @@ def entries():
     ranked = json.loads((TASKS / "MANIFEST.json").read_text())["tasks"]
     pool, rep = json.loads(held_out.MANIFEST.read_text())["tasks"], reported.manifest()
     out = [("ranked" if t["role"] in ("scored", "reference") else "gate", t, t, ranked) for t in suite["tasks"]]
-    out += [("held_out", t, t, pool) for e in held_out.load()["codes"] for t in held_out.tasks(e)]
+    out += [("held_out", t, t, pool) for e in held_out.load()["codes"]
+            if held_out.started(e, suite["version"]) for t in held_out.tasks(e)]
     out += [("reported", n, s, rep) for e in reported.load()["tasks"] if reported.tracks_of(e, suite["version"])
             for n, s in reported.models(e)]
     return suite, out

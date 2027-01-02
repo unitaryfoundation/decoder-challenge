@@ -56,7 +56,8 @@ def test_the_bundle_holds_every_pinned_model_of_the_version_and_is_reproducible(
         for kind, ext in (("circuit", ".stim"), ("dem", ".dem")):
             assert hashlib.sha256(files[r[kind]]).hexdigest() == r[f"{kind}_sha256"] and r[kind].endswith(ext)
     ranked, pool = (json.loads((built / f).read_text())["tasks"] for f in ("MANIFEST.json", held_out.MANIFEST.name))
-    assert set(ranked) | set(pool) <= set(rows)
+    later = {t["id"] for e in held_out.load()["codes"] if not held_out.started(e, version) for t in held_out.tasks(e)}
+    assert set(ranked) | set(pool) - later <= set(rows) and not later & set(rows)
     current = [e for e in reported.load()["tasks"] if reported.tracks_of(e, version)]
     assert {t for t, r in rows.items() if r["group"] == "reported"} == {n["id"] for e in current for n, _ in reported.models(e)}
     # Shots of a mismatched task come from the other circuit, and its model never comes with the decoder's.
