@@ -120,6 +120,11 @@ on:
         required: false
         type: boolean
         default: false
+      claim_tasks:
+        description: with rerun, the tasks a merged entry without claims now claims, separated by spaces
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -231,6 +236,7 @@ jobs:
           SHA: ${{ inputs.commit_sha }}
           RERUN: ${{ inputs.rerun }}
           UNCLAIMED: ${{ inputs.unclaimed }}
+          CLAIM_TASKS: ${{ inputs.claim_tasks }}
           SHARED: ${{ inputs.shared }}
           RECORDS: ${{ inputs.records }}
         run: |
@@ -242,6 +248,9 @@ jobs:
           # Anything but an explicit false is outside the claiming queue, and must hold no claim.
           if [ "$UNCLAIMED" != "false" ]; then
             rerun+=(--unclaimed)
+          fi
+          if [ -n "$CLAIM_TASKS" ]; then
+            rerun+=(--claim-tasks "$CLAIM_TASKS")
           fi
           if [ -n "$SHARED" ]; then
             rerun+=(--shared "$RECORDS")

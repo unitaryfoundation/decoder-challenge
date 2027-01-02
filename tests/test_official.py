@@ -813,3 +813,109 @@ def test_a_claimed_task_gets_the_suites_shards_and_an_unclaimed_one_gets_one():
     plan = {"shards": {"a": 2, "b": 1}}
     assert official.shard_jobs(plan, ["a", "b"]) == [{"task": "a", "shard": 0}, {"task": "a", "shard": 1},
                                                      {"task": "b", "shard": 0}]
+
+
+# ---------------------------------------------------------------- a claim on a merged entry (--claim-tasks)
+
+def _merged_without_claims(tmp_path, board, label="official", **fields):
+    c = candidate(tmp_path, [])
+    edit(c, **fields)
+    d = c / "submissions" / "my-decoder"
+    shutil.copytree(d, official.SUBMISSIONS / "my-decoder")
+    (board / "results").mkdir()
+    (board / "results" / "my-decoder.json").write_text(json.dumps(
+        {"submission_id": "my-decoder", "run_url": "https://example.org/0", "envelope": {"label": label, "envelope_sha256": "ee" * 32},
+         "submission_tree_sha256": official.tree_sha256(d)}))
+    return c
+
+
+def _claim(c, tmp_path, tasks, *extra):
+    return prepare(c, tmp_path, "--rerun", "--claim-tasks", tasks, *extra)
+
+
+def _lost(plan):
+    return {"label": "official", "envelope_sha256": "aa" * 32, "claim": plan, "verdicts": {t: {"significant_record": False} for t in plan["tasks"]}}
+
+
+def test_a_merged_entry_can_claim_later_as_a_normal_attempt(tmp_path, board):
+    c = _merged_without_claims(tmp_path, board)
+    plan = _claim(c, tmp_path, f" {T1}  ")
+    asked = prepare(candidate(tmp_path / "b", [T1], sid="other"), tmp_path, sid="other")  # the same claim, made in submission.json
+    assert plan["claims"] == [T1] and plan["rerun"] is True and "uses_attempt" not in plan
+    assert {k: plan[k] for k in ("claims", "tasks", "shards", "leaders")} == {k: asked[k] for k in ("claims", "tasks", "shards", "leaders")}
+    rows = _publish(tmp_path, board, plan, _lost(plan), "https://example.org/1")
+    assert [r["claims"] for r in rows] == [[T1]]
+    rec = json.loads((board / "results" / "my-decoder.json").read_text())
+    assert rec["previous_run_url"] == "https://example.org/0" and rec["run_url"] == "https://example.org/1"
+    # A second rerun cannot leave out the claim that the first one made, and counts again, up to the cap.
+    for args in (("--rerun",), ("--rerun", "--claim-tasks", T2)):
+        with pytest.raises(SystemExit, match=f"claimed {T1} in an earlier rerun"):
+            prepare(c, tmp_path, *args)
+    assert _claim(c, tmp_path, f"{T2} {T1}")["claims"] == [t for t in plan["tasks"] if t in (T1, T2)]
+    for n in (2, 3):
+        rows = _publish(tmp_path, board, plan, _lost(plan), f"https://example.org/{n}")
+    assert len(rows) == 3
+    with pytest.raises(SystemExit, match="all 3"):
+        _claim(c, tmp_path, T1)
+
+
+def test_a_later_claim_is_never_free(tmp_path, board):
+    c = _merged_without_claims(tmp_path, board, label="draft")
+    _set_frozen(True)
+    assert prepare(c, tmp_path, "--rerun")["uses_attempt"] is False  # the plain rerun of a draft result is
+    assert "uses_attempt" not in _claim(c, tmp_path, T1)
+
+
+def test_a_record_won_by_a_later_claim_is_not_rerun(tmp_path, board):
+    c = _merged_without_claims(tmp_path, board)
+    plan = _claim(c, tmp_path, T1)
+    env = dict(_lost(plan), verdicts={T1: {"significant_record": True}})
+    _publish(tmp_path, board, plan, env, "https://example.org/1")
+    assert json.loads((board / "leaders.json").read_text())["leaders"][f"{T1}|general"]["id"] == "my-decoder"
+    for args in (("--rerun",), ("--rerun", "--claim-tasks", f"{T1} {T2}")):
+        with pytest.raises(SystemExit, match="won a record when it was rerun"):
+            prepare(c, tmp_path, *args)
+
+
+def test_a_later_claim_can_be_owed_a_fresh_seed_pair(tmp_path, board):
+    c = _merged_without_claims(tmp_path, board)
+    plan = _claim(c, tmp_path, f"{T1} {T2}")
+    _publish(tmp_path, board, plan, dict(_lost(plan), fresh_seed_pair_tasks=[T2]), "https://example.org/1")
+    again = prepare(c, tmp_path)
+    assert again["claims"] == again["tasks"] == [T2] and again["protocol_rerun"]["tasks"] == [T2]
+    with pytest.raises(SystemExit, match="owed a fresh seed pair, which claims its tasks"):
+        prepare(c, tmp_path, "--unclaimed")
+    with pytest.raises(SystemExit, match="takes no --rerun"):
+        _claim(c, tmp_path, T2)
+
+
+@pytest.mark.parametrize("tasks", ["", "surface-memory.49-1-7", "nonsense", f"{T1} {T1}"])
+def test_a_later_claim_names_tasks_of_the_entry(tmp_path, board, tasks):
+    c = _merged_without_claims(tmp_path, board)
+    with pytest.raises(SystemExit, match="name one or more of the entry's tasks"):
+        _claim(c, tmp_path, tasks)
+
+
+def test_a_later_claim_is_refused_where_it_does_not_apply(tmp_path, board):
+    c = _merged_without_claims(tmp_path, board)
+    with pytest.raises(SystemExit, match="without --unclaimed"):
+        _claim(c, tmp_path, T1, "--unclaimed")
+    with pytest.raises(SystemExit, match="already on main"):
+        prepare(c, tmp_path, "--claim-tasks", T1)
+    for fields in ({"claims": [T1]}, {"baseline": True}):
+        other = tmp_path / next(iter(fields))
+        shutil.copytree(c, other)
+        edit(other, **fields)
+        with pytest.raises(SystemExit, match="submission.json claims no task"):
+            _claim(other, tmp_path, T1)
+    # Changed since its result, in the candidate, on main or in both.
+    d, on_main = c / "submissions" / "my-decoder", official.SUBMISSIONS / "my-decoder"
+    (d / "helper.py").write_bytes(b"x = 1\n")
+    with pytest.raises(SystemExit, match="unchanged since its official result"):
+        _claim(c, tmp_path, T1)
+    (on_main / "helper.py").write_bytes(b"x = 1\n")
+    with pytest.raises(SystemExit, match="unchanged since its official result"):
+        _claim(c, tmp_path, T1)
+    shutil.rmtree(on_main)
+    with pytest.raises(SystemExit, match="must be merged"):
+        _claim(c, tmp_path, T1)
