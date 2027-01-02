@@ -634,6 +634,7 @@ def cmd_preflight(args, out):
                         "--draft-seed", PREFLIGHT_SEED, "--claimant-only", "--out", res])
         summary["tasks"][task] = row = task_summary(res / f"{task}.A" / "result.json", task, s, args.shots, tgt.get(task),
                                                     plan["training_regime"])
+        row["other_category"] = other_category(s, task, plan["tasks"], row.get("nominal_multiple"))
         if code != 0 or (row.get("dnf") and not row.get("timed_out")):
             failed = True
     summary["ok"] = not failed
@@ -673,11 +674,36 @@ def task_summary(path, task, s, shots, target, regime):
         else:
             proj = row["wall_seconds"] * full / shots
         row.update(full_shots_per_basis=full, draft_cap_seconds=cap, projected_seconds=round(proj, 1),
-                   within_draft_cap=proj <= cap)
+                   within_draft_cap=proj <= cap,
+                   nominal_multiple=round(proj / cap * (limits["mean_limit"] or limits["multiplier"]), 2))
     if target:
         lead = target["leaders"].get(regime) or {}
         row["reigning_record"] = {"name": lead.get("name"), "lfr": lead.get("lfr")}
     return row
+
+
+def other_category(s, task, entered, multiple):
+    """The same task in the other time category, if a decoder at this multiple of serial BP+LSD-0's time fits it and the
+    entry does not name it, else None. Each category has its own record (RULES.md, "Time categories")."""
+    import categories
+
+    if not multiple:
+        return None
+    base, here = categories.split(task)
+    for name in categories.ranked(s):
+        if name not in entered and categories.task_of(name) == base and categories.category_of(name) != here:
+            limits = categories.CATEGORIES[categories.category_of(name)]
+            if multiple <= (limits["mean_limit"] or limits["multiplier"]):
+                return name
+    return None
+
+
+def say_other_category(out, row, multiple):
+    """Tell the author of an entry that fits both time categories, and names one, about the other."""
+    if name := row.get("other_category"):
+        out.say(f"  at about {multiple:.2f}x serial BP+LSD-0's time this decoder also fits {name}, which the entry does not "
+                "name.", "  It has a record of its own. To enter it now, add it to task_ids; later, file the same decoder under "
+                "a new id.")
 
 
 def print_preflight(out, sm):
@@ -702,6 +728,7 @@ def print_preflight(out, sm):
                      f"{r['full_shots_per_basis']} shots/basis vs nominal cap {r['draft_cap_seconds']:,} s"
                      + ("" if r["within_draft_cap"] else "  OVER"))
         out.say(line)
+        say_other_category(out, r, r.get("nominal_multiple"))
     out.say("preflight " + ("passed" if sm["ok"] else "FAILED"))
 
 
@@ -999,6 +1026,8 @@ def run_bench(args, out, work):
         for role in ("claimant", "opponent"):
             proj = row["time"][role]["projected_seconds"]
             row["time"][role]["vs_serial_bplsd0"] = round(proj / base, 2) if proj and base else None
+        row["other_category"] = other_category(s, task, {*tasks, *(t.split("@", 1)[0] for t in sub["task_ids"])},
+                                               row["time"]["claimant"]["vs_serial_bplsd0"])
         if row["dnf"]:
             ok = False
         if {"claimant", "opponent"} & set(row["dnf"]):
@@ -1088,6 +1117,7 @@ def print_bench(out, sm):
                 over = f"  OVER THE {what.upper()}" if role == "claimant" and t["vs_serial_bplsd0"] > limit else ""
                 out.say(f"  {role:<9} {t['wall_seconds']:.1f} s here{timed}; at the full budget about {t['vs_serial_bplsd0']:.2f}x "
                         f"serial BP+LSD-0 (the {what} is {limit:g}x){over}")
+        say_other_category(out, r, r["time"]["claimant"]["vs_serial_bplsd0"])
         if r.get("record_chance"):
             c, chances = r["record_chance"], True
             out.say(f"  chance of a significant record: {c['low']:.0%} to {c['high']:.0%} ({c['observed']:.0%} if the true "

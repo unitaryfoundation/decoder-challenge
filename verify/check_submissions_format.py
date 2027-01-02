@@ -22,12 +22,13 @@ given with --files), this checks:
   at most MAX_MODULE_BYTES, with at most MAX_MODULES_BYTES of modules in
   total, and weights (.npz, .safetensors) of at most
   MAX_WEIGHTS_BYTES in total, each structurally valid (weights_format.py: no
-  pickled or object arrays, no zip bombs, exact byte lengths). The decoder
-  module must parse with ``ast`` and bind the named attribute at its top level.
+  pickled or object arrays, no zip bombs, exact byte lengths). Every module
+  must parse and hold none of the calls source_checks.py refuses, and the
+  decoder module must bind the named attribute by name at its top level.
 
-Submission code is never imported or executed here: ``ast.parse`` only reads
-it. The layout (one flat directory, no other file type, regular files only) is
-the scope check's, and authors and the baseline flag are the authorship
+Submission code is never imported or executed here: source_checks.py only
+parses it. The layout (one flat directory, no other file type, regular files
+only) is the scope check's, and authors and the baseline flag are the authorship
 check's. ``--fix`` rewrites an envelope in canonical form.
 
     python3 verify/check_submissions_format.py                          # added vs origin/main
@@ -40,7 +41,6 @@ only.
 """
 
 import argparse
-import ast
 import hashlib
 import json
 import os
@@ -53,6 +53,7 @@ sys.path.insert(0, os.path.join(ROOT, "evaluator"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import categories  # noqa: E402  the trusted checkout's own, as the rest of these checks
 import envelope_schema  # noqa: E402
+import source_checks  # noqa: E402
 from check_result_bindings import tree_sha256  # noqa: E402
 import weights_format  # noqa: E402
 
@@ -172,23 +173,6 @@ def _no_duplicate_keys(pairs):
     return dict(pairs)
 
 
-def top_level_names(tree):
-    """Names a module binds at its top level, or None when a star import makes them unknowable."""
-    names = set()
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            names.add(node.name)
-        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
-                names.update(n.id for n in ast.walk(target) if isinstance(n, ast.Name))
-        elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            for alias in node.names:
-                if alias.name == "*":
-                    return None
-                names.add(alias.asname or alias.name.split(".")[0])
-    return names
-
-
 def module_problem(name, data):
     """None when ``data`` is a plain-text Python source within the cap, else a short reason."""
     if len(data) > MAX_MODULE_BYTES:
@@ -202,9 +186,10 @@ def module_problem(name, data):
     return None
 
 
-def envelope_problems(env, sub_id, files, tasks, in_force, judged=False):
-    """Every decoder rule ``env`` breaks, given the directory's {name: bytes}, the ranked task names, the suite
-    version in force and whether the entry has its official result."""
+def envelope_problems(env, sub_id, files, bound, tasks, in_force, judged=False):
+    """Every decoder rule ``env`` breaks, given the directory's {name: bytes}, the names each module that
+    parses binds at its top level, the ranked task names, the suite version in force and whether the entry has its
+    official result."""
     out = [f"submission.json: {m}" for m in envelope_schema.errors(env, envelope_schema.load())]
     if out:
         return out
@@ -260,15 +245,8 @@ def envelope_problems(env, sub_id, files, tasks, in_force, judged=False):
         out.append(f"artifact.path must be {module!r}, the decoder module")
     elif env["artifact"]["sha256"].lower() != hashlib.sha256(files[module]).hexdigest():
         out.append(f"artifact.sha256 is not the SHA-256 of {module}")
-    if module_problem(module, files[module]) is None:
-        try:
-            tree = ast.parse(files[module].decode("utf-8"), filename=module)
-        except (SyntaxError, ValueError) as e:
-            out.append(f"{module} does not parse: {e}")
-        else:
-            names = top_level_names(tree)
-            if names is not None and attr not in names:
-                out.append(f"{module} binds no top-level {attr!r}")
+    if module in bound and attr not in bound[module]:
+        out.append(f"{module} binds no top-level {attr!r} by name (a star import does not count)")
     return out
 
 
@@ -286,13 +264,15 @@ def check_dir(path, tasks, in_force=None, results=RESULTS):
     modules = [n for n in files if n.endswith(".py")]
     if not modules:
         out.append("no .py module; a submission is a decoder in pure Python")
-    for name in modules:
-        why = module_problem(name, files[name])
-        if why:
-            out.append(why)
+    unreadable = [why for name in modules if (why := module_problem(name, files[name]))]
+    out += unreadable
     code = sum(len(files[n]) for n in modules)
     if code > MAX_MODULES_BYTES:
         out.append(f"modules total {code:,} bytes, over the {MAX_MODULES_BYTES:,}-byte cap for a submission's code")
+    bound = {}
+    if not unreadable and code <= MAX_MODULES_BYTES:  # parse only plain text within the caps
+        found, bound = source_checks.check(path, modules)
+        out += [f"{name} {why}" for name in modules for why in found.get(name, [])]
     weights = sum(len(b) for n, b in files.items() if n.endswith(WEIGHTS_SUFFIXES))
     if weights > MAX_WEIGHTS_BYTES:
         out.append(f"weights total {weights:,} bytes, over the {MAX_WEIGHTS_BYTES:,}-byte cap")
@@ -314,7 +294,8 @@ def check_dir(path, tasks, in_force=None, results=RESULTS):
     why = form_problem(text)
     if why:
         out.append(f"{ENVELOPE_FILE} is not in canonical form: {why}")
-    return out + envelope_problems(env, sub_id, files, tasks, in_force or suite_version(), has_result(path, results))
+    return out + envelope_problems(env, sub_id, files, bound, tasks, in_force or suite_version(),
+                                   has_result(path, results))
 
 
 def fix_dir(path):
