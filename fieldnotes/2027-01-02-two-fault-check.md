@@ -33,7 +33,7 @@ faults come up by their probability. The table gives wrong answers in the X / Z 
 | | `relaybp`, `relay_nconv5`, `relay_n3_g035_bb` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
 | `[[36,4,6]]` | `bplsd`, `bposd` | 0 / 0 | 0 / 0 | 0 / 1 | 0 / 0 |
 | | `vibelsd`, `relaybp`, `relay_nconv5`, `relay_n3_g035_bb` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
-| `[[72,12,6]]` | PENDING jobs 902, 903 | | | | |
+| `[[72,12,6]]` | `bplsd`, `bposd`, `vibelsd`, `relaybp`, `relay_nconv5`, `relay_n3_g035_bb` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
 | `[[25,1,5]]` | `bplsd` | 1 / 3 | 0 / 0 | 8 / 5 | 3 / 0 |
 | | `ebp_pymatching` | 1 / 2 | 0 / 0 | 6 / 3 | 2 / 0 |
 | | `beliefmatching` | 1 / 3 | 0 / 1 | 6 / 4 | 2 / 0 |
@@ -61,6 +61,8 @@ It does hardly better than always predicting no flip.
 
 Two faults at once, drawn by their probability, 500 shots per basis, with the same 98% bar. The worst decoder here made one mistake in 500 on
 such shots, and the bar allows ten. The gate's usual 50 shots would be too few: they allow one mistake.
+
+The slowest case here was `relaybp` on `[[72,12,6]]`: about 9 CPU minutes for the 1,000 shots, on a busy local machine. The other decoders took 4.5 minutes or less.
 
 ## Limits
 
