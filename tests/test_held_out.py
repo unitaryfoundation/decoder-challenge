@@ -7,6 +7,7 @@ import random
 import re
 import shutil
 import sys
+import tarfile
 
 import numpy as np
 import pytest
@@ -220,7 +221,7 @@ def adjudicate(root, checks=True, drawn=(CODE,), **more):
     return json.loads((results / "envelope.json").read_text())
 
 
-def test_a_held_out_result_is_reported_archived_and_rescored(tiny, capsys):
+def test_a_held_out_result_is_reported_archived_and_rescored(tiny, monkeypatch, capsys):
     d = decode(tiny)
     r = json.loads((d / "result.json").read_text())
     own, ref = r["decoders"]["claimant"], r["decoders"]["reference"]
@@ -240,6 +241,37 @@ def test_a_held_out_result_is_reported_archived_and_rescored(tiny, capsys):
     assert json.loads(capsys.readouterr().out)["arrays_checked"] == 8  # two arrays and two masks per basis
     rescore = ["rescore", "--archive", str(tiny / "a.tar.gz"), "--envelope", str(results / "envelope.json")]
     assert evaluate.main(rescore) == 0, capsys.readouterr().out
+
+    # That archive has no error models, as every one before they were kept. One that has them re-scores too.
+    monkeypatch.setattr(official, "TASKS", tiny / "tasks")
+    (tiny / "tasks" / "MANIFEST.json").write_text('{"tasks": {}}')
+    official.main(["models", "--results", str(results), "--out", str(results)])
+    official.main(["archive", "--results", str(results), "--out", str(tiny / "a.tar.gz")])
+    with tarfile.open(tiny / "a.tar.gz") as tar:
+        index = json.load(tar.extractfile("MODELS.json"))
+        assert set(index) == {f"models/{t}.dem" for t in TIDS}
+        for name, e in index.items():
+            assert tar.extractfile(name).read() == (tiny / "tasks" / f"{e['model']}.dem").read_bytes()
+            assert e["dem_sha256"] == evaluate.sha256_bytes(tar.extractfile(name).read())
+    capsys.readouterr()
+    assert evaluate.main(rescore) == 0, capsys.readouterr().out
+    model = results / "models" / f"{TIDS[0]}.dem"
+    text = model.read_text()
+    model.write_text(text + "\n")
+    capsys.readouterr()
+    assert evaluate.main(["rescore", "--archive", str(results), *rescore[3:]]) == 1
+    assert f"is not the pinned error model of {TIDS[0]}" in capsys.readouterr().out
+    model.unlink()
+    with pytest.raises(SystemExit, match="does not hold exactly the error models"):
+        official.main(["archive", "--results", str(results), "--out", str(tiny / "b.tar.gz")])
+    capsys.readouterr()
+    assert evaluate.main(["rescore", "--archive", str(results), *rescore[3:]]) == 1
+    assert "in only one of models/ and MODELS.json" in capsys.readouterr().out
+    model.write_text(text)
+    (tiny / "tasks" / model.name).write_text(text + "\n")
+    with pytest.raises(SystemExit, match="not the pinned bytes"):
+        official.main(["models", "--results", str(results), "--out", str(results)])
+    (tiny / "tasks" / model.name).write_text(text)
 
     mask = d / "arrays" / f"{TIDS[0]}.fail-claimant.npy"
     np.save(mask, np.load(mask) ^ 1)

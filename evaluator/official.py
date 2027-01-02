@@ -9,6 +9,7 @@
     python evaluator/official.py reported --plan PLAN.json   # prints a job matrix
     python evaluator/official.py dnf     --results DIR --stage A|B [--plan PLAN.json]   # prints a job matrix
     python evaluator/official.py leader-is --results DIR --stage A|B --plan PLAN.json   # prints a job matrix
+    python evaluator/official.py models  --results DIR --out DIR   # the error models those results were decoded with
     python evaluator/official.py archive --results DIR --out ARCHIVE.tar.gz [--commit SHA]   # prints its SHA-256
     python evaluator/official.py publish --envelope ENV.json --plan PLAN.json --run-url URL \
         [--archive-url URL --archive-sha256 HEX]
@@ -57,6 +58,9 @@
   (role leader).
 - leader-is lists, after those reruns, the claimed tasks of a general entry
   whose instance_specific leader is a different entry and needs its own decode.
+- models copies the detector error model of every basis the results decoded
+  from the built suite to OUT/models/, each checked against its pin in
+  suite/*MANIFEST.json. Only jobs that have built the suite can run it.
 - archive checks every .npy array a run saved (detection events,
   observables, per-shot failure masks) against the SHA-256 its result.json
   records, and packs the run's results into one reproducible .tar.gz. The
@@ -64,7 +68,9 @@
   re-scored (evaluate.py rescore) long after the run's 30-day Actions
   artifacts expire. It first refuses a run whose jobs did not all use the
   commit of main the run picked, or used different worker images. Nothing has
-  been written yet at that point.
+  been written yet at that point. If the jobs left the error models (models/),
+  it checks that none is missing and adds MODELS.json, which gives the model
+  id and SHA-256 of each.
 - publish refuses a run whose claimed tasks have other reigning records on
   main than when it was prepared. It writes board/results/<id>.json, bound to the evaluated commit and
   tree digest and linking that archive, appends the attempt to the public
@@ -89,6 +95,7 @@ import hashlib
 import json
 import pathlib
 import re
+import shutil
 import struct
 import sys
 import tarfile
@@ -109,6 +116,7 @@ from shards import unit_name  # noqa: E402
 BOARD = ROOT / "board"
 SUBMISSIONS = ROOT / "submissions"
 SUITE = ROOT / "suite" / "suite.json"
+TASKS = ROOT / "suite" / "tasks"
 MAX_ATTEMPTS = early_stop.MAX_ATTEMPTS
 MAX_JOBS = 256  # GitHub starts no more jobs than this from one matrix
 
@@ -661,6 +669,45 @@ class _Hashing:
         self.fh.flush()
 
 
+def pinned_models():
+    """{model id: the SHA-256 of its .dem}, over the ranked, held-out and reported-only manifests."""
+    return {tid: e["dem_sha256"] for path in (TASKS / "MANIFEST.json", held_out.MANIFEST, reported.MANIFEST)
+            for tid, e in load(path, {"tasks": {}})["tasks"].items()}
+
+
+def decoded_models(results):
+    """The id of every model that a result under ``results`` was decoded with."""
+    return sorted({tid for p in pathlib.Path(results).glob("*/result.json")
+                   for tid in json.loads(p.read_text()).get("arrays", {})})
+
+
+def cmd_models(args):
+    pinned, out = pinned_models(), pathlib.Path(args.out) / "models"
+    tids = decoded_models(args.results)
+    for tid in tids:
+        src = TASKS / f"{tid}.dem"
+        if not src.exists() or hashlib.sha256(src.read_bytes()).hexdigest() != pinned.get(tid):
+            raise SystemExit(f"{src.name}: missing or not the pinned bytes; run suite/build.py")
+        out.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, out / src.name)
+    print(json.dumps({"models": tids}))
+
+
+def index_models(results):
+    """Write MODELS.json, {archived path: {model, dem_sha256}}, for the error models in results/models/.
+
+    A run that was started before the jobs kept them has none, and its archive gets no index."""
+    found = {f.name.removesuffix(".dem"): f for f in (results / "models").glob("*")}
+    if not found:
+        return
+    if sorted(found) != decoded_models(results):
+        raise SystemExit("models/ does not hold exactly the error models the results were decoded with: "
+                         f"{sorted(set(found) ^ set(decoded_models(results)))}")
+    index = {f"models/{f.name}": {"model": tid, "dem_sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
+             for tid, f in sorted(found.items())}
+    (results / "MODELS.json").write_text(json.dumps(index, indent=1) + "\n")
+
+
 def cmd_archive(args):
     results = pathlib.Path(args.results)
     mixed = check_one_evaluator(results, args.commit)
@@ -670,6 +717,7 @@ def cmd_archive(args):
     problems, n = check_arrays(results)
     if problems:
         raise SystemExit("the arrays do not match their recorded hashes:\n  " + "\n  ".join(problems))
+    index_models(results)
     # Reproducible: sorted members, no timestamps or owners, a fixed gzip header. Streamed, so a
     # large run never sits in memory whole.
     digest = hashlib.sha256()
@@ -862,6 +910,9 @@ def main(argv=None):
     p.add_argument("--results", required=True, help="the results of the held-out and reported jobs")
     for name in ("--run-url", "--archive-url", "--archive-sha256"):
         p.add_argument(name, required=True)
+    p = sub.add_parser("models")
+    p.add_argument("--results", required=True, help="the results whose models to copy")
+    p.add_argument("--out", required=True, help="the directory that gets models/")
     p = sub.add_parser("archive")
     p.add_argument("--results", required=True)
     p.add_argument("--out", required=True)
@@ -870,7 +921,7 @@ def main(argv=None):
     if args.cmd == "publish" and bool(args.archive_url) != bool(args.archive_sha256):
         ap.error("--archive-url and --archive-sha256 go together")
     {"prepare": cmd_prepare, "dnf": cmd_dnf, "leader-is": cmd_leader_is, "publish": cmd_publish,
-     "archive": cmd_archive, "stage-b": cmd_stage_b, "leader": cmd_leader, "held-out": cmd_held_out,
+     "models": cmd_models, "archive": cmd_archive, "stage-b": cmd_stage_b, "leader": cmd_leader, "held-out": cmd_held_out,
      "reported": cmd_reported, "shared": cmd_shared, "shared-ready": cmd_shared_ready,
      "extras": cmd_extras}[args.cmd](args)
 
