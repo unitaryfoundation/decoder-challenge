@@ -1083,7 +1083,7 @@ def test_the_workflow_names_a_shards_results_as_the_evaluator_does(shard, unit):
 
 
 def test_every_job_whose_decodes_are_archived_keeps_their_error_models():
-    script = step_script("name: evaluate")
+    script = step_script("- name: evaluate", "checks")
     for name, results in (("held-out", "out"), ("reported", "out"), ("final", "results")):
         part = script.split(f"  {name})\n", 1)[1].split(";;", 1)[0]
         assert f"python evaluator/official.py models --results {results} --out out" in part, name
