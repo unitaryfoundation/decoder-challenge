@@ -470,6 +470,29 @@ def test_entry_page_shows_the_held_out_codes_and_the_board_does_not(tmp_path):
     assert "48-8-6-b" not in read(tmp_path, "index.html")
 
 
+def test_extras_show_as_not_published_until_their_own_record_arrives(tmp_path):
+    root = tree(tmp_path)
+    code = "qldpc-memory.48-8-6-b"
+    add_entry(root, "gen", {QL: task_result(QL, pooled(30))},
+              extra_env={"extras": {"held_out": [code]}, "envelope_sha256": "a" * 64})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, "entries/gen.html")
+    assert "<h2>Held-out codes</h2>" in page and "No result: not published yet" in page
+    held = {"p": 0.004, "decoders": {r: {"dnf": False, "pooled": pooled(30, 600)} for r in ("claimant", "reference")}}
+    url = "https://github.com/unitaryfoundation/decoder-challenge/releases/download/x/extras.tar.gz"
+    (root / "board" / "extras").mkdir()
+    for sha, shown in (("b" * 64, False), ("a" * 64, True)):  # of an earlier result of the entry, then of this one
+        (root / "board" / "extras" / "gen.json").write_text(json.dumps({
+            "submission_id": "gen", "envelope_sha256": sha, "held_out": {code: held},
+            "arrays_archive": {"url": url, "sha256": "c" * 64}}))
+        build.build(tmp_path / "out", root=root)
+        page = read(tmp_path, "entries/gen.html")
+        assert ("5.00% (30 / 600)" in page) is shown and ("not published yet" in page) is not shown
+        assert (url in page) is shown
+        row, = json.loads(read(tmp_path, "leaderboard.json"))["held_out"]
+        assert (row["missing"] is None) is shown
+
+
 def test_reported_only_tasks_are_on_the_entry_page_and_apart_in_the_json(tmp_path):
     root = tree(tmp_path)
     def result(name, claimant, **more):
@@ -636,6 +659,26 @@ def test_multi_author_attempt_count_is_max_per_author(tmp_path):
     build.build(tmp_path / "out", root=root)
     rows = {r["submission_id"]: r["attempts"] for r in json.loads(read(tmp_path, "leaderboard.json"))["entries"]}
     assert rows["a1"] == 1 and rows["b1"] == 1 and rows["ab2"] == 2
+
+
+def test_the_attempts_page_shows_what_each_author_has_left(tmp_path):
+    root = tree(tmp_path)
+    version = site_data.categories.task_version(json.loads((root / "suite" / "suite.json").read_text()), SURF)
+
+    def row(sid, authors, **extra):
+        return {"submission_id": sid, "task_version": version, "label": "official", "authors": authors, "claims": [SURF],
+                "training_regime": "general", "significant_records": [], "run_url": "https://example.org/r", **extra}
+
+    (root / "board" / "attempts.json").write_text(json.dumps({"attempts": [
+        row("a1", ["@Alice"]), row("a2", ["@alice", "@bob"]), row("a3", ["@bob"], stopped_early=[SURF]),
+        row("c1", ["@carol"], label="draft"), row("d1", ["@dave"], task_version="0.0.1"),
+        row("e1", ["@erin"], uses_attempt=False)]}))
+    build.build(tmp_path / "out", root=root)
+    left = site_pages.attempts_left(site_data.load_board(root))
+    # Alice's two spellings are one author. Drafts, other task versions and free reruns count for nothing.
+    assert left == [("@Alice", SURF, 1, 3), ("@bob", SURF, 2, 2)]
+    page = read(tmp_path, "attempts.html").split("id=left", 1)[1]
+    assert "1 of 3" in page and "2 of 3" in page and "@carol" not in page
 
 
 def test_single_fault_gate_pass_rates_are_published_on_board(tmp_path):

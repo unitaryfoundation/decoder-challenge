@@ -1122,6 +1122,10 @@ def entry_page(board, sid):
             P.append(f"<p>The arrays of the attempt's {rrun} are archived <a href='{ra_href}'>here</a> "
                      f"(SHA-256 <code>{esc(str(ra.get('sha256', '')))}</code>); "
                      f"<code>rescore --run {n}</code> recomputes that run from them.</p>")
+    xa = (e.get("extras") or {}).get("arrays_archive") or {}
+    if run_href(xa.get("url")):
+        P.append(f"<p>The arrays of its held-out codes and reported-only tasks are archived "
+                 f"<a href='{run_href(xa['url'])}'>here</a> (SHA-256 <code>{esc(str(xa.get('sha256', '')))}</code>).</p>")
     if e.get("rescore"):
         P.append(rescore_line(e["rescore"]))
     checks = env.get("checks") or {}
@@ -1468,6 +1472,26 @@ def ledger_versions(row):
         or str(row.get("task_version") or "-")
 
 
+def attempts_left(board):
+    """[(author, task, attempts left, free stopped claims left)] at the tasks' current versions, for each author with a
+    claim there, counted as evaluator/official.py counts them before a run."""
+    rows = []
+    for task in categories.ranked(board["suite"]):
+        version = categories.task_version(board["suite"], task)
+        # One row per handle, whatever its capitals, in the spelling the ledger used first.
+        handles = {}
+        for a in board["attempts"]:
+            if task in (a.get("claims") or []):
+                for h in a.get("authors") or []:
+                    handles.setdefault(str(h).strip().lower(), str(h).strip())
+        for key, shown in handles.items():
+            left = early_stop.MAX_ATTEMPTS - early_stop.attempts_used(board["attempts"], key, task, version)
+            free = early_stop.free_stops_left(board["attempts"], key, task, version)
+            if (left, free) != (early_stop.MAX_ATTEMPTS, early_stop.FREE_STOPS):
+                rows.append((shown, task, max(0, left), free))
+    return sorted(rows, key=lambda r: r[0].lower())
+
+
 def attempts_page(board):
     P = _shell("Attempt ledger", "attempts.html", "Every official significant-record attempt and its outcome. Each "
                "author has at most three per task and task version, across both regimes.", board["status"], "")
@@ -1499,6 +1523,14 @@ def attempts_page(board):
         if any(a.get("stopped_early") for a in board["attempts"]):
             P.append("<p>An author's first three claims that stopped early, per task and task version, use no attempt. "
                      "Each later one uses one.</p>")
+        if left := attempts_left(board):
+            P.append("<h2 id=left>Attempts left</h2><p>On each ranked task at its current version. An author who is not "
+                     f"listed for a task has all {early_stop.MAX_ATTEMPTS} attempts there. A free stop is a claim that "
+                     "stopped early and used no attempt.</p>")
+            P.append(board_table([("Author", "Author", ""), ("Task", "Task", ""),
+                                  ("Attempts left", "Attempts left", "num"), ("Free stops left", "Free stops left", "num")],
+                                 [[authors_compact([a]), task_links([t]), f"{n} of {early_stop.MAX_ATTEMPTS}",
+                                   f"{f} of {early_stop.FREE_STOPS}"] for a, t, n, f in left], "Attempts left"))
     P.append(_close())
     return "\n".join(P)
 
