@@ -476,7 +476,7 @@ def cmd_prepare(args):
     # The held-out codes a general entry is scored on, drawn now that the submission is fixed. A fresh seed
     # pair is the same attempt, whose first run drew its codes already.
     if held_out.in_force(version) and sub["training_regime"] == "general" and not protocol:
-        plan["held_out"] = held_out.draw(plan["tracks"])
+        plan["held_out"] = held_out.draw(plan["tracks"], version)
     # The reported-only tasks, from the same version on. The first run of an attempt decoded them too.
     if held_out.in_force(version) and not protocol:
         names = reported.for_run(plan["tracks"], plan["training_regime"], categories.tasks_of(tasks), version)

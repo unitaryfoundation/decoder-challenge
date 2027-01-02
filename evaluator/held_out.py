@@ -48,6 +48,11 @@ def name(entry):
     return f"{entry['track']}.{entry['code']}"
 
 
+def started(entry, suite_version):
+    """Whether runs under this suite version can draw the code: from its `starts_from` on, such as "0.3", or from 0.2."""
+    return in_force(suite_version, tuple(map(int, entry.get("starts_from", "0.2").split("."))))
+
+
 def entry_of(code_name, pool=None):
     for e in (pool or load())["codes"]:
         if name(e) == code_name:
@@ -62,15 +67,17 @@ def tasks(entry):
             for b in ("X", "Z")]
 
 
-def draw(tracks, pool=None, rng=None):
+def draw(tracks, suite_version, pool=None, rng=None):
     """The codes one run scores: `draw[track]` distinct ones for each track the entry is on, from the
     operating system's randomness, so nobody can know them before the submission is fixed.
-    A code of the pool that has become a task since is never drawn."""
+    A code of the pool that has become a task since is never drawn, and one with `starts_from` only from that
+    suite version on."""
     pool, rng = pool or load(), rng or secrets.SystemRandom()
     named = {t["code"] for t in json.loads(SUITE.read_text())["tasks"]}
     out = []
     for track in sorted(tracks):
-        codes = sorted(name(e) for e in pool["codes"] if e["track"] == track and e["code"] not in named)
+        codes = sorted(name(e) for e in pool["codes"] if e["track"] == track and e["code"] not in named
+                       and started(e, suite_version))
         out += sorted(rng.sample(codes, pool["draw"][track])) if track in pool["draw"] else []
     return out
 

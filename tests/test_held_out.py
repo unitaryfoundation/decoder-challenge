@@ -53,7 +53,11 @@ def test_the_manifest_is_in_the_layout_the_builder_writes():
 
 def test_every_code_meets_the_rule_the_pool_states():
     rule = POOL["rule"]
+    assert set(POOL["larger"]) == {"qldpc-memory.112-6-8"}  # each with its reason
     for e in POOL["codes"]:
+        if held_out.name(e) in POOL["larger"]:
+            assert e["starts_from"] == "0.3"
+            continue
         n, _, d = (int(x) for x in re.findall(r"\d+", e["code"])[:3])
         (n0, n1), (d0, d1) = rule["n"][e["track"]], rule["d"][e["track"]]
         assert n0 <= n <= n1 and d0 <= d <= d1, e["code"]
@@ -107,21 +111,23 @@ def test_held_out_codes_are_scored_from_v0_2(version, scored):
 
 
 def test_the_draw_takes_distinct_codes_of_the_entrys_tracks_only():
-    got = held_out.draw(["qldpc-memory"], POOL)
+    got = held_out.draw(["qldpc-memory"], "0.3.0", POOL)
     assert len(set(got)) == POOL["draw"]["qldpc-memory"] and all(c.startswith("qldpc-memory.") for c in got)
-    both = held_out.draw(["surface-memory", "qldpc-memory"], POOL)
+    both = held_out.draw(["surface-memory", "qldpc-memory"], "0.3.0", POOL)
     assert len(set(both)) == sum(POOL["draw"].values())
 
 
-def test_every_code_can_be_drawn():
+@pytest.mark.parametrize("version, later", [("0.2.0", {"qldpc-memory.112-6-8"}), ("0.2.9", {"qldpc-memory.112-6-8"}),
+                                            ("0.3.0", set()), ("0.10.0", set()), ("1.0.0", set())])
+def test_every_code_can_be_drawn_from_the_version_it_starts_from(version, later):
     rng = random.Random(1)
-    seen = {c for _ in range(600) for c in held_out.draw(["qldpc-memory", "surface-memory"], POOL, rng)}
-    assert seen == {held_out.name(e) for e in POOL["codes"]}
+    seen = {c for _ in range(600) for c in held_out.draw(["qldpc-memory", "surface-memory"], version, POOL, rng)}
+    assert seen == {held_out.name(e) for e in POOL["codes"]} - later
 
 
 def test_a_code_that_became_a_task_is_not_drawn():
     pool = {"draw": {"qldpc-memory": 1}, "codes": [{"track": "qldpc-memory", "code": c} for c in ("72-12-6", "48-8-8")]}
-    assert {c for _ in range(50) for c in held_out.draw(["qldpc-memory"], pool)} == {"qldpc-memory.48-8-8"}
+    assert {c for _ in range(50) for c in held_out.draw(["qldpc-memory"], "0.2.0", pool)} == {"qldpc-memory.48-8-8"}
 
 
 def test_an_unknown_code_is_refused():

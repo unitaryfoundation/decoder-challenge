@@ -136,7 +136,7 @@ def test_the_larger_cnot_is_pinned_undecomposed_and_ranked_nowhere(models):
 
 
 def test_no_held_out_code_is_drawn_for_the_track():
-    assert held_out.draw([TRACK]) == []
+    assert held_out.draw([TRACK], "0.3.0") == []
 
 
 # ---------------------------------------------------------------- the envelope and the submission
