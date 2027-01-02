@@ -52,12 +52,13 @@
     "verify/check_size_budget.py": "c78665b443fb0f2dbb2f118f8ad36d630dca0b64a767cf4b5d4888b5a2b57da7",
     "verify/check_submission_scope.py": "32236fe2887262b5eeaa58b00e05feecee4905358dafe0a2afedeee50b2f8901",
     "verify/check_submission_tree.py": "9841a6985417b30c7e9e76b71bd63fcc42e077ea277d25026a13f09f9892fa5b",
-    "verify/check_submissions_format.py": "73f689ed0d8279c8ac938cb045034d576bdbca704af0169da4286252c2618f66",
+    "verify/check_submissions_format.py": "baaab76de24c0e0751f6af3940369c60d78b3be08eb7ea3676eedd5bb942c26f",
     "verify/check_upstream_drift.py": "36da881c0fee5b412ad25683b6c491c8af006795d6ada8b72bf6b04f9dd24979",
     "verify/check_validator_integrity.py": "dfb7774646ca49d346bd43bb265e5a38611f8bc2f7283c8a1503008a7b9bed9c",
     "verify/envelope_schema.py": "37b93f352132cb804db4254992c1461de3e0a368d07b2c557f764f8d67981605",
     "verify/pr_diagnosis_comment.py": "aac3493d72d1ec6a9d38a6cf84a3fd893cc1998b4b8a56c7959be43914417017",
     "verify/run_pr_checks.py": "d13e6e520935835643f5d5e0108814e71caaffb4b7c750b296361b5000d3f7c5",
+    "verify/source_checks.py": "69797a233177560c63fcf946305d88c8829f8173cb408b191e422cd4e9eb1939",
     "verify/suite_drift_report.py": "9c1281b17410252f3f6ad971349b38eb2165c5d23fda4913587c07e78ce0c1f1",
     "verify/weights_format.py": "af32d66a7d25b870d48d6c0a8f3049733bb5af5afce319131f6b4fcda39875ed",
     "evaluator/categories.py": "881c25dadbdc054076328c4346b5b7c2bdc0d6ab61786191093f4c5af82d45db",
@@ -95,7 +96,7 @@
     "site/site_limits.py": "02941c84dfbacce93df0dd184d31ce63eb8d1a13566542c39bb4d0285c8cd36c",
     "site/site_og_image.py": "42577b20533bb5566371cf463727dfa7dc8c04afc6fc3e7b1626d378c8897c13",
     "site/site_og_outlines.py": "1beffb3e44ae501ec522d54787f1b55d25797da60741d0e25cb4f66fd82d3c5e",
-    "site/site_pages.py": "65bae03ca9e6ee21ba1cdaad9df3bc7511e97a3bd27041a14f3f933b5670efd7",
+    "site/site_pages.py": "f761609c5e92f4a72596df27c504415358bd601b9c4c4e5e2e4281ef0087b70d",
     "site/site_refs.py": "96f99f5e5e2784303c3663a6845a5a43ec7ba4f443f8c49f73b3291af9ea71aa",
     "site/site_render.py": "1a1bf1c8cc259a9b2de900a9ccef2a29ef8fbdcade4657e922b47ccf906d8719",
     "baselines/vibelsd.py": "a4935b0ba53ea03ef414b62a644cac9e9cf06db8553406bb2ef50938b2aa6b6f",
@@ -125,7 +126,7 @@
     "freeze/sweep.py": "abaa92d982c7a03cc80a6766d1aa2fbcf27f6198edcd2ebbc9a9615cc276a6ea",
     "freeze/timing.py": "2ff5f12caf42debbba495289d3c69eda56e6327fe0978bb142ee70fd563c86ab",
     "freeze/timing_summary.py": "513f4219105c6fecfb5d0fbef6ac8bac8af2907497a028a197570139be914ea0",
-    "cli/decoder.py": "b17ab7edf37c01099aa4e2ee7c36ce273a6ac4eb700f58e02b2a84afeb08e591",
+    "cli/decoder.py": "dfaa04180edb1b4bd50a160a0f42f5f0195aef208c20c6b9bd25f9e8a63c1836",
     "cli/paired.py": "cafc6709b85922e0cb0a6cf4cb5b6166bf33066d1083f7443ba48deb2083e491"
   }
 }
