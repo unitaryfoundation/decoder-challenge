@@ -113,7 +113,8 @@ def test_a_budget_changes_only_from_the_version_it_names():
     assert {n["name"]: reported.budget(n, "0.2.0", LIVE) for n in LIVE["tasks"] if "starts_from" not in n} == {
         n["name"]: (n["shots_per_basis"], 600) for n in LIVE["tasks"] if "starts_from" not in n}
     assert {n["name"]: reported.budget(n, "0.3.0", LIVE) for n in LIVE["tasks"] if "starts_from" in n} == {
-        "uneven-known.30-4-6": (1000, 1800), "uneven-average.30-4-6": (1000, 1800)}
+        "uneven-known.30-4-6": (1000, 1800), "uneven-average.30-4-6": (1000, 1800),
+        "outliers-average.30-4-6": (1000, 1800)}
 
 
 def test_a_retired_task_leaves_new_runs_and_keeps_its_definition_and_pins():
@@ -123,7 +124,8 @@ def test_a_retired_task_leaves_new_runs_and_keeps_its_definition_and_pins():
     assert reported.for_run(tracks, "general", [], "0.2.0") == old and len(old) == 7  # v0.2 runs are as before
     for version in ("0.3.0", "0.10.0", "1.0.0"):
         assert reported.for_run(tracks, "general", [], version) == [
-            "uneven-rates.49-1-7", "low-rate.25-1-5", "uneven-known.30-4-6", "uneven-average.30-4-6"]
+            "uneven-rates.49-1-7", "low-rate.25-1-5", "uneven-known.30-4-6", "uneven-average.30-4-6",
+            "outliers-average.30-4-6"]
     # A re-score of an old result looks up each of its models here (evaluate.py, _check_archive).
     pinned, looked_up = reported.manifest(), set()
     for path in (ROOT / "board" / "results").glob("*.json"):
@@ -244,6 +246,14 @@ def test_the_two_live_uneven_qldpc_tasks_differ_only_in_what_the_decoder_knows()
         assert pinned[own["id"]]["dem_sha256"] != pinned[nominal["id"]]["dem_sha256"]
         assert "noise" not in nominal and nominal["p"] == sampled["p"] == own["p"]  # the ranked noise at the mean rate
     assert all(known[k] == average[k] for k in ("starts_from", "track", "code", "p", "shots_per_basis", "reference_cap_seconds"))
+
+
+def test_the_live_outlier_task_gives_the_decoder_the_even_model_of_the_uneven_one():
+    e, average = (reported.entry_of(f"{n}-average.30-4-6") for n in ("outliers", "uneven"))
+    pinned = reported.manifest()
+    for (nominal, sampled), (other, _) in zip(reported.models(e), reported.models(average), strict=True):
+        assert pinned[nominal["id"]]["dem_sha256"] == pinned[other["id"]]["dem_sha256"]  # the same model of even noise
+        assert pinned[sampled["id"]]["noise"] == e["sampling"]["noise"] and sampled["p"] == nominal["p"]
 
 
 def test_every_surface_baseline_reads_a_decomposed_erasure_model_and_belief_propagation_uses_the_flags():
