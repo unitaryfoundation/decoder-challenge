@@ -90,6 +90,46 @@
    "id": "paired-fault-lists",
    "submission": "submissions/paired-fault-lists",
    "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.56-6-7|general": {
+   "id": "pairlist-general",
+   "submission": "submissions/pairlist-general",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.56-6-7|instance_specific": {
+   "id": "pairlist-general",
+   "submission": "submissions/pairlist-general",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.102-8-6|general": {
+   "id": "pairlist-general",
+   "submission": "submissions/pairlist-general",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.102-8-6|instance_specific": {
+   "id": "pairlist-general",
+   "submission": "submissions/pairlist-general",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.56-6-7.1x|general": {
+   "id": "pairlist-general",
+   "submission": "submissions/pairlist-general",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.56-6-7.1x|instance_specific": {
+   "id": "pairlist-general",
+   "submission": "submissions/pairlist-general",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.102-8-6.1x|general": {
+   "id": "pairlist-general",
+   "submission": "submissions/pairlist-general",
+   "decoder": "decoder:decoder"
+  },
+  "qldpc-memory.102-8-6.1x|instance_specific": {
+   "id": "pairlist-general",
+   "submission": "submissions/pairlist-general",
+   "decoder": "decoder:decoder"
   }
  }
 }
