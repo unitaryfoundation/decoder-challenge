@@ -1,0 +1,15 @@
+{
+ "_comment": "Timing serial BP+LSD-0 on [[112,6,8]] at p = 0.004 in the worker container (issue #403), run by `freeze/scout.py --config freeze/scout_v03_112-6-8.json time`. The code is a candidate for the held-out pool of v0.3, and this sets its shots per basis by the pool's budget rule. The shots are fixed, so there is no probe: about 5 minutes of decoding a job, and about one machine-hour in all.",
+ "reference": "bplsd0",
+ "decoders": {"bplsd0": "bplsd"},
+ "timing": {
+  "repeats": 5,
+  "target_seconds": 300,
+  "shots_per_basis": {"qldpc-memory.112-6-8": {"bplsd0": 100}},
+  "rates": {"qldpc-memory.112-6-8": [0.004]},
+  "decoders": {"qldpc-memory.112-6-8": ["bplsd0"]}
+ },
+ "codes": {
+  "qldpc-memory.112-6-8": {"code": "112-6-8", "track": "qldpc-memory", "redundancy": {"X": 3, "Z": 3}}
+ }
+}
