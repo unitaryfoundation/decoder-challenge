@@ -109,7 +109,7 @@ from shards import unit_name  # noqa: E402
 BOARD = ROOT / "board"
 SUBMISSIONS = ROOT / "submissions"
 SUITE = ROOT / "suite" / "suite.json"
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = early_stop.MAX_ATTEMPTS
 MAX_JOBS = 256  # GitHub starts no more jobs than this from one matrix
 
 
