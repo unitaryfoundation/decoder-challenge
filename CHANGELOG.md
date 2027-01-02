@@ -26,6 +26,7 @@ Drafts in `suite/next.json`, with the budgets and first records proposed for the
 ### Correctness gate
 
 - A `general` entry on `qldpc-memory` passes the out-of-suite single-fault check on `[[36,4,6]]` instead of `[[30,4,6]]`, which has ranked tasks from this version on. The bar does not change ([#314](https://github.com/unitaryfoundation/decoder-challenge/issues/314)).
+- An entry also decodes shots with two faults at once, 200 to 500 per basis on one code per track, and needs 98% right in each basis. The seed is fresh for each run and published with the result. A table that lists every single fault passes the other checks and fails this one ([#395](https://github.com/unitaryfoundation/decoder-challenge/issues/395)).
 
 ### Reported-only tasks and held-out codes
 

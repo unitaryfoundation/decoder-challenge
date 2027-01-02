@@ -77,6 +77,7 @@ def world(monkeypatch, models):
     monkeypatch.setattr(evaluate, "suite", lambda: s)
     monkeypatch.setattr(evaluate, "check_manifest", lambda: None)
     monkeypatch.setattr(evaluate, "TASKS", models.path)
+    monkeypatch.setattr(evaluate, "TWO_FAULT_SINCE", (9, 0))  # the table decoder here fails it: test_two_faults.py
     monkeypatch.setattr(gate, "size", lambda t, was=gate.size: SIZES.get(t) or was(t))
 
 
