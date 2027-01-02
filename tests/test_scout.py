@@ -223,7 +223,8 @@ def load_v03(name):
 
 
 @pytest.mark.parametrize("name, tasks", [("scout_v03", V03), ("scout_v03_90-4-9", {"qldpc-memory.90-4-9": {0.0045}}),
-                                         ("scout_v03_longer", V03_LONGER)])
+                                         ("scout_v03_longer", V03_LONGER),
+                                         ("scout_v03_112-6-8", {"qldpc-memory.112-6-8": {0.004}})])
 def test_the_v03_configs_time_every_candidate_five_times(ranked, name, tasks):
     load_v03(name)
     assert not any(scout.plan(s) for s in scout.FIRST_CHUNK)
@@ -328,8 +329,9 @@ def test_the_time_per_shot_counts_the_bases_that_ran(monkeypatch, bases, shots):
 def test_the_workflow_offers_every_stage_and_the_configs_it_checks():
     text = (ROOT / ".github" / "workflows" / "scout.yml").read_text()
     assert f"options: [{', '.join(scout.STAGES)}]" in text and f"in {'|'.join(scout.STAGES)})" in text
-    for name in ("scout", "scout_ranked", "scout_color", "scout_v01", "scout_v03", "scout_v03_90-4-9", "scout_v03_longer"):
+    for name in ("scout", "scout_ranked", "scout_color", "scout_v01", "scout_v03", "scout_v03_90-4-9", "scout_v03_longer",
+                 "scout_v03_112-6-8"):
         assert (ROOT / "freeze" / f"{name}.json").is_file()
-    assert "options: [scout, scout_ranked, scout_color, scout_v01, scout_v03, scout_v03_90-4-9, scout_v03_longer]" in text
-    assert "in scout|scout_ranked|scout_color|scout_v01|scout_v03|scout_v03_90-4-9|scout_v03_longer)" in text
+    assert "options: [scout, scout_ranked, scout_color, scout_v01, scout_v03, scout_v03_90-4-9, scout_v03_longer, scout_v03_112-6-8]" in text
+    assert "in scout|scout_ranked|scout_color|scout_v01|scout_v03|scout_v03_90-4-9|scout_v03_longer|scout_v03_112-6-8)" in text
     assert "      max-parallel: 10\n" in text and "max-parallel: 20" not in text
