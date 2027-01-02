@@ -80,6 +80,8 @@ uv run cli/decoder.py check my-decoder --author @your-github-handle --body-file 
 
 The `Makefile` wraps the same commands: `make setup`, `make preflight ID=<id>`, `make bench ID=<id>`, `make check ID=<id>`, `make targets`, `make test`, `make site`.
 
+To try a decoder on the benchmark's circuits and error models without building anything, download the [dataset of suite version 0.2.0](https://github.com/unitaryfoundation/decoder-challenge/releases/tag/dataset/v0.2.0) (12 MB). Its README shows how. The checks here need the built suite.
+
 What the CLI runs, by hand. `uv pip` and `uv run` use an active virtual or conda environment before the checkout's `.venv`, so deactivate any other environment first (`deactivate`, `conda deactivate`), or clear it for this shell as the first line does, with `UV_PYTHON` and `UV_SYSTEM_PYTHON`, which point uv at another interpreter. A cleared environment's interpreter can stay first on `PATH`, so the commands that need its packages use `uv run python`, never a bare `python`:
 
 ```sh
