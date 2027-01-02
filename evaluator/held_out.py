@@ -75,6 +75,17 @@ def draw(tracks, pool=None, rng=None):
     return out
 
 
+def load_results(results, names, unit, key):
+    """{name: result} of the jobs that decoded ``names``, each under ``unit(name)`` and naming itself in ``key``.
+    A lost job leaves {"missing": why} in its place: these results change no verdict, so a gap holds none up."""
+    out = {}
+    for n in names:
+        p = pathlib.Path(results) / unit(n) / "result.json"
+        r = json.loads(p.read_text()) if p.exists() else {}
+        out[n] = r if r.get(key) == n else {"missing": "its job left no result"}
+    return out
+
+
 def unit(code_name):
     """The result directory of a held-out code. No stage in it, so no task's results can match it."""
     return f"held-out.{code_name}"

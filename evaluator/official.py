@@ -12,6 +12,8 @@
     python evaluator/official.py archive --results DIR --out ARCHIVE.tar.gz [--commit SHA]   # prints its SHA-256
     python evaluator/official.py publish --envelope ENV.json --plan PLAN.json --run-url URL \
         [--archive-url URL --archive-sha256 HEX]
+    python evaluator/official.py extras --envelope ENV.json --results DIR --run-url URL --archive-url URL \
+        --archive-sha256 HEX
 
 - prepare checks the candidate (already extracted with git archive onto the
   trusted checkout) with the trusted checkout's own submission checks
@@ -74,6 +76,10 @@
   Only an
   official result moves a reigning record: a draft one (any run before the
   freeze) is recorded and shown, but the leaders stay as they are.
+- extras writes board/extras/<id>.json: the results of the held-out codes and
+  reported-only tasks, which no verdict reads, so they arrive after the result.
+  The envelope lists them by name (``extras``), and the record names that
+  envelope by its hash, so the board shows it beside no other result.
 """
 
 import argparse
@@ -430,6 +436,9 @@ def cmd_prepare(args):
         names = reported.for_run(plan["tracks"], plan["training_regime"], categories.tasks_of(tasks), version)
         if names:
             plan["reported"] = names
+    if plan.get("held_out") or plan.get("reported"):
+        # Published after the result (extras). A plan without this is from an earlier run, whose envelope holds them.
+        plan["extras_apart"] = True
     if claims and categories.in_force(version):
         plan["known_rates"] = known_rates(claims, sub["training_regime"], versions)
     own = own_records(d, sub, tasks, claims)
@@ -786,6 +795,22 @@ def cmd_publish(args):
     print(json.dumps({"submission_id": sid, "label": label, "significant_records": won, "leaders_moved": moved}))
 
 
+def cmd_extras(args):
+    env = json.loads(pathlib.Path(args.envelope).read_text())
+    claim = env["claim"]
+    sid = claim["submission_id"]
+    rec = {"submission_id": sid, "submission_commit": claim["submission_commit"],
+           "submission_tree_sha256": claim["submission_tree_sha256"], "run_url": args.run_url,
+           "envelope_sha256": env["envelope_sha256"],
+           "arrays_archive": {"url": args.archive_url, "sha256": args.archive_sha256},
+           **reported.load_extras(args.results, env["extras"])}
+    rec["extras_sha256"] = hashlib.sha256(json.dumps(rec, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    out = BOARD / "extras" / f"{sid}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(rec, indent=1) + "\n")
+    print(json.dumps({"submission_id": sid, "missing": [n for k in env["extras"] for n, r in rec[k].items() if "missing" in r]}))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -832,6 +857,11 @@ def main(argv=None):
     p.add_argument("--run-url", required=True)
     p.add_argument("--archive-url", help="where the run's archived arrays live (the release asset)")
     p.add_argument("--archive-sha256", help="the SHA-256 of that archive")
+    p = sub.add_parser("extras")
+    p.add_argument("--envelope", required=True, help="the run's envelope.json, which lists the extras it decoded")
+    p.add_argument("--results", required=True, help="the results of the held-out and reported jobs")
+    for name in ("--run-url", "--archive-url", "--archive-sha256"):
+        p.add_argument(name, required=True)
     p = sub.add_parser("archive")
     p.add_argument("--results", required=True)
     p.add_argument("--out", required=True)
@@ -841,7 +871,8 @@ def main(argv=None):
         ap.error("--archive-url and --archive-sha256 go together")
     {"prepare": cmd_prepare, "dnf": cmd_dnf, "leader-is": cmd_leader_is, "publish": cmd_publish,
      "archive": cmd_archive, "stage-b": cmd_stage_b, "leader": cmd_leader, "held-out": cmd_held_out,
-     "reported": cmd_reported, "shared": cmd_shared, "shared-ready": cmd_shared_ready}[args.cmd](args)
+     "reported": cmd_reported, "shared": cmd_shared, "shared-ready": cmd_shared_ready,
+     "extras": cmd_extras}[args.cmd](args)
 
 
 if __name__ == "__main__":

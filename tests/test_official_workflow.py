@@ -31,6 +31,7 @@ def job(name):
 JOBS = re.findall(r"^  ([a-z][a-z0-9-]*):\n    (?:runs-on|needs|if):", WF.split("\njobs:\n", 1)[1], re.M)
 # The jobs that run only when an earlier job's matrix plans them, with that job.
 PLANNER = {"leader-a": "prepare", "early-stop-a": "prepare", "held-out": "prepare", "reported": "prepare", "rerun-a": "dnf-a", "is-a": "plan-is-a", "stage-b": "decide-a", "rerun-b": "dnf-b", "is-b": "plan-is-b"}
+EXTRAS = {"held-out", "reported"}  # what no verdict reads
 B_JOBS = {"stage-b", "leader-b", "dnf-b", "rerun-b", "plan-is-b", "is-b"}
 
 
@@ -76,7 +77,7 @@ def job_runs(name, results, outputs, cancelled=False, shared=""):
         "always": lambda: True, "cancelled": lambda: cancelled}))
 
 
-def simulate(planned=(), checks_pass=True, forced=None, shared=""):
+def simulate(planned=frozenset(), checks_pass=True, forced=None, shared=""):
     """{job: result} of a run. `planned`: the jobs of PLANNER that have something to do. `forced`: {job: result}
     for jobs that end otherwise than their condition says (failure, cancelled, or skipped by a bad condition)."""
     results, outputs = {}, {}
@@ -89,6 +90,8 @@ def simulate(planned=(), checks_pass=True, forced=None, shared=""):
             outputs[name, "matrix"] = json.dumps({"include": [{"task": "t", "shard": 0}] if "leader-a" in planned else []})
         if name == "checks":
             outputs[name, "passed"] = str(checks_pass).lower()
+        if name == "final":
+            outputs[name, "extras"] = str(bool(planned & EXTRAS) and checks_pass).lower()
         for target, planner in PLANNER.items():
             if target == "early-stop-a" and name == "prepare":
                 # It is planned for a claim, so there is a reigning record to decode. Its own matrix says whether any
@@ -107,6 +110,8 @@ PLANS = [{j for k, j in enumerate(PLANNER) if n >> k & 1} for n in range(2 ** le
 def expected_jobs(planned):
     out = {"prepare", "checks", "stage-a", "dnf-a", "plan-is-a", "decide-a", "final", "publish"}
     out |= planned & {"leader-a", "early-stop-a", "held-out", "reported", "rerun-a", "is-a"}
+    if planned & EXTRAS:
+        out |= {"extras"}
     if "stage-b" in planned:
         out |= {"stage-b", "leader-b", "dnf-b", "plan-is-b"} | planned & {"rerun-b", "is-b"}
     return out
@@ -137,7 +142,7 @@ def test_each_job_runs_exactly_when_it_is_planned(planned):
 def test_a_planned_job_that_did_not_succeed_holds_the_verdict(outcome):
     # A gap is never a loss: whatever else is planned, decide-a and final wait for the job's rerun.
     for planned in PLANS:
-        for name in expected_jobs(planned) - {"publish", "reported", "held-out"}:
+        for name in expected_jobs(planned) - {"publish", "extras"} - EXTRAS:
             results = simulate(planned, forced={name: outcome})
             if name != "final":
                 assert results["final"] == "skipped", (name, planned)
@@ -154,14 +159,42 @@ def test_a_job_whose_results_are_only_reported_holds_nothing_when_it_fails(name,
             results = simulate(planned, forced={name: outcome})
             assert {j: r for j, r in results.items() if j != name} == {
                 j: r for j, r in simulate(planned).items() if j != name}
-    assert name in needs("final") and f"needs.{name}" not in WF  # waited for, never read
+            assert results["extras"] == "success"  # the rest is published, with a gap
+    # Neither read nor waited for, by anything that decides or publishes the verdict.
+    assert f"needs.{name}" not in WF and name in needs("extras")
+    assert not {name, "extras"} & (ancestors("publish") | {"publish"})
+
+
+def test_the_extras_are_published_after_the_result_and_only_then():
+    assert simulate({"held-out"}, forced={"publish": "failure"})["extras"] == "skipped"
+    assert "extras" not in ran(simulate({"reported"}, checks_pass=False))
+    assert ran(simulate({"reported"}, shared="publish")) == {"final", "publish", "extras"}
+
+
+def test_no_job_that_decides_or_archives_the_verdict_downloads_the_extras():
+    # A run's archive would otherwise depend on which of them had ended by then.
+    name, = re.findall(r"^ +name: (.*-\$\{\{ strategy.job-index \}\})$", WF, re.M)
+    assert "(github.job == 'held-out' || github.job == 'reported') && 'extras' || 'results'" in name
+    patterns = set(re.findall(r"^ +pattern: (.*)$", WF.replace(job("extras"), ""), re.M))
+    assert patterns == {"${{ env.MINE }}results-*", "${{ env.MINE }}results-final-*"}
+    assert set(re.findall(r"^ +pattern: (.*)$", job("extras"), re.M)) == {"${{ env.MINE }}extras-*", "${{ env.MINE }}results-final-*"}
+
+
+def test_the_extras_job_runs_mains_scripts_only_and_holds_no_results_branch():
+    body = job("extras")
+    assert set(re.findall(r"python3? (\S+\.py)", body)) == {"verify/check_validator_integrity.py", "evaluator/official.py"}
+    assert "candidate" not in body and "secrets." not in body
+    assert body.index("check_validator_integrity.py") < body.index("gh release upload") < body.index("git push")
+    assert '--commit "$MAIN_SHA"' in body and 'branch="extras/$SID-$GITHUB_RUN_ID"' in body
+    # prepare holds a claiming run for the open branches under results/ alone.
+    assert 'startswith("results/")' in job("prepare")
 
 
 def test_a_shared_run_decodes_first_and_publishes_in_a_second_call():
     early = {"held-out", "reported", "leader-a", "rerun-a"}  # what a baseline, which claims nothing, can have planned
     for planned in PLANS:
         if planned <= early:
-            assert ran(simulate(planned, shared="decode")) == expected_jobs(planned) - {"final", "publish"}
+            assert ran(simulate(planned, shared="decode")) == expected_jobs(planned) - {"final", "publish", "extras"}
     assert ran(simulate(checks_pass=False, shared="decode")) == {"prepare", "checks", "decide-a"}
     assert ran(simulate(shared="publish")) == {"final", "publish"}
     assert ran(simulate(shared="publish", forced={"final": "failure"})) == {"final"}
@@ -245,6 +278,7 @@ def _tests_scope(tmp_path, files, event="pull_request", merge=True):
 @pytest.mark.parametrize("files, run", [
     (["submissions/x/decoder.py", "submissions/x/submission.json"], "false"),
     (["board/results/x.json"], "false"),
+    (["board/extras/x.json"], "false"),
     (["docs/submissions/x.md"], "false"),
     (["submissions/x/decoder.py", "board/results/x.json"], "false"),
     (["README.md"], "false"),
@@ -703,7 +737,7 @@ def test_any_run_waits_for_an_open_result_of_its_own_id(tmp_path, claims):
 PUBLISHED_STEP = "- name: this run has not published its result yet"
 
 
-def run_published_guard(tmp_path, prs, fail=False):
+def run_published_guard(tmp_path, prs, fail=False, marker=PUBLISHED_STEP, of="publish"):
     (tmp_path / "bin").mkdir()
     gh = tmp_path / "bin" / "gh"
     gh.write_text(FAKE_GH)
@@ -711,7 +745,7 @@ def run_published_guard(tmp_path, prs, fail=False):
     env = dict(os.environ, PATH=f"{tmp_path / 'bin'}:{os.environ['PATH']}", GH_TOKEN="t", GITHUB_REPOSITORY="o/r",
                GITHUB_RUN_ID="123", SID="my-decoder", FAKE_PRS=json.dumps(prs), FAKE_LOG=str(tmp_path / "gh.log"),
                FAKE_FAIL="1" if fail else "")
-    p = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step_script(PUBLISHED_STEP, "publish")], env=env,
+    p = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step_script(marker, of)], env=env,
                        cwd=tmp_path, capture_output=True, text=True)
     return p.returncode, p.stdout, (tmp_path / "gh.log").read_text()
 
@@ -722,6 +756,17 @@ def test_publish_stops_when_this_run_has_a_results_pull_request(tmp_path, fork, 
     code, out, log = run_published_guard(tmp_path, [{"number": 82, "isCrossRepository": fork}])
     assert code == refused and ("#82" in out) == refused, out
     assert "--head results/my-decoder-123 " in log and "--state all" in log
+
+
+@needs_jq
+def test_a_run_publishes_its_extras_once(tmp_path):
+    for n, (prs, fail, refused) in enumerate([([], False, False), ([{"number": 82, "isCrossRepository": False}], False, True),
+                                              ([{"number": 82, "isCrossRepository": True}], False, False), ([], True, True)]):
+        d = tmp_path / str(n)
+        d.mkdir()
+        code, out, log = run_published_guard(d, prs, fail, "- name: this run has not published its extras yet", "extras")
+        assert code == refused, out
+        assert "--head extras/my-decoder-123 " in log and "--state all" in log
 
 
 @needs_jq
@@ -953,7 +998,7 @@ def test_every_scoring_job_uses_the_commit_of_main_that_prepare_picked():
     assert checkout < record and "run:" not in prepare[checkout:record]  # nothing moves HEAD in between
     names = re.findall(r"^  ([a-z][a-z0-9-]*):\n", WF[WF.index("\njobs:\n"):], re.M)
     assert {"checks", "stage-a", "leader-a", "stage-b", "leader-b", "final"} <= set(names)
-    for name in set(names) - {"prepare", "publish"}:
+    for name in set(names) - {"prepare", "publish", "extras"}:
         body = job(name)
         assert re.search(r"needs: (prepare$|\[prepare, )", body, re.M), name  # else the output is empty
         refs = re.findall(r"^ +ref: (.*)$", body, re.M)
@@ -961,8 +1006,9 @@ def test_every_scoring_job_uses_the_commit_of_main_that_prepare_picked():
         assert refs or "steps: *evaluator" in body, name
         assert set(refs) <= {"${{ needs.prepare.outputs.main_sha }}",
                              "${{ inputs.main_sha || needs.prepare.outputs.main_sha }}"}, name
-    # publish adds the result to the board as it is on main by then.
-    assert re.findall(r"^ +ref: (.*)$", job("publish"), re.M) == ["main"]
+    # publish and extras add their files to the board as it is on main by then.
+    for name in ("publish", "extras"):
+        assert re.findall(r"^ +ref: (.*)$", job(name), re.M) == ["main"]
 
 
 def step(body, start):
