@@ -3,9 +3,9 @@
     python evaluator/rescore_board.py --json rescore.json --report rescore.md [--root .] [--run-url URL]
 
 Run weekly by .github/workflows/rescore.yml. For every run in board/results/*.json (a record's first
-run, and any fresh-seed-pair run after it) it downloads the archive the record links, checks its
-SHA-256 before opening it, and runs `evaluate.py rescore`, which recounts every failure from the
-archived arrays and compares the envelope field by field. No decoder runs and nothing is sampled.
+run, and any fresh-seed-pair run after it), and for its board/extras/<id>.json, it downloads the archive
+the record links, checks its SHA-256 before opening it, and runs `evaluate.py rescore`, which
+recounts every failure from the archived arrays and compares the envelope field by field. No decoder runs and nothing is sampled.
 
 It needs the built suite, as `evaluate.py rescore` does. It never changes the board: --json holds the
 outcome of every result, which the site build shows, and --report the text of the issue the workflow
@@ -96,6 +96,10 @@ def check_record(path):
     for n, run in enumerate(runs):
         where = f"fresh-seed-pair run {n}: " if n else ""
         problems += [where + p for p in check_run(path, run, n)]
+    extras = path.parent.parent / "extras" / path.name  # published after the result, with an archive of its own
+    if extras.exists():
+        problems += ["held-out codes and reported-only tasks: " + p
+                     for p in check_run(extras, json.loads(extras.read_text()), 0)]
     return {"passed": not problems, "problems": problems,
             "envelopes": [(r.get("envelope") or {}).get("envelope_sha256") for r in runs]}
 

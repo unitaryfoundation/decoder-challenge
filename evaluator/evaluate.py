@@ -153,10 +153,21 @@ REDECODE_MARGIN = 3
 # The least a held-out or reported-only decode is given: the reference can take seconds on a small code, and an entry's imports
 # and compilation do not shrink with it.
 HELD_OUT_MIN_CAP_S = 600
+# The most it is given when the reference did not finish, from suite version 0.3: before, ten times the reference's limit.
+REFERENCE_DNF_CAP_S = 3600
+REFERENCE_DNF_SINCE = (0, 3)
 
 
 def sha256_bytes(b):
     return hashlib.sha256(b).hexdigest()
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
 
 
 def sha_array(a):
@@ -953,10 +964,10 @@ def beside_reference(args, rec, out, sources, shots, reference, reference_id, re
 
     The cap is CAP_MULTIPLIER x the reference's whole wall-clock on the same shots and CPU, and at least
     HELD_OUT_MIN_CAP_S. The reference decodes every shot, so nothing is extrapolated. A reference that
-    reaches its own cap is recorded as DNF, and the entry then gets CAP_MULTIPLIER x that cap: a slow runner
-    must not hold up a verdict that reads none of this. A reference that crashes is an evaluator error,
-    unless `reference_may_crash`: it is then DNF too. An entry that does not finish is DNF here, with no
-    rerun, since the result is reported and never ranked."""
+    reaches its own cap is recorded as DNF, and the entry then gets CAP_MULTIPLIER x that cap, from suite
+    version 0.3 at most REFERENCE_DNF_CAP_S: with no reference to compare with, more says little. A reference
+    that crashes is an evaluator error, unless `reference_may_crash`: it is then DNF too. An entry that does not
+    finish is DNF here, with no rerun, since the result is reported and never ranked."""
     draft = args.draft_seed is not None or not suite()["frozen"]
     refuse_unsandboxed(args.image, draft)
     tids, arrays = list(sources), out / "arrays"
@@ -978,6 +989,8 @@ def beside_reference(args, rec, out, sources, shots, reference, reference_id, re
             raise SystemExit(f"{out.name}: the reference decoder failed: {r['error']}")
         rec["decoders"]["reference"], ref = _decoder_record(reference_id, r, ref_cap, tids, obs, nobs, arrays, "reference")
         cap = max(HELD_OUT_MIN_CAP_S, CAP_MULTIPLIER * (ref_cap if dnf else r["wall_seconds"]))
+        if dnf and held_out.in_force(suite()["version"], REFERENCE_DNF_SINCE):
+            cap = min(cap, REFERENCE_DNF_CAP_S)
         r = decode_entry(run, {"submission": args.submission, "decoder": args.decoder}, tids, dets, cap)
         rec["decoders"]["claimant"], own = _decoder_record(args.submission_id, r, cap, tids, obs, nobs, arrays, "claimant")
     if own is not None and ref is not None:
@@ -1030,28 +1043,6 @@ def cmd_reported(args):
                             {n["id"]: s["id"] for n, s in reported.models(entry)},
                             args.shots or shots, reference, doc["reference"]["id"], ref_cap,
                             reference_may_crash=True)
-
-
-def load_held_out(results, codes):
-    """{code: result} of the codes the plan drew. A lost job leaves {"missing": why} in its place, as in
-    load_reported: these results change no verdict, so a gap in them holds none up."""
-    out = {}
-    for c in codes:
-        p = pathlib.Path(results) / held_out.unit(c) / "result.json"
-        r = json.loads(p.read_text()) if p.exists() else {}
-        out[c] = r if r.get("code") == c else {"missing": "its job left no result"}
-    return out
-
-
-def load_reported(results, names):
-    """{name: result} of the reported-only tasks the plan lists. A lost job leaves {"missing": why} in its
-    place: it is shown as a gap, and holds up no verdict."""
-    out = {}
-    for name in names:
-        p = pathlib.Path(results) / reported.unit(name) / "result.json"
-        r = json.loads(p.read_text()) if p.exists() else {}
-        out[name] = r if r.get("name") == name else {"missing": "its job left no result"}
-    return out
 
 
 # ---------------------------------------------------------------- adjudication
@@ -1689,11 +1680,13 @@ def cmd_adjudicate(args):
                                   and e["claimant"]["pooled"]["failures"] < e["stage_a"]["all_zeros_failures"])
                           for t, e in tasks.items()}
     out["valid"] = any(out["valid_tasks"].values())
-    if claim.get("held_out") and decoded_more:
+    planned = {k: claim[k] for k in ("held_out", "reported") if claim.get(k)}
+    if planned and decoded_more:
         # Reported only: nothing below reads it. An entry that failed the checks was given no fresh shots.
-        out["held_out"] = load_held_out(args.results, claim["held_out"])
-    if claim.get("reported") and decoded_more:
-        out["reported"] = load_reported(args.results, claim["reported"])  # reported only, likewise
+        if claim.get("extras_apart"):
+            out["extras"] = planned  # the names alone: official.py extras publishes the results after this one
+        else:
+            out.update(reported.load_extras(args.results, planned))  # a run from before that, scored again
     for task, v in verdicts.items():
         if v["significant_record"] and not out["valid_tasks"].get(task):
             v["significant_record"] = False
@@ -1754,9 +1747,12 @@ def cmd_rescore(args):
     (SUITE_FIELDS), which are reported as notes.
 
     A board record may hold more than one run of the attempt: ``--run 0`` (the default) is its first
-    run, ``--run N`` the Nth of its ``fresh_seed_pair_runs``, each checked against its own archive."""
+    run, ``--run N`` the Nth of its ``fresh_seed_pair_runs``, each checked against its own archive.
+    A board/extras/<id>.json record is checked against its archive too (rescore_extras)."""
     src = pathlib.Path(args.archive)
     record = json.loads(pathlib.Path(args.envelope).read_text())
+    if "extras_sha256" in record:
+        return rescore_extras(src, record)
     n = getattr(args, "run", 0) or 0
     if n:
         runs = record.get("fresh_seed_pair_runs") or []
@@ -1768,11 +1764,7 @@ def cmd_rescore(args):
     problems, notes = [], []
     want = (record.get("arrays_archive") or {}).get("sha256")
     if src.is_file() and want:
-        h = hashlib.sha256()
-        with open(src, "rb") as fh:
-            for block in iter(lambda: fh.read(1 << 20), b""):
-                h.update(block)
-        if h.hexdigest() != want:
+        if file_sha256(src) != want:
             problems.append(f"{src.name} does not match the archive SHA-256 in {pathlib.Path(args.envelope).name}")
     body = {k: v for k, v in env.items() if k != "envelope_sha256"}
     if sha256_bytes(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()) != env.get("envelope_sha256"):
@@ -1828,6 +1820,29 @@ def cmd_rescore(args):
               "envelope_sha256": again["envelope_sha256"],
               "envelope_sha256_matches": again["envelope_sha256"] == env.get("envelope_sha256")}
     print(json.dumps(report, indent=1))
+    return 1 if problems else 0
+
+
+def rescore_extras(src, record):
+    """cmd_rescore for a board/extras/<id>.json record: its own hash, its archive's, every array and count in that
+    archive, and the results it was published with."""
+    problems = []
+    body = {k: v for k, v in record.items() if k != "extras_sha256"}
+    if sha256_bytes(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()) != record["extras_sha256"]:
+        problems.append("the published record does not match its own extras_sha256")
+    with tempfile.TemporaryDirectory() as tmp:
+        results = src
+        if src.is_file():
+            if file_sha256(src) != record["arrays_archive"]["sha256"]:
+                problems.append(f"{src.name} does not match the archive SHA-256 in the record")
+            results = pathlib.Path(tmp) / "results"
+            with tarfile.open(src) as tar:
+                tar.extractall(results, filter="data")
+        problems += _check_archive(results)
+        published = {k: record[k] for k in ("held_out", "reported") if k in record}
+        again = reported.load_extras(results, {k: list(v) for k, v in published.items()})
+    problems += [f"the archived {k} results differ from the published ones" for k in published if again[k] != published[k]]
+    print(json.dumps({"problems": problems, "notes": [], "verdicts": None}, indent=1))
     return 1 if problems else 0
 
 

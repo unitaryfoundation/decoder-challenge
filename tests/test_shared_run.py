@@ -429,12 +429,17 @@ def test_official_ymls_evaluate_step_in_a_shared_run_and_in_any_other(tmp_path, 
     (tmp_path / "candidate" / "plan.json").write_text(json.dumps(
         {"decoder": "d:d", "training_regime": "general", "tasks": ["T"]}))
     env = fake(tmp_path, "python", f'if [ "$1" = -c ]; then exec "{sys.executable}" "$@"; fi\necho "$*" >> calls')
+    if name == "final":  # what adjudicate writes: here, with extras to publish in a shared run only
+        (tmp_path / "out").mkdir()
+        (tmp_path / "out" / "envelope.json").write_text(json.dumps({"extras": {"held_out": ["c"]}} if shared else {}))
     p = bash(run_block(WF, "id: evaluate"), tmp_path, **env, JOB=name, TASK="T", SHARD="3", ROLE="", CODE="", SID="e",
              SHARED=shared, SEALED='{"u":{"t":5}}' if shared == "publish" else "")
     if name == "x":  # an unknown job stops, and does not pass as one with nothing to do
         assert p.returncode == 1 and "no evaluation for job x" in p.stdout
         return
     assert p.returncode == 0, p.stderr
+    if name == "final":
+        assert (tmp_path / "output").read_text() == f"extras={'true' if shared else 'false'}\n"
     call = (tmp_path / "calls").read_text()
     assert ("--shared-inputs shots/T.A.s03 --claimant-only" in call) == (shared == "decode")
     for d in ("results", "out"):

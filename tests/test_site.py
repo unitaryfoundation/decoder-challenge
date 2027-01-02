@@ -470,6 +470,29 @@ def test_entry_page_shows_the_held_out_codes_and_the_board_does_not(tmp_path):
     assert "48-8-6-b" not in read(tmp_path, "index.html")
 
 
+def test_extras_show_as_not_published_until_their_own_record_arrives(tmp_path):
+    root = tree(tmp_path)
+    code = "qldpc-memory.48-8-6-b"
+    add_entry(root, "gen", {QL: task_result(QL, pooled(30))},
+              extra_env={"extras": {"held_out": [code]}, "envelope_sha256": "a" * 64})
+    build.build(tmp_path / "out", root=root)
+    page = read(tmp_path, "entries/gen.html")
+    assert "<h2>Held-out codes</h2>" in page and "No result: not published yet" in page
+    held = {"p": 0.004, "decoders": {r: {"dnf": False, "pooled": pooled(30, 600)} for r in ("claimant", "reference")}}
+    url = "https://github.com/unitaryfoundation/decoder-challenge/releases/download/x/extras.tar.gz"
+    (root / "board" / "extras").mkdir()
+    for sha, shown in (("b" * 64, False), ("a" * 64, True)):  # of an earlier result of the entry, then of this one
+        (root / "board" / "extras" / "gen.json").write_text(json.dumps({
+            "submission_id": "gen", "envelope_sha256": sha, "held_out": {code: held},
+            "arrays_archive": {"url": url, "sha256": "c" * 64}}))
+        build.build(tmp_path / "out", root=root)
+        page = read(tmp_path, "entries/gen.html")
+        assert ("5.00% (30 / 600)" in page) is shown and ("not published yet" in page) is not shown
+        assert (url in page) is shown
+        row, = json.loads(read(tmp_path, "leaderboard.json"))["held_out"]
+        assert (row["missing"] is None) is shown
+
+
 def test_reported_only_tasks_are_on_the_entry_page_and_apart_in_the_json(tmp_path):
     root = tree(tmp_path)
     def result(name, claimant, **more):

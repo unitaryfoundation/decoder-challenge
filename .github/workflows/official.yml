@@ -38,11 +38,10 @@ run-name: official ${{ inputs.submission_id }}
 #   decide-a   Holm over the four ranked tasks and the 5% bar: which tasks go on to seed B
 #   held-out   for a general entry from suite version 0.2: one job per code that prepare drew from the public
 #              held-out pool, with fresh shots, serial BP+LSD-0 as the reference and then the entry. Reported
-#              only: no verdict reads it. final waits for these jobs to end, whatever their outcome: a lost
-#              one is shown as a gap
+#              only: no verdict reads it, and neither final nor publish waits for it
 #   reported   from suite version 0.2: one job per reported-only task (suite/reported.json) on the entry's
-#              tracks, a reference decoder and then the entry on the same fresh shots. No verdict reads it.
-#              final waits for these jobs to end, whatever their outcome: a lost one is shown as a gap
+#              tracks, a reference decoder and then the entry on the same fresh shots. No verdict reads it,
+#              and neither final nor publish waits for it
 #   stage-b    the replication run, for those tasks only (and leader-b, and rerun-b for a DNF there,
 #              of the claimant or the reigning record)
 #   final      the significance rule and the hashed result envelope
@@ -52,6 +51,9 @@ run-name: official ${{ inputs.submission_id }}
 #              archive), the attempt ledger and any new reigning record. Opened with the results
 #              App's token, its required checks start by themselves; without the App it is opened with
 #              the workflow token, and a maintainer closes and reopens it to start them
+#   extras     once the result's pull request is open and the held-out and reported jobs have ended, whatever
+#              their outcome: their results in board/extras/<id>.json, in a pull request of their own, with an
+#              archive of their own. They name the result's envelope by its hash. A lost job is shown as a gap
 #
 # Seeds are drawn inside the evaluator process and are never in arguments,
 # environment variables or logs; they are revealed in the final envelope.
@@ -66,7 +68,7 @@ run-name: official ${{ inputs.submission_id }}
 #
 # official-baselines.yml calls this workflow twice for each baseline of a shared run (from suite version 0.2):
 # with shared: decode, everything up to decide-a runs, on the shots that run drew, and once every baseline's
-# decodes have ended, with shared: publish, only final and publish do. A run started by hand has no such input.
+# decodes have ended, with shared: publish, only final, publish and extras do. A run started by hand has no such input.
 on:
   workflow_call:
     inputs:
@@ -406,12 +408,14 @@ jobs:
                 cp results/seeds.json out/
               fi
               python evaluator/evaluate.py adjudicate --claim "$plan" --results results --stage final \
-                --checks results/checks.json --out out ;;
+                --checks results/checks.json --out out
+              python -c "import json; print('extras=' + str('extras' in json.load(open('out/envelope.json'))).lower())" >> "$GITHUB_OUTPUT" ;;
             *) echo "no evaluation for job $JOB"; exit 1 ;;
           esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ env.MINE }}results-${{ github.job }}-${{ strategy.job-index }}
+          # Under another name, what no verdict reads never reaches a job that decides or its archive, however early it ends.
+          name: ${{ env.MINE }}${{ (github.job == 'held-out' || github.job == 'reported') && 'extras' || 'results' }}-${{ github.job }}-${{ strategy.job-index }}
           path: out/
           retention-days: 30
 
@@ -716,11 +720,11 @@ jobs:
   # With no seed-B task the B jobs are skipped and final runs. With one, each planned B job must have
   # succeeded: one that failed, was cancelled or was skipped holds final until it is rerun. plan-is-b succeeds
   # only after dnf-b did and rerun-b did or had nothing to do. adjudicate also refuses a missing seed B.
-  # The reported-only jobs are waited for and their outcome is not read: no failure there holds a verdict.
+  # It does not need the held-out and reported jobs, so neither a slow nor a lost one holds a verdict.
   # In a shared run this is a call of its own, started once every baseline's jobs have ended: adjudicate
   # refuses missing shards, and official.py shared-ready lists only the baselines whose decide-a ran.
   final:
-    needs: [prepare, checks, held-out, reported, decide-a, stage-b, leader-b, rerun-b, plan-is-b, is-b]
+    needs: [prepare, checks, decide-a, stage-b, leader-b, rerun-b, plan-is-b, is-b]
     if: >-
       always() && (inputs.shared == 'publish' || inputs.shared != 'decode' && needs.decide-a.result == 'success' && (
       fromJSON(needs.decide-a.outputs.matrix).include[0] == null
@@ -729,6 +733,8 @@ jobs:
       && (needs.is-b.result == 'success' || fromJSON(needs.plan-is-b.outputs.matrix).include[0] == null))))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      extras: ${{ steps.evaluate.outputs.extras }}
     steps: *evaluator
 
   publish:
@@ -753,9 +759,8 @@ jobs:
       # trusted file that drifted on main fails here instead of being pinned with the result.
       - name: the trusted files on main match their pins
         run: python3 verify/check_validator_integrity.py --root .
-      # A result can be published with a held-out or reported-only job lost. Rerunning that job afterwards would
-      # change the archive, and the published result names the archive's SHA-256. official-baselines.yml counts a
-      # results pull request in any state as published, and so does this.
+      # The published result names its archive's SHA-256, so the archive must not be replaced afterwards.
+      # official-baselines.yml counts a results pull request in any state as published, and so does this.
       - name: this run has not published its result yet
         env:
           GH_TOKEN: ${{ github.token }}
@@ -912,3 +917,81 @@ jobs:
             body="$body Opened by github-actions[bot] with the workflow token, so GitHub starts no checks run for it and holds tests, gonogo and build for approval: a maintainer closes and reopens this pull request, which runs all four required checks (checks, tests, gonogo, build) against the current main. Approving the waiting runs does not help: checks never runs that way.$retry"
           fi
           gh pr create --base main --head "$branch" --title "Official result: $SID" --body "$body"
+
+  # What the held-out and reported jobs measured, after the verdict and apart from it. It runs main's scripts only
+  # and reads the jobs' files as data. It has no access to the results App, whose key only publish can read, so a
+  # maintainer closes and reopens its pull request to start the checks.
+  extras:
+    needs: [prepare, held-out, reported, final, publish]
+    if: always() && needs.publish.result == 'success' && needs.final.outputs.extras == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: the trusted files on main match their pins
+        run: python3 verify/check_validator_integrity.py --root .
+      # Once only, as for the result: a later rerun of a decode would show other shots than the ones published first.
+      - name: this run has not published its extras yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SID: ${{ inputs.submission_id }}
+        run: |
+          published=$(gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 100 --head "extras/$SID-$GITHUB_RUN_ID" \
+            --json number,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | "#\(.number)"') \
+            || { echo "could not list the pull requests; failing closed"; exit 1; }
+          if [ -n "$published" ]; then
+            echo "this run already published its extras in $published: they are left as they are"
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ env.MINE }}results-final-*
+          path: final
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ env.MINE }}extras-*
+          path: extras
+          merge-multiple: true
+      # If every job was lost there is no record to archive: this fails, and a rerun of the lost jobs can still publish.
+      - name: archive the extras and open a pull request with them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SID: ${{ inputs.submission_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MAIN_SHA: ${{ inputs.main_sha || needs.prepare.outputs.main_sha }}
+        run: |
+          mkdir -p extras
+          name="extras-$SID-$GITHUB_RUN_ID.tar.gz"
+          tag="official/$SID/$GITHUB_RUN_ID"  # the release publish made for the result's own archive
+          sha=$(python3 evaluator/official.py archive --results extras --out "$RUNNER_TEMP/$name" --commit "$MAIN_SHA" \
+            | python3 -c "import json,sys; print(json.load(sys.stdin)['sha256'])")
+          gh release upload "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --clobber
+          mkdir -p "$RUNNER_TEMP/readback"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$RUNNER_TEMP/readback" --clobber
+          echo "$sha  $RUNNER_TEMP/readback/$name" | sha256sum --check --strict
+          url=$(NAME="$name" gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | select(.name == env.NAME) | .url')
+          test -n "$url"
+          python3 evaluator/official.py extras --envelope final/envelope.json --results extras --run-url "$RUN_URL" \
+            --archive-url "$url" --archive-sha256 "$sha"
+          branch="extras/$SID-$GITHUB_RUN_ID"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add board/extras/
+          git commit -m "Record the held-out and reported-only results of $SID" -m "From $RUN_URL."
+          auth=$(python3 -c 'import base64, os; print(base64.b64encode(("x-access-token:" + os.environ["GH_TOKEN"]).encode()).decode())')
+          echo "::add-mask::$auth"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+          git push "https://github.com/${GITHUB_REPOSITORY}.git" "$branch"
+          gh pr create --base main --head "$branch" --title "Held-out and reported-only results: $SID" \
+            --body "What the official run $RUN_URL measured of $SID on held-out codes and reported-only tasks. Reported, never ranked: it changes no verdict. It adds board/extras/$SID.json, which the board shows once the run's own result is merged, so the two can be merged in any order. Opened with the workflow token, so a maintainer closes and reopens this pull request to start its required checks."
