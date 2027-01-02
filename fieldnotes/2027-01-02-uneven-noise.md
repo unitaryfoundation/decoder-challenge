@@ -53,10 +53,27 @@ On `[[48,4,7]]` at sigma 1.5 it took about 1.2 s with the true model and 2.9 to 
 `[[30,4,6]]` is the better code for a pair of reported-only tasks, one with the true model and one with the average. About 1,000 shots per basis
 show the effect.
 
+## Added later: a few far worse places
+
+The issue quotes figures that [@dvgyl](https://github.com/dvgyl) published from the calibrations of 17 IBM devices. Most two-qubit error rates lie closer together than
+at sigma 1, but 2.4% of pairs are over 10 times worse than their device's typical pair. I copied that shape: sigma 0.55, and a 3% chance for each factor to be
+multiplied by a further 5 to 50. In simulation this gives 2.0% over 10 times the typical rate, against 1.1% for sigma 1.
+
+The result depends on the draw. These are 1,000 shots of `bplsd` on `[[30,4,6]]` for each of three draws, half in each basis, at a mean rate of 0.0035:
+
+| Seed | Worst pair, times the mean rate | Failures, true model | Failures, average only |
+| ---: | ---: | ---: | ---: |
+| 404 | 79 | 77 | 128 |
+| 405 | 14 | 41 | 50 |
+| 406 | 8 | 49 | 57 |
+
+With seed 404, `relay_nconv5` failed on 12 of 600 shots with the true model and on 26 with the average. So not knowing the rates costs most when one pair is far
+worse than the rest. The task `outliers-average.30-4-6` uses seed 404, which I had fixed for the first tests, before this shape existed.
+
 ## Limits
 
 - **One draw of the factors for each code and sigma.** Another draw puts the bad qubits elsewhere, and the ratios will change.
-- **Log-normal factors only.** The issue quotes calibration data with a narrower middle and a few far worse pairs. I have not tested that shape.
+- **Log-normal factors only in the table.** The next section tests a narrower middle with a few far worse pairs.
 - **No uneven readout.** A measurement that errs more often on 1 than on 0 is not in this model.
 - **Incomplete runs.** Each decoder had 900 CPU seconds per model and basis, so the slow runs have under 1,000 shots. A decoder's rates with the two models are
   compared on the same shots, but two decoders in one group can have different numbers of shots.

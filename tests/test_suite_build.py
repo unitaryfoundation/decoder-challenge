@@ -27,6 +27,7 @@ EVEN = dict.fromkeys(SI1000["rates"], 1)
 BIASED = {"model": "biased", "bias": 100, "rates": EVEN}
 ERASURE = {"model": "heralded_erasure", "erasure_fraction": 0.9, "rates": EVEN}
 UNEVEN = {"model": "uneven", "sigma": 0.5, "seed": 3}
+OUTLIERS = {"share": 0.03, "factors": [5, 50]}
 DISJOINT = {"approximate_disjoint_errors": True}
 SURFACE = {"id": "surface-memory.9-1-3-x-p0.002", "track": "surface-memory", "code": "9-1-3", "basis": "X", "p": 0.002,
            "role": "candidate", "source": {"generator": "stim:surface_code:rotated_memory_x", "distance": 3, "rounds": 3}}
@@ -139,8 +140,9 @@ def test_the_profile_and_extra_checks_can_be_overridden(tmp_path):
 # ---------------------------------------------------------------- noise recipes
 
 @pytest.mark.parametrize("task", [SURFACE, RING, CNOT], ids=["surface", "ring", "cnot"])
-@pytest.mark.parametrize("noise, options", [(SI1000, {}), (BIASED, DISJOINT), (ERASURE, DISJOINT), (UNEVEN, {})],
-                         ids=["si1000", "biased", "heralded_erasure", "uneven"])
+@pytest.mark.parametrize("noise, options", [(SI1000, {}), (BIASED, DISJOINT), (ERASURE, DISJOINT), (UNEVEN, {}),
+                                            ({**UNEVEN, "outliers": OUTLIERS}, {})],
+                         ids=["si1000", "biased", "heralded_erasure", "uneven", "outliers"])
 def test_each_recipe_builds_and_passes_emlint(task, noise, options):
     entry = make(task, noise=noise, dem_options=options)
     assert entry["noise"] == noise
@@ -243,6 +245,22 @@ def test_the_uneven_factors_have_mean_one_the_asked_width_and_pinned_values():
             f"CX 0 1\nDEPOLARIZE2(0.000619865) {pair}\nDEPOLARIZE2(0.000975701) 3 2\nM(0.000813637) 2")
 
 
+def test_outliers_make_a_few_places_far_worse_and_keep_the_mean_and_every_other_factor():
+    n, line = 20000, stim.Circuit("X_ERROR(0.001) " + " ".join(map(str, range(20000))))
+    plain, out = ([i.gate_args_copy()[0] for i in build._uneven(line, 0.5, 3, o).flattened() for _ in i.targets_copy()]
+                  for o in (None, OUTLIERS))
+    assert len(out) == n and sum(out) / n == pytest.approx(0.001, rel=0.06)
+    ratios = [b / a for a, b in zip(plain, out, strict=True)]
+    usual = min(ratios)  # what the mean of the outliers leaves the others
+    worse = [x / usual for x in ratios if x > 1.01 * usual]
+    assert len(worse) / n == pytest.approx(0.03, abs=0.004)
+    assert 4.9 < min(worse) and max(worse) < 50.1
+    assert statistics.median(worse) == pytest.approx(math.sqrt(5 * 50), rel=0.15)  # evenly drawn in the logarithm
+    # A pair keeps its factor in either order, as without outliers.
+    a, b = (build._uneven(stim.Circuit(f"DEPOLARIZE2(0.001) {p}"), 0.5, 3, OUTLIERS) for p in ("0 1", "1 0"))
+    assert a[0].gate_args_copy() == b[0].gate_args_copy()
+
+
 def test_an_erasure_model_needs_the_explicit_option():
     with pytest.raises(ValueError, match="approximate_disjoint_errors"):
         make(SURFACE, noise=ERASURE)
@@ -261,6 +279,12 @@ def test_an_erasure_model_needs_the_explicit_option():
     ({**UNEVEN, "sigma": 0}, "above 0"),
     ({**UNEVEN, "sigma": True}, "above 0"),
     ({**UNEVEN, "seed": 1.5}, "whole number"),
+    ({**UNEVEN, "outliers": None}, "must name exactly"),
+    ({**UNEVEN, "outliers": {"share": 0.03}}, "must name exactly"),
+    ({**UNEVEN, "outliers": {**OUTLIERS, "share": 0}}, "between 0 and 1"),
+    ({**UNEVEN, "outliers": {**OUTLIERS, "factors": [50, 5]}}, "two rising numbers"),
+    ({**UNEVEN, "outliers": {**OUTLIERS, "factors": [0.5, 5]}}, "two rising numbers"),
+    ({**UNEVEN, "outliers": {**OUTLIERS, "factors": 5}}, "two rising numbers"),
 ])
 def test_an_incomplete_or_impossible_recipe_is_refused(noise, says):
     with pytest.raises(ValueError, match=says):

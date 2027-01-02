@@ -109,6 +109,18 @@
    "reference_cap_seconds": 1800,
    "bases": {"X": {}, "Z": {}},
    "sampling": {"p": 0.0035, "noise": {"model": "uneven", "sigma": 1, "seed": 404}}
+  },
+  {
+   "name": "outliers-average.30-4-6",
+   "about": "A few error rates far above the rest, as on real devices, and the decoder knows only the average.",
+   "starts_from": "0.3",
+   "track": "qldpc-memory",
+   "code": "30-4-6",
+   "p": 0.0035,
+   "shots_per_basis": 1000,
+   "reference_cap_seconds": 1800,
+   "bases": {"X": {}, "Z": {}},
+   "sampling": {"p": 0.0035, "noise": {"model": "uneven", "sigma": 0.55, "seed": 404, "outliers": {"share": 0.03, "factors": [5, 50]}}}
   }
  ]
 }

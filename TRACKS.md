@@ -155,7 +155,7 @@ Biased, SI1000 and erasure noise, circuits that are not memories, and shots from
 
 ## Reported-only tasks, from v0.2
 
-Not in force before v0.2, and never ranked ([`suite/reported.json`](suite/reported.json)). All but `biased.48-4-7` run in both bases. The first three use rotated surface codes and models with decomposed errors, for entries on the surface track. Entries on the qLDPC track decode the others, whose models are not decomposed. From v0.3, official runs decode `uneven-rates.49-1-7`, `low-rate.25-1-5` and two new ones, `uneven-known.30-4-6` and `uneven-average.30-4-6`. The other five become ranked tasks. `transversal-cnot.50-2-5` is a logical gate between two codes, not a memory, and `noncss-memory.108-12-6` is a memory of a code that is not CSS.
+Not in force before v0.2, and never ranked ([`suite/reported.json`](suite/reported.json)). All but `biased.48-4-7` run in both bases. The first three use rotated surface codes and models with decomposed errors, for entries on the surface track. Entries on the qLDPC track decode the others, whose models are not decomposed. From v0.3, official runs decode `uneven-rates.49-1-7`, `low-rate.25-1-5` and three new ones, `uneven-known.30-4-6`, `uneven-average.30-4-6` and `outliers-average.30-4-6`. The other five become ranked tasks. `transversal-cnot.50-2-5` is a logical gate between two codes, not a memory, and `noncss-memory.108-12-6` is a memory of a code that is not CSS.
 
 | Task | Shots come from | The decoder gets | Shots per basis |
 | --- | --- | --- | ---: |
@@ -168,6 +168,7 @@ Not in force before v0.2, and never ranked ([`suite/reported.json`](suite/report
 | `biased.48-4-7` | noise that favours Z errors ten to one, p = 0.003 | the model of that circuit | 900, X basis only |
 | `uneven-known.30-4-6`, from v0.3 | the ranked noise at a mean p of 0.0035, uneven between qubits | the model of that circuit | 1,000 |
 | `uneven-average.30-4-6`, from v0.3 | the same circuit | the model of the ranked noise, p = 0.0035 | 1,000 |
+| `outliers-average.30-4-6`, from v0.3 | the ranked noise at a mean p of 0.0035, with a few qubits and pairs far worse | the model of the ranked noise, p = 0.0035 | 1,000 |
 
 - **`erasure.49-1-7`.** Each two-qubit gate is followed by an erasure of each of its qubits with probability 0.9p and by two-qubit depolarizing noise with probability 0.1p. Resets and measurements flip with probability p, unheralded, and idle qubits have no noise. Each erasure sets a flag, which the decoder sees as a detector: 2,352 flags after the circuit's own 336 detectors. A decoder that ignores them loses most of the advantage.
 - **`uneven-rates.49-1-7`.** Every channel keeps its place, and its rate is 0.003 times a fixed log-normal factor (mean 1, sigma 1) of its own qubit or pair of qubits. About two thirds of the factors lie between 0.2 and 1.6. The decoder gets, byte for byte, the model of `surface-memory.49-1-7`, so an `instance_specific` entry that declares that task decodes this one too.
@@ -187,5 +188,11 @@ Not in force before v0.2, and never ranked ([`suite/reported.json`](suite/report
 - **`biased.48-4-7`.** On gates and idle qubits, Z errors (Z, or IZ, ZI and ZZ after a two-qubit gate) are together ten times as likely as all others. Resets and measurements flip with probability p. Only the X memory runs, because Z errors break it: in pilots, the Z memory did not fail once.
 - **`uneven-known.30-4-6` and `uneven-average.30-4-6`, from v0.3.** Both sample the same circuit, whose rates are uneven in the way of `uneven-rates.49-1-7`, with other factors. In the first the decoder gets every rate, as after a fresh calibration. In the second it gets only their average. The difference between an entry's two results shows what it gains from knowing the rates ([#404](https://github.com/unitaryfoundation/decoder-challenge/issues/404)).
   - **What to expect.** On 2,000 shots in a local pilot, serial BP+LSD-0 failed on 7.9% knowing the rates and on 10.5% knowing only the average. Each task draws its own shots, so an entry's two results are not compared shot by shot, and a small difference between them can be chance.
-  - **Limits.** The factors are one random draw, not measured on a device. Real devices can have a few qubits that are far worse than this.
+  - **Limits.** The factors are one random draw, not measured on a device. Real devices can have a few qubits that are far worse than this, as in `outliers-average.30-4-6`.
   - **Time.** The reference should need 10 to 18 minutes of its 30 for each task on an official runner. This is an estimate, scaled from the published times of `si1000.30-4-6`.
+- **`outliers-average.30-4-6`, from v0.3.** Most error rates are close to each other and a few are far higher, and the decoder gets only the average, as after an old calibration. The shape follows figures that [@dvgyl](https://github.com/dvgyl) published from the calibrations of 17 IBM devices ([#314](https://github.com/unitaryfoundation/decoder-challenge/issues/314)). No device data is used.
+  - **The noise.** As in `uneven-average.30-4-6`, every rate is the mean times a fixed factor. The log-normal part is narrower (sigma 0.55), and each factor has a 3% chance of being multiplied by a further 5 to 50. All are then scaled so that the mean factor is 1.
+  - **This draw.** One of the 210 pairs of qubits with a two-qubit gate has 79 times the mean rate. The next worst pair has 7 times.
+  - **What to expect.** On 1,000 shots in a local pilot, serial BP+LSD-0 failed on 12.8% knowing only the average, and on 7.7% knowing every rate. Two other draws, whose worst pairs had 14 and 8 times the mean rate, showed much smaller gaps.
+  - **Limits.** One recipe serves every kind of error, while on the devices readout varies more than gates. Readout errors are as likely on 0 as on 1, and a bad pair is no more likely next to another.
+  - **Time.** As for `uneven-average.30-4-6`, whose time per shot was the same in the pilots.

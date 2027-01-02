@@ -112,6 +112,7 @@ def rescale(circuit, p):
 RATES = {"gate1", "gate2", "reset", "measure", "idle", "idle_readout"}
 RECIPES = {"si1000": set(), "biased": {"bias"}, "heralded_erasure": {"erasure_fraction"}}  # what each adds
 UNEVEN = {"model", "sigma", "seed"}  # the one recipe that keeps the reference channels, so it names no rates
+OUTLIERS = {"share", "factors"}  # what its optional `outliers` names
 ANNOTATIONS = {"DETECTOR", "OBSERVABLE_INCLUDE", "QUBIT_COORDS", "TICK"}
 RESETS = {"R", "RX", "RY"}
 ARG_DIGITS = 6  # stim writes a circuit's arguments with no more significant digits than this
@@ -126,10 +127,20 @@ def check_recipe(noise):
     model = noise.get("model")
     if model == "uneven":
         sigma, seed = noise.get("sigma"), noise.get("seed")
-        if set(noise) != UNEVEN:
+        if set(noise) - {"outliers"} != UNEVEN:
             raise ValueError(f"uneven: noise must name exactly {sorted(UNEVEN)}, not {sorted(noise)}")
         if type(sigma) not in (int, float) or not 0 < sigma < math.inf or type(seed) is not int:
             raise ValueError(f"uneven: sigma must be a number above 0 and seed a whole number, not {sigma!r} and {seed!r}")
+        if "outliers" in noise:
+            outliers = noise["outliers"]
+            if not isinstance(outliers, dict) or set(outliers) != OUTLIERS:
+                raise ValueError(f"uneven: outliers must name exactly {sorted(OUTLIERS)}")
+            share, factors = outliers["share"], outliers["factors"]
+            if type(share) not in (int, float) or not 0 < share < 1:
+                raise ValueError(f"uneven: the outliers' share must be between 0 and 1, not {share!r}")
+            if (not isinstance(factors, list) or len(factors) != 2 or any(type(x) not in (int, float) for x in factors)
+                    or not 1 <= factors[0] < factors[1] < math.inf):
+                raise ValueError(f"uneven: the outliers' factors must be two rising numbers, 1 or more, not {factors!r}")
         return
     if model not in RECIPES:
         raise ValueError(f"unknown noise model {model!r}: use one of {sorted([*RECIPES, 'uneven'])}, "
@@ -182,12 +193,21 @@ def _qubits(inst):
     return [] if inst.name in ANNOTATIONS else [t.value for t in inst.targets_copy()]
 
 
-def _uneven(circuit, sigma, seed):
+def _uneven(circuit, sigma, seed, outliers=None):
     """The circuit with every channel's rate multiplied by a fixed factor of its own qubit, or pair of qubits.
 
     The factors are log-normal with mean 1: exp(sigma z - sigma^2 / 2), with z a standard normal number drawn
     from the SHA-256 of the seed, the channel's name and its qubits. So a qubit keeps its factor for a channel in
-    every round, and a pair in either order. stim refuses a rate that this takes past a channel's limit."""
+    every round, and a pair in either order. stim refuses a rate that this takes past a channel's limit.
+
+    With `outliers`, about the `share` of the factors are also multiplied by a number between the two `factors`,
+    drawn evenly in its logarithm. Every factor is then divided by the mean this gives, so the mean is 1 again."""
+    def uniform(*key):
+        return (int(hashlib.sha256(json.dumps(key).encode()).hexdigest()[:12], 16) + 0.5) / 16 ** 12
+
+    if outliers:
+        share, (low, high) = outliers["share"], outliers["factors"]
+        mean = 1 - share + share * (high - low) / math.log(high / low)
     out = stim.Circuit()
     for inst in circuit:
         gate, args = stim.gate_data(inst.name), inst.gate_args_copy()
@@ -197,9 +217,12 @@ def _uneven(circuit, sigma, seed):
         targets, width = inst.targets_copy(), 2 if gate.is_two_qubit_gate else 1
         for i in range(0, len(targets), width):
             qubits = targets[i:i + width]
-            key = json.dumps([seed, inst.name, sorted(t.value for t in qubits)])
-            u = (int(hashlib.sha256(key.encode()).hexdigest()[:12], 16) + 0.5) / 16 ** 12
-            factor = math.exp(sigma * NormalDist().inv_cdf(u) - sigma ** 2 / 2)
+            key = [seed, inst.name, sorted(t.value for t in qubits)]
+            factor = math.exp(sigma * NormalDist().inv_cdf(uniform(*key)) - sigma ** 2 / 2)
+            if outliers:
+                if uniform(*key, "outlier") < share:
+                    factor *= low * (high / low) ** uniform(*key, "factor")
+                factor /= mean
             out.append(stim.CircuitInstruction(inst.name, qubits, [_arg(a * factor) for a in args], tag=inst.tag))
     return out
 
@@ -222,14 +245,15 @@ def noisy(circuit, p, noise):
                       that probability. Resets and measurements only flip.
 
     uneven            {"model": "uneven", "sigma": ..., "seed": ...}, with no rates: the reference channels where
-                      they are, at a mean rate of p, uneven from one qubit or pair to the next. See _uneven().
+                      they are, at a mean rate of p, uneven from one qubit or pair to the next. An optional
+                      "outliers": {"share": ..., "factors": [low, high]} makes a few far worse. See _uneven().
 
     An erasure's herald is a measurement record, so every later record index is rewritten. Each herald is
     also a detector, after all the circuit's own, whose numbers stay the same.
     """
     check_recipe(noise)
     if noise["model"] == "uneven":
-        return _uneven(rescale(circuit, p), noise["sigma"], noise["seed"])
+        return _uneven(rescale(circuit, p), noise["sigma"], noise["seed"], noise.get("outliers"))
     circuit = rescale(circuit, P_REF).without_noise()  # rescale only checks here
     rate = {k: x * p for k, x in noise["rates"].items()}
     layers = _layers(circuit)
