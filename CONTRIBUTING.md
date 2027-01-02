@@ -64,6 +64,15 @@ The reported-only tasks are in `suite/reported.json`, with their own manifest, `
 
 The ranked tasks of the next version wait in `suite/next.json`, with their own manifest, `suite/NEXT_MANIFEST.json`. The file is empty right after a switch. `suite/build.py --next` rebuilds and checks them, with `--update` after a deliberate change. Its `tasks`, `shots_per_basis`, `cap_seconds` and `time_categories` have the form of those in `suite/suite.json`, and move there when the version switches. The budgets and caps are drafts, and `baselines` names a proposed first record for each task and time category. `_serial_seconds` holds the measured times of serial BP+LSD-0 that the budgets come from. `tests/test_next_tasks.py` does the switch in memory and builds the board from it, so a draft with a missing budget or record fails there. The candidates are tracked in [#314](https://github.com/unitaryfoundation/decoder-challenge/issues/314).
 
+**The dataset of a version.** `suite/bundle.py` packs every circuit and error model of the version in force into one reproducible `.tar.gz`, with an index and a README. Once a version is frozen, a maintainer builds it on an x86-64 Linux machine and attaches it to a release of its own, tagged `dataset/v<version>`. The `official/` tags are only for official runs. Link the release from `SUBMIT.md` afterwards:
+
+```sh
+for what in "" "--held-out all" "--reported all"; do uv run python suite/build.py --board ../qldpc-challenge $what; done
+out=$(mktemp -d) && uv run python suite/bundle.py --out "$out"
+gh release create dataset/v0.2.0 "$out"/* --latest=false --title "Benchmark dataset: suite version 0.2.0" \
+  --notes "The circuits and detector error models of suite version 0.2.0. Its README describes the files."
+```
+
 The builder also takes optional keys on a task: another noise recipe, a generated circuit instead of one from qldpc-challenge, options for the detector error model, its own redundancy and its own `emlint` settings. The docstrings in `suite/build.py` describe them. A task has an X and a Z model. One whose other basis says nothing, such as strongly Z-biased noise, can have a single model, with `"only_basis": true`. Without that key, a missing model is an error. Every entry of `tasks` in `suite/suite.json` is live, so do not add a candidate for a later version there.
 
 **Task names.** A ranked task is named `<track>.<code>`, from a model id of the form `<track>.<code>-x-p0.004`. If the code already has a task, such as at another rate or with other noise, put a variant after the code: `surface-memory.49-1-7-erasure-x-p0.02` belongs to the task `surface-memory.49-1-7-erasure`. The evaluator and `suite/build.py --next` refuse two tasks with one name. The board describes a variant from its noise recipe and its generator. A new recipe, form or code needs its words in `site/site_data.py`.

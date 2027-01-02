@@ -1847,9 +1847,26 @@ def rescore_extras(src, record):
     return 1 if problems else 0
 
 
+def _check_models(results):
+    """Every problem with the error models under ``results``. An archive made before they were kept has neither
+    models/ nor MODELS.json (official.py index_models), and passes."""
+    index, held = results / "MODELS.json", {f"models/{f.name}" for f in (results / "models").glob("*")}
+    listed = json.loads(index.read_text()) if index.exists() else {}
+    problems = [f"{name}: in only one of models/ and MODELS.json" for name in sorted(held ^ set(listed))]
+    if not listed:
+        return problems
+    pinned = {t: e["dem_sha256"] for m in (json.loads((TASKS / "MANIFEST.json").read_text())["tasks"],
+                                           held_out_manifest(), reported.manifest()) for t, e in m.items()}
+    for name in sorted(held & set(listed)):
+        e = listed[name]
+        if not sha256_bytes((results / name).read_bytes()) == e["dem_sha256"] == pinned.get(e["model"]):
+            problems.append(f"{name} is not the pinned error model of {e['model']}")
+    return problems
+
+
 def _check_archive(results):
-    """Every problem with the arrays and counts under ``results`` (see cmd_rescore)."""
-    problems, base_inputs = [], {}
+    """Every problem with the arrays, counts and error models under ``results`` (see cmd_rescore)."""
+    problems, base_inputs = _check_models(results), {}
     dirs = sorted(results.glob("*/result.json"))
     for p in dirs:
         r = json.loads(p.read_text())

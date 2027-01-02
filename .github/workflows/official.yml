@@ -401,11 +401,13 @@ jobs:
               # Only the drawn code is built, against its pin in suite/HELD_OUT_MANIFEST.json.
               python suite/build.py --board "$RUNNER_TEMP/qldpc" --held-out "$CODE"
               python evaluator/evaluate.py held-out --submission "$sub" --submission-id "$SID" --decoder "$dec" \
-                --code "$CODE" --out out ;;
+                --code "$CODE" --out out
+              python evaluator/official.py models --results out --out out ;;
             reported)
               python suite/build.py --board "$RUNNER_TEMP/qldpc" --reported "$TASK"
               python evaluator/evaluate.py reported --submission "$sub" --submission-id "$SID" --decoder "$dec" \
-                --task "$TASK" --out out ;;
+                --task "$TASK" --out out
+              python evaluator/official.py models --results out --out out ;;
             decide-a)
               python evaluator/evaluate.py adjudicate --claim "$plan" --results results --stage A --out out
               echo "matrix=$(python evaluator/official.py stage-b --plan "$plan" --stage-a out/stage-a.json)" >> "$GITHUB_OUTPUT"
@@ -418,6 +420,8 @@ jobs:
               fi
               python evaluator/evaluate.py adjudicate --claim "$plan" --results results --stage final \
                 --checks results/checks.json --out out
+              # For the archive: the error models the decoders read, which only jobs that built the suite have.
+              python evaluator/official.py models --results results --out out
               python -c "import json; print('extras=' + str('extras' in json.load(open('out/envelope.json'))).lower())" >> "$GITHUB_OUTPUT" ;;
             *) echo "no evaluation for job $JOB"; exit 1 ;;
           esac
@@ -822,7 +826,7 @@ jobs:
           else
             gh release create "$tag" "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" --target "$MAIN_SHA" \
               --latest=false --title "Official run arrays: $SID (run $GITHUB_RUN_ID)" \
-              --notes "The detection events, observables and per-shot failure masks of the official run $RUN_URL (pull request #$PR). Archive SHA-256: $sha. Re-score with: python evaluator/evaluate.py rescore --archive $name --envelope board/results/$SID.json$rerun"
+              --notes "The detection events, observables, detector error models and per-shot failure masks of the official run $RUN_URL (pull request #$PR). Archive SHA-256: $sha. Re-score with: python evaluator/evaluate.py rescore --archive $name --envelope board/results/$SID.json$rerun"
           fi
           # Read the asset back, so the link on the board is known to serve these exact bytes.
           mkdir -p "$RUNNER_TEMP/readback"
